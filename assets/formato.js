@@ -369,6 +369,10 @@
     const A = r.grupos.A.length, B = r.grupos.B.length, n = A + B, np = r.datos.partidas, m = marcadasDe(r).length;
     return `${n} ${n === 1 ? 'pareja' : 'parejas'}${B ? `: ${A} en el grupo A y ${B} en el B` : n === 1 ? ', en el grupo A' : ', todas en el grupo A'}. Descanso: ${r.rellenos ? (r.rellenos === 1 ? 'una pareja' : `${r.rellenos} parejas`) : 'ninguno'}.${m ? ` Retiradas: ${m}.` : ''} ${np ? `Partida ${np}` : 'Partidas sin dato'}, ${completar(f).final === false ? 'intermedia' : 'final'}`;
   }
+  // El aviso de la casilla «Nº de partidas» de la hoja Torneos del Excel del ranking, que la mesa rellena a mano: vacía, el torneo no da puntos a nadie (artículo 6).
+  const avisoPartidas = (n) => (Number.isInteger(n) && n >= 1
+    ? `En tu Excel del ranking, hoja Torneos, escribe ${n} en "Nº de partidas" de este torneo. Si la dejas vacía, nadie puntúa.`
+    : 'No sé cuántas partidas se jugaron. Mira el número en el acta y escríbelo en tu Excel del ranking, hoja Torneos, en "Nº de partidas" de este torneo. Si la dejas vacía, nadie puntúa.');
   const FILAS_LEIDAS = 3;
   function leida(r, ref) {
     for (const g of ['A', 'B']) for (const x of r.grupos[g]) if (x._donde === ref) return { puesto: x.puesto, grupo: g, num: x.num, jugadores: x.nombres || (x.jug ? x.jug.map((j) => j.completo) : String(x.pareja).split(/\s+[-–—]\s+/)), lics: [x.lic1, x.lic2], pg: x.pg, pp: x.pp, dif: x.dif, pf: x.pf, pc: x.pc,
@@ -410,7 +414,7 @@
     return res;
   }
 
-  const API = { analizar, finalizar, resumen, marcadasDe, MESES, RELLENO, RELLENO_TXT, MAX_OTRO, limpia, esc, sinTilde, defecto, completar, sepMiles, milesSrc, entero, patronFecha, fecha, coincideFecha, pareceFecha, detectar, detectarMiles, fechaAuto, fechaLetra, valoresGrupo, grupo,
+  const API = { analizar, finalizar, resumen, avisoPartidas, marcadasDe, MESES, RELLENO, RELLENO_TXT, MAX_OTRO, limpia, esc, sinTilde, defecto, completar, sepMiles, milesSrc, entero, patronFecha, fecha, coincideFecha, pareceFecha, detectar, detectarMiles, fechaAuto, fechaLetra, valoresGrupo, grupo,
     primerApellido, ordenOtro, nombreSegun, reSeparador, esLegado, pareja, licenciaOtro, licencia, esDescanso, marcaDe, quitarMarca, problema };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Formato = API;
 })(typeof window !== 'undefined' ? window : globalThis);

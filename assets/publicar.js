@@ -180,7 +180,7 @@
     let res;
     try { res = { web: await cargarRepo('web'), borr: await cargarRepo('borr') }; } catch (e) { if (!siCaduco(e)) { poner($('#estado-mesa'), e.message); } return; }
     pintarLista('web', res.web); pintarLista('borr', res.borr);
-    pintarRestos(res.web);
+    pintarRestos(res);
     if (res.web.estado === 'ok' && res.web.enClaro && !res.web.soloLectura && M.claveJson && M.claveAbierta && !M.pendiente && !E.cifradoSolo) await cifrarSolo();
   }
   /* Lo publicado que quedó sin cifrar (de antes de la contraseña, o subido por otro camino) se cifra solo en cuanto la mesa tiene la contraseña abierta.
@@ -205,24 +205,29 @@
     }
     marcarListo(clave === 'web' ? '#lista-web' : '#lista-borr');
   }
-  async function pintarRestos(web) {
+  async function pintarRestos(res) {
     const caja = $('#restos');
     caja.hidden = true;
-    if (web.estado !== 'ok') return;
-    let ids = [];
-    try { ids = await M.restosWeb(E.indices.web); } catch (e) { return; }
-    if (!ids.length) return;
-    poner(caja,
-      el('p', { class: 'nota caja' }, 'Estas carpetas están en la web pero no salen en la portada. Suele pasar si un ocultar o un eliminar se cortó a medias. Elimínalas para terminar.'),
-      el('ul', { class: 'torneos' }, ids.map((id) => tarjetaResto(id))));
+    const grupos = [];
+    for (const clave of ['web', 'borr']) {
+      if (!res[clave] || res[clave].estado !== 'ok') continue;
+      let ids = [];
+      try { ids = await M.restos(clave, E.indices[clave]); } catch (e) { continue; }
+      if (ids.length) grupos.push([clave, ids]);
+    }
+    if (!grupos.length) return;
+    poner(caja, grupos.map(([clave, ids]) => [
+      el('p', { class: 'nota caja' }, clave === 'web' ? 'Estas carpetas están en la web pero no salen en la portada. Suele pasar si un ocultar o un eliminar se cortó a medias. Elimínalas para terminar.'
+        : 'Estas carpetas están en borradores pero no salen en la lista de borradores. Suele pasar si un publicar se cortó a medias: si el campeonato ya está en la web, no pierdes nada. Elimínalas para terminar.'),
+      el('ul', { class: 'torneos' }, ids.map((id) => tarjetaResto(clave, id)))]));
     caja.hidden = false;
   }
 
-  function tarjetaResto(id) {
+  function tarjetaResto(clave, id) {
     const panel = el('div', { class: 'panel' });
-    const li = el('li', { class: 'torneo resto', 'data-id': id },
-      el('h4', { class: 'torneo-nombre' }, id), el('p', { class: 'torneo-info' }, 'Sin entrada en indice.json'),
-      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', onclick: () => panelEliminar('web', { id, nombre: id }, panel) }, 'Eliminar')), panel);
+    const li = el('li', { class: 'torneo resto', 'data-id': id, 'data-repo': clave },
+      el('h4', { class: 'torneo-nombre' }, id), el('p', { class: 'torneo-info' }, `Sin entrada en indice.json (${clave === 'web' ? 'la web' : 'borradores'})`),
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', onclick: () => panelEliminar(clave, { id, nombre: id }, panel) }, 'Eliminar')), panel);
     return li;
   }
 
@@ -289,7 +294,8 @@
       const ya = (((E.indices.web || {}).torneos) || []).some((x) => x.id === e.id);
       confirmar(panel, plan, [
         el('p', null, el('b', null, `Publicar «${nombreDe(e)}» en la web`)),
-        el('p', null, `Se copian ${plan.archivos} archivos de campeonatos-borradores a campeonatos-domino y se añade a indice.json. Es un repositorio público: desde ese momento lo ve todo el mundo. El borrador se queda en borradores.`),
+        el('p', null, `Se copian ${plan.archivos} archivos de campeonatos-borradores a campeonatos-domino y se añade a indice.json. Es un repositorio público: desde ese momento lo ve todo el mundo.`),
+        el('p', null, 'Después se quita de borradores: deja de salir en esa lista y sus archivos se borran de campeonatos-borradores. Lo que se borró sigue en el historial del repositorio privado.'),
         ya ? el('p', null, 'Ya está en la web: lo publicado se sobrescribe con este borrador.') : null,
       ], 'Sí, publicar en la web', 'Publicado. La web lo mostrará en uno o dos minutos.');
     });
@@ -1114,13 +1120,15 @@
     if (E.dest === 'web' && !enWeb(id)) v.push({ cod: 'M02', gravedad: 'avisa', msg: 'Este campeonato todavía no está en la web: se publica ahora y lo ve todo el mundo.' });
     return v;
   }
+  // Las partidas que conoce el panel (las del PDF, las que deduce del Excel de Access o las de la Hoja de resumen), para el aviso de la casilla «Nº de partidas» del Excel del ranking.
+  const avisoPartidas = () => FM.avisoPartidas(parseInt(E.rs.datos.partidas, 10));
   function copiarBloque(b, aviso, ya) {
     // Sustituir las filas de un torneo que ya está: se copian también filas vacías hasta cubrir las que tenía, para que no sobre ninguna al pegar encima.
     const vacias = ya ? Math.max(0, ya.filas - b.filas.length) : 0;
     const texto = b.tsv + (vacias ? '\n' + Array.from({ length: vacias }, () => '\t'.repeat(11)).join('\n') : '');
     const ok = () => {
-      aviso.textContent = ya ? `Copiado: ${b.filas.length} filas${vacias ? ` y ${vacias} vacías, para borrar las que sobraban` : ''}. En el Excel del ranking, pincha en «▸ Bloque t${String(ya.col).padStart(2, '0')}» (el de ese torneo, columna ${ya.col}), ponte en la primera celda amarilla y pega con «Pegar valores». No crees otro torneo.`
-        : `Copiado: ${b.filas.length} filas. En el Excel del ranking, pincha en «▸ Bloque» del torneo, ponte en la primera celda amarilla y pega con «Pegar valores».`;
+      aviso.textContent = ya ? `Copiado: ${b.filas.length} filas${vacias ? ` y ${vacias} vacías, para borrar las que sobraban` : ''}. En el Excel del ranking, pincha en «▸ Bloque t${String(ya.col).padStart(2, '0')}» (el de ese torneo, columna ${ya.col}), ponte en la primera celda amarilla y pega con «Pegar valores». No crees otro torneo. ${avisoPartidas()}`
+        : `Copiado: ${b.filas.length} filas. En el Excel del ranking, pincha en «▸ Bloque» del torneo, ponte en la primera celda amarilla y pega con «Pegar valores». ${avisoPartidas()}`;
     };
     const mal = () => { aviso.textContent = 'No se ha podido copiar. Selecciona la tabla de abajo y cópiala a mano.'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(ok, mal); else mal();
@@ -1219,7 +1227,7 @@
           el('td', null, COMO[x.como] || ''), el('td', null, btn('Cambiar', () => decidir(x.clave, '?')))))))));
   }
   function paraElRanking(b) {
-    const aviso = el('p', { class: 'nota sin-margen', 'aria-live': 'polite' });
+    const aviso = el('p', { class: 'nota sin-margen', id: 'aviso-copiado', 'aria-live': 'polite' });
     const ix = E.ix;
     const fuente = !ix ? 'No hay ningún Excel del ranking en entregables/ de programas-domino. Elígelo para comprobar las licencias' + (E.rs.origen === 'pdf' ? ' y buscar a los jugadores del PDF por su nombre.' : '.')
       : ix.errores.length ? ix.errores.join(' ')
@@ -1238,6 +1246,7 @@
       el('details', { class: 'sep-10' }, el('summary', null, 'Ver el bloque'), el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'clasi', id: 'bloque-ranking' },
         el('caption', { class: 'solo-lector' }, 'Bloque para pegar en el Excel del ranking'), el('thead', null, el('tr', null, cab.map((t) => el('th', { scope: 'col' }, t)))), el('tbody', null, b.filas.map(fila)))))] : null;
     return [el('h3', { class: 'subtitulo' }, 'Para el ranking'),
+      el('p', { class: 'nota caja aviso-partidas', id: 'aviso-partidas' }, avisoPartidas()),
       el('p', { class: 'nota sin-margen', id: 'fuente-ranking' }, fuente), el('div', { class: 'acciones' }, campo),
       ya ? el('p', { class: 'nota caja', id: 'torneo-cargado' }, `⚠ Este torneo ya está en el Excel del ranking: columna ${ya.col}, «${ya.nombre}», ${ya.fecha.split('-').reverse().join('/')}, con ${ya.filas} ${ya.filas === 1 ? 'fila' : 'filas'}. No lo añadas como un torneo nuevo: se sustituyen las filas de ese torneo.`) : null,
       msgs.length ? el('ul', { class: 'vals' }, msgs) : null,
@@ -1270,7 +1279,7 @@
         el('tbody', null, j.clasificacion.filter((r) => r.grupo === 'A').slice(0, 8).map((r) => el('tr', null, el('td', null, r.puesto),
           el('td', { class: 'pareja' }, el('span', { class: 'nom' }, deAccess && textos.has(r.id) ? textos.get(r.id) : nombreVista(byId.get(r.id), r.id, deAccess))), el('td', { class: 'gan' }, r.gan), el('td', null, r.dt))))));
       const intro = el('p', { class: 'nota sep-12' }, 'Así empieza la clasificación que verá la web (sin licencias):');
-      vista = [intro, clas, ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última.')] : paraElRanking(calcularBloque()))];
+      vista = [intro, clas, ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : paraElRanking(calcularBloque()))];
     } else E.json = null;
     poner($('#revision'),
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
@@ -1294,7 +1303,7 @@
     const boton = $('#publicar');
     const clave = E.dest, ahora = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const j = { ...E.json, publicado: ahora }, id = j.torneo.id, nn = String(j.jornada.numero).padStart(2, '0');
-    const msg = `${clave === 'web' ? 'Publicar' : 'Borrador'} ${id}: clasificación final`;
+    const msg = `${clave === 'web' ? 'Publicar' : 'Borrador'} ${id}: clasificación ${E.rs && E.rs.final === false ? 'intermedia' : 'final'}`;
     boton.disabled = true;
     const pasos = [
       { txt: `Escribir jornada_${nn}.json`, fn: () => M.poner(clave, `datos/${id}/jornada_${nn}.json`, C.aTexto(j), msg) },

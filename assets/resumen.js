@@ -254,7 +254,7 @@
     return v;
   }
 
-  /* ---------- JSON de la web (contrato 1.0: parejas, terminado, solo Clasificación, sin licencias) ---------- */
+  /* ---------- JSON de la web (contrato 1.0: parejas, solo Clasificación, sin licencias). «terminado», o «en_juego» si la mesa dijo que no es la clasificación final (r.final === false): sin ganador ---------- */
   function construir(r, publicado) {
     const d = r.datos, np = entero(d.partidas);
     const A = r.grupos.A, B = r.grupos.B;
@@ -271,7 +271,7 @@
     return {
       version: '1.0', publicado,
       torneo: { id: identificador(d), nombre: d.nombre, organizador: d.organizador, tipo: 'parejas', temporada: null, fecha: d.fecha, lugar: d.lugar, n_jornadas: np, tantos_meta: null,
-        puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
+        puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: r.final === false ? 'en_juego' : 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
       jornada: { numero: np, completa: true, mesas_pendientes: 0, sorteo: null, sin_sortear: false, emparejamiento: null, plazo_desde: null, plazo_hasta: null },
       participantes, sustituciones: [], clasificacion, emparejamientos: [],
     };
