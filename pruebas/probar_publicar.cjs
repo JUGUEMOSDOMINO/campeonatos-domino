@@ -43,6 +43,8 @@ const hora = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madri
   const { sembrar } = require('./api_simulada.cjs');
   const abrir = async (pg) => { await pg.goto(base + '/publicar.html'); await pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await pg.waitForSelector('#lista-borr[data-listo]', { state: 'attached' }); await sinEspera(pg); await desplegarListas(pg); };
   // Sin ventana de espera ni bloqueo: la carga inicial (campeonatos y archivos) ha terminado.
+  // El paso «Comprobar el formato» de un PDF o un Excel de Access: aceptar lo detectado.
+  const seguirFormato = async (pg) => { await pg.waitForSelector('#formato-seguir:not([disabled])'); await pg.click('#formato-seguir'); };
   const sinEspera = (pg) => pg.waitForFunction(() => !document.body.dataset.espera, null, { timeout: 30000 });
   // Las listas del paso 3 salen plegadas; los escenarios que pulsan sus botones las despliegan primero.
   const desplegarListas = (pg) => pg.evaluate(() => document.querySelectorAll('#plegable-web, #plegable-borr').forEach((d) => { d.open = true; }));
@@ -1384,6 +1386,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
     await abrir(pg);
     await pg.setInputFiles('#archivo', pdf(espec, 'clasif'));
+    await seguirFormato(pg);
     await pg.waitForSelector('#revision .resumen');
     let txt = await pg.textContent('#revision');
     assert(txt.includes('Torneo de Ejemplo - Villa Inventada') && txt.includes('Con grupo B') && txt.includes('parejas'), txt);
@@ -1411,6 +1414,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     // un PDF con una cuenta que no cuadra no se publica
     const roto = JSON.parse(JSON.stringify(espec)); roto.grupos.A[1][5] = -2000;
     await pg.setInputFiles('#archivo', pdf(roto, 'roto'));
+    await seguirFormato(pg);
     await pg.waitForSelector('#revision li.bloquea:has-text("R06")');
     assert.strictEqual(await pg.isDisabled('#publicar'), true);
     bien('pdf: con Dif. ≠ P.F. − P.C. no se puede publicar');
@@ -1438,6 +1442,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
     await abrir(pg);
     await pg.setInputFiles('#archivo', excel(filas, 'access'));
+    await seguirFormato(pg);
     await pg.waitForSelector('#revision .resumen');
     const txt = await pg.textContent('#revision');
     assert(txt.includes('Torneo de Access de Ejemplo') && txt.includes('Con grupo B') && txt.includes('P05') && txt.includes('P02') && txt.includes('Ana Roig Mas - Pau Vidal Soler'), txt);
@@ -1464,6 +1469,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     await abrir(pg);
     const roto = filas.map((x) => x.slice()); roto[1][7] = -2000;
     await pg.setInputFiles('#archivo', excel(roto, 'access_roto'));
+    await seguirFormato(pg);
     await pg.waitForSelector('#revision li.bloquea:has-text("R06")');
     assert.strictEqual(await pg.isDisabled('#publicar'), true);
     bien('access: con Dif. ≠ P.F. − P.C. no se puede publicar');
@@ -1484,7 +1490,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     await pg.selectOption('#col-num', { label: '12. Equipo' }); await pg.selectOption('#col-puesto', '-1');
     await pg.fill('#col-nombre', 'Torneo Manual de Ejemplo');
     await pg.waitForSelector('#columnas-fallos li.ok');
-    await pg.click('#columnas-seguir'); await pg.waitForSelector('#revision .resumen');
+    await pg.click('#columnas-seguir'); await seguirFormato(pg); await pg.waitForSelector('#revision .resumen');
     assert((await pg.textContent('#revision')).includes('Torneo Manual de Ejemplo') && (await pg.textContent('#lectura')).includes('Excel de Access'));
     await pg.check('input[name=destino][value=borr]'); await pg.click('#publicar'); await pg.waitForSelector('#registro:has-text("borrador")');
     const jm = api.json('borr', 'datos/torneo-manual-de-ejemplo-2026-11-22/actual.json');
@@ -1494,6 +1500,91 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     assert(!/licencia|"lic|0921|0922/i.test(JSON.stringify(jm)), 'licencia en el JSON');
     assert.deepStrictEqual(api.enClaro, []);
     bien('columnas a mano: con otros títulos, se asignan, se acepta, se publica el borrador y sale la misma clasificación que leyendo el Excel de siempre, sin licencias');
+    assert.deepStrictEqual(errores, []);
+  }
+
+  /* ============ Comprobar el formato: el panel enseña cómo ha entendido el PDF o el Excel de Access y la mesa confirma o corrige ============ */
+  {
+    const FD = require('./formato_datos.cjs'), XLSX = require('../assets/xlsx.mini.min.js');
+    const pdfF = (st, n) => { const f = path.join(tmp, n + '.pdf'); fs.writeFileSync(f, Buffer.from(FD.pdfDe(FD.estilo(st)))); return f; };
+    const xlF = (st, n) => { const f = path.join(tmp, n + '.xlsx'); fs.writeFileSync(f, XLSX.write(FD.hojaAccess(st), { type: 'buffer', bookType: 'xlsx' })); return f; };
+    const { pg, api, errores } = await escenario({ semilla: sembrarWeb });
+    await abrir(pg);
+    // 1. un PDF de los de siempre: todo detectado, sin pregunta pendiente, y aceptando sale lo de siempre
+    await pg.setInputFiles('#archivo', pdfF({}, 'f-normal')); await pg.waitForSelector('#formato-seguir:not([disabled])');
+    assert.deepStrictEqual(await pg.$$eval('#formato fieldset legend', (l) => l.map((x) => x.textContent)), ['1. Separador de miles', '2. Fecha del torneo', '3. Grupos', '4. Jugadores: lo que separa a los dos', '4. Jugadores: cómo está escrito el nombre',
+      '5. Descanso', '6. ¿Es la clasificación final?', '7. Retiradas y abandonos'], 'en un PDF no hay licencias: los puntos se numeran seguidos');
+    assert.deepStrictEqual(await pg.$$eval('#formato input[type=radio]:checked', (r) => r.map((x) => x.id)), ['f-miles-punto', 'f-fecha-dma', 'f-grupos-ab', 'f-sep-guion', 'f-orden-nap', 'f-descanso-xxx', 'f-final-si', 'f-retiradas-no']);
+    assert.strictEqual(await pg.textContent('#f-fecha-letra'), 'La fecha es el 12 de marzo de 2027.');
+    assert.strictEqual(await pg.textContent('#formato-resumen'), 'Resumen: 7 parejas: 5 en el grupo A y 2 en el B. Descanso: una pareja. Partida 7, final.');
+    assert.strictEqual(await pg.locator('#formato-seguir').count(), 1, 'un solo botón');
+    assert.strictEqual(await pg.locator('#formato button').count(), 1);
+    assert.strictEqual(await pg.$('#paso-revision:not([hidden])'), null, 'la revisión no sale antes de aceptar');
+    bien('formato: un PDF de siempre sale con todo detectado (miles con punto, día/mes/año, A y B, « - », Nombre Apellidos, XXX, final, sin retiradas), la fecha en letra y el resumen, con un solo botón');
+    await pg.click('#formato-seguir'); await pg.waitForSelector('#paso-revision:not([hidden]) .resumen');
+    await pg.check('input[name=destino][value=borr]'); await pg.click('#publicar'); await pg.waitForSelector('#registro:has-text("borrador")');
+    const base0 = api.json('borr', 'datos/campeonato-de-ejemplo-villa-inventada-2027-03-12/actual.json');
+    bien('formato: aceptando lo detectado se publica el borrador de siempre');
+    // 2. todo distinto: miles con coma, mes/día/año, 1/2, « / », «Apellidos, Nombre», «Bye» y una retirada; una pareja marcada sin contestar no deja seguir
+    await pg.setInputFiles('#archivo', pdfF({ miles: ',', fecha: '03/25/2027', g: 'num', sep: ' / ', apn: true, descanso: 'Bye', marca: { txt: '(R)' }, retirada: 3 }, 'f-todo'));
+    await pg.waitForSelector('#formato-seguir');
+    assert.deepStrictEqual(await pg.$$eval('#formato input[type=radio]:checked', (r) => r.map((x) => x.id)), ['f-miles-coma', 'f-fecha-mda', 'f-grupos-12', 'f-sep-barra', 'f-orden-apn', 'f-descanso-otro', 'f-final-si', 'f-retiradas-pr']);
+    assert.strictEqual(await pg.inputValue('#f-descanso-txt'), 'Bye');
+    assert.strictEqual(await pg.textContent('#f-descanso-aviso'), 'He encontrado "Bye" en 1 fila');
+    assert.strictEqual(await pg.textContent('#f-fecha-letra'), 'La fecha es el 25 de marzo de 2027.');
+    assert.strictEqual(await pg.isDisabled('#formato-seguir'), true);
+    assert(/Pareja 3: dime qué pasó/.test(await pg.textContent('#formato-fallos')));
+    assert.deepStrictEqual(await pg.$$eval('#f-ret-3 option', (o) => o.map((x) => x.value)), ['', '10', '9', '9J1', '9J2', 'E']);
+    const crudo = await pg.textContent('#formato-crudo'), leida = await pg.textContent('#formato-leida');
+    assert(crudo.includes('Roig Mas, Ana / Vidal Soler, Pau') && leida.includes('Ana Roig Mas') && leida.includes('Pau Vidal Soler') && leida.includes('Retirada'), crudo + leida);
+    bien('formato: con otro formato lo detecta todo, «Otro» sale con lo escrito y su aviso, la fecha en letra, la muestra tal como viene y tal como se leerá, y una pareja marcada sin contestar no deja seguir');
+    // una elección equivocada: la comprobación lo dice y no deja seguir
+    await pg.check('#f-miles-punto'); await pg.waitForSelector('#formato-fallos li.bloquea');
+    assert.strictEqual(await pg.isDisabled('#formato-seguir'), true);
+    await pg.check('#f-miles-coma'); await pg.check('#f-fecha-dma');
+    await pg.waitForSelector('#formato-fallos li.bloquea:has-text("No puedo leer la fecha «03/25/2027»")');
+    await pg.check('#f-fecha-mda');
+    await pg.check('#f-sep-guion'); await pg.waitForSelector('#formato-fallos :text("no veo a los dos jugadores")');
+    await pg.check('#f-sep-barra');
+    // lo escrito en «Otro» es texto: «.*» no encuentra nada
+    await pg.fill('#f-descanso-txt', '.*'); await pg.waitForSelector('#f-descanso-aviso.mal');
+    assert.strictEqual(await pg.textContent('#f-descanso-aviso'), 'No encuentro ".*" en el archivo');
+    await pg.fill('#f-descanso-txt', 'Bye');
+    bien('formato: con una elección equivocada (miles, fecha, separador) la comprobación lo dice y no deja seguir; lo escrito en «Otro» se toma como texto');
+    await pg.selectOption('#f-ret-3', '10'); await pg.waitForSelector('#f-ret-3-desde');
+    await pg.fill('#f-ret-3-desde', '5'); await pg.waitForSelector('#formato-fallos li.ok');
+    await pg.click('#formato-seguir'); await pg.waitForSelector('#paso-revision:not([hidden]) .resumen');
+    await pg.check('input[name=destino][value=borr]'); await pg.click('#publicar'); await pg.waitForSelector('#registro:has-text("borrador")');
+    const j2 = api.json('borr', 'datos/campeonato-de-ejemplo-villa-inventada-2027-03-25/actual.json');
+    assert.deepStrictEqual(j2.clasificacion, base0.clasificacion, 'mismos puestos, parejas y cifras que el PDF de siempre');
+    assert.deepStrictEqual(j2.participantes.map((p) => [p.id, p.j1_nombre, p.j1_apellido1, p.ret, p.ret_desde]).slice(0, 3), [[2, 'Lola', 'Soler', false, null], [3, 'Marta', 'Puig', true, 5], [5, 'Ana', 'Roig', false, null]]);
+    assert.strictEqual(j2.torneo.fecha, '2027-03-25');
+    bien('formato: el PDF con otro formato publica lo mismo que el de siempre (mismos puestos y cifras), con la fecha, el nombre y el primer apellido bien y la pareja retirada marcada');
+    // 3. clasificación intermedia: se publica igual, pero sin bloque del ranking y lo dice
+    await pg.setInputFiles('#archivo', pdfF({ fecha: '14/03/2027' }, 'f-inter')); await pg.waitForSelector('#formato-seguir:not([disabled])');
+    await pg.check('#f-final-no'); assert.ok((await pg.textContent('#formato-fallos')).includes('Esta clasificación no es la final. Pásala al ranking cuando tengas la última.'));
+    assert.ok((await pg.textContent('#formato-resumen')).endsWith('Partida 7, intermedia.'));
+    await pg.click('#formato-seguir'); await pg.waitForSelector('#no-final');
+    assert.strictEqual(await pg.locator('#fuente-ranking, #copiar-bloque, #bloque-ranking').count(), 0);
+    assert.strictEqual(await pg.isDisabled('#publicar'), false, await pg.textContent('#pub-nota'));
+    bien('formato: «No es la final» se publica igual, no da el bloque del ranking y dice «Pásala al ranking cuando tengas la última»');
+    // 4. no se guarda nada entre subidas
+    await pg.setInputFiles('#archivo', pdfF({}, 'f-otra-vez')); await pg.waitForSelector('#formato-seguir');
+    assert.strictEqual(await pg.isChecked('#f-final-si'), true);
+    assert.strictEqual(await pg.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).then((t) => /formato|miles|descanso/i.test(t)), false);
+    bien('formato: no se guarda nada entre subidas (la siguiente empieza otra vez con lo detectado)');
+    // 5. Excel de Access: licencias solo aquí; con «Apellidos, Nombre», 460921 y una retirada, el bloque del ranking lleva la retirada y el caso
+    await pg.setInputFiles('#archivo', xlF({ miles: ',', fecha: '11/28/2026', g: 'num', apn: true, descanso: 'Bye', lic: 'b', marca: { txt: '(R)' }, retirada: 3 }, 'f-access'));
+    await pg.waitForSelector('#formato-seguir');
+    assert.deepStrictEqual(await pg.$$eval('#formato fieldset legend', (l) => l.map((x) => x.textContent)), ['1. Separador de miles', '2. Fecha del torneo', '3. Grupos', '4. Jugadores: cómo está escrito el nombre', '5. Licencias', '6. Descanso', '7. ¿Es la clasificación final?', '8. Retiradas y abandonos']);
+    assert.deepStrictEqual(await pg.$$eval('#formato input[type=radio]:checked', (r) => r.map((x) => x.id)), ['f-miles-coma', 'f-fecha-mda', 'f-grupos-12', 'f-orden-apn', 'f-licencias-b', 'f-descanso-otro', 'f-final-si', 'f-retiradas-pr']);
+    await pg.selectOption('#f-ret-3', '9J2');
+    await pg.waitForSelector('#formato-fallos li.ok');
+    await pg.click('#formato-seguir'); await pg.waitForSelector('#paso-revision:not([hidden]) .resumen'); await pg.waitForSelector('#copiar-bloque');
+    await pg.click('#revision summary'); await pg.waitForSelector('#bloque-ranking');
+    const filaBloque = await pg.$$eval('#bloque-ranking tbody tr', (l) => l.map((x) => [...x.children].map((c) => c.textContent)).find((c) => c[3] === 'Marta Puig'));
+    assert.deepStrictEqual([filaBloque[0], filaBloque[1], filaBloque[2], filaBloque[3], filaBloque[4], filaBloque[5], filaBloque[6], filaBloque[11]], ['A', '2', '923', 'Marta Puig', 'NO', 'Toni Serra Vila', '', '9J2']);
+    bien('formato: Excel de Access con licencias 460921, «Apellidos, Nombre» y una retirada 9J2: el bloque del ranking lleva el caso en la columna L');
     assert.deepStrictEqual(errores, []);
   }
 
@@ -1740,6 +1831,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
       await abrir(pg);
       await pg.setInputFiles('#archivo', accesoXlsx());
+      await seguirFormato(pg);
       await pg.waitForSelector('#revision .resumen');
       assert((await pg.textContent('#lectura')).includes('He reconocido el Excel de Access'));
       assert((await pg.textContent('#fuente-ranking')).includes('Ranking_FVD_2026-27.xlsx') && (await pg.textContent('#fuente-ranking')).includes('entregables/'));
@@ -1772,6 +1864,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
       await abrir(pg);
       await pg.setInputFiles('#archivo', accesoXlsx());
+      await seguirFormato(pg);
       await pg.waitForSelector('#torneo-cargado');
       const aviso = await pg.textContent('#torneo-cargado');
       assert(aviso.includes('ya está en el Excel del ranking') && aviso.includes('columna 1') && aviso.includes('22/11/2026') && aviso.includes('8 filas') && aviso.includes('No lo añadas como un torneo nuevo'), aviso);
@@ -1796,6 +1889,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       const { ctx, pg } = await escenario({ semilla: (a) => { semilla()(a); a.poner('prog', 'entregables/ranking/Ranking_FVD_2026-27.xlsx', rankingXlsx({ nombre: '3º OTRO TORNEO', fecha: 46348, filas: 8 })); } });
       await abrir(pg);
       await pg.setInputFiles('#archivo', accesoXlsx());
+      await seguirFormato(pg);
       await pg.waitForSelector('#revision :text("Faltan por identificar")');
       assert.strictEqual(await pg.locator('#torneo-cargado').count(), 0);
       bien('torneo ya cargado: otro nombre con la misma fecha no se confunde con el que se sube');
@@ -1829,6 +1923,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
       await abrir(pg);
       await pg.setInputFiles('#archivo', pdf(espec, 'clasif-unico'));
+      await seguirFormato(pg);
       await pg.waitForSelector('#fuente-ranking');
       assert((await pg.textContent('#fuente-ranking')).includes('No hay ningún Excel del ranking en entregables/'));
       assert.strictEqual(await pg.locator('#copiar-bloque').count(), 0);

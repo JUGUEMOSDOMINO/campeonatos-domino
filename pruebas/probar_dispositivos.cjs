@@ -23,6 +23,7 @@ function titulosEnUnaLinea() {
   return f;
 }
 const { instalar, sembrar, recordarWeb, TOKEN } = require('./api_simulada.cjs');
+const FD = require('./formato_datos.cjs');
 const { CONTRASENA_PRUEBA, recordarPrueba } = require('./cripto_prueba.cjs');
 const base = process.argv[2] || 'http://localhost:8765';
 const capt = process.argv[3];
@@ -173,6 +174,10 @@ function llegaAPuntC() {
   fs.writeFileSync(pdfColumnas + '.json', JSON.stringify(espColumnas));
   execFileSync('python3', ['-I', path.join(__dirname, 'hacer_pdf.py'), pdfColumnas + '.json', pdfColumnas]);
   const excelColumnas = XLSXW_ESCRIBIR(filasCol);
+  // Clasificaciones inventadas para «Comprobar el formato»: miles con coma, fecha mes/día/año, grupos 1/2, « / », «Apellidos, Nombre», «Bye» y una pareja retirada
+  const pdfFormato = path.join(xl, 'formato.pdf');
+  fs.writeFileSync(pdfFormato, Buffer.from(FD.pdfDe(FD.estilo({ miles: ',', fecha: '03/25/2027', g: 'num', sep: ' / ', apn: true, descanso: 'Bye', marca: { txt: '(R)' }, retirada: 3 }))));
+  const excelFormato = Buffer.from(XLSXW.write(FD.hojaAccess({ miles: ',', fecha: '11/28/2026', g: 'num', apn: true, descanso: 'Bye', lic: 'b', marca: { txt: '(R)' }, retirada: 3 }), { type: 'buffer', bookType: 'xlsx' }));
 
   for (const [w, h] of TAMANOS) {
     const ctx = await b.newContext({ viewport: { width: w, height: h } });
@@ -375,8 +380,11 @@ function llegaAPuntC() {
       if (!(await pg.isDisabled('#columnas-seguir'))) throw new Error('publicar · ¿Dónde está cada dato?: deja seguir con las cuentas mal');
       await mira('publicar · ¿Dónde está cada dato? (PDF) con cuentas que no cuadran', titulosEnUnaLinea);
       await pg.selectOption('#col-pf', { label: '7. A favor' }); await pg.waitForSelector('#columnas-fallos li.ok');
+      await pg.click('#columnas-seguir'); await pg.waitForSelector('#formato-seguir:not([disabled])');
+      if (await pg.$('#paso-revision:not([hidden])')) throw new Error('publicar · Comprobar el formato: la revisión salió antes de aceptar el formato');
+      await mira('publicar · Comprobar el formato (PDF, tras ¿Dónde está cada dato?)', titulosEnUnaLinea);
       lecturas = 0;
-      await pg.evaluate(() => { const b = document.querySelector('#columnas-seguir'); b.click(); b.click(); });     // dos pulsaciones seguidas: una sola lectura
+      await pg.evaluate(() => { const b = document.querySelector('#formato-seguir'); b.click(); b.click(); });     // dos pulsaciones seguidas: una sola lectura
       await pg.waitForSelector('#paso-revision:not([hidden]) .resumen'); await pg.waitForSelector('#copiar-bloque, .pend, #fuente-ranking');
       if (lecturas !== 1) throw new Error(`publicar · ¿Dónde está cada dato?: ${lecturas} lecturas de indice.json tras dos pulsaciones (tiene que ser 1)`);
       await mira('publicar · ¿Dónde está cada dato? (PDF): revisión de siempre');
@@ -386,6 +394,26 @@ function llegaAPuntC() {
       await mira('publicar · ¿Dónde está cada dato? (Excel)', titulosEnUnaLinea);
       await pg.click('#columnas-cancelar'); await pg.waitForSelector('text=Cancelado');
       await mira('publicar · ¿Dónde está cada dato? cancelado');
+    }
+    // Comprobar el formato: PDF y Excel de Access con otro formato (miles con coma, mes/día/año, 1/2, « / », «Apellidos, Nombre», «Bye», una retirada), con y sin «Otro» escrito
+    {
+      await pg.setInputFiles('#archivo', pdfFormato); await pg.waitForSelector('#formato-seguir');
+      await mira('publicar · Comprobar el formato (PDF): lo detectado', titulosEnUnaLinea);
+      if (!(await pg.isDisabled('#formato-seguir'))) throw new Error('publicar · Comprobar el formato: deja seguir con una pareja marcada sin contestar');
+      await pg.selectOption('#f-ret-3', '9'); await pg.fill('#f-ret-3-desde', '5');
+      await pg.check('#f-descanso-otro'); await pg.fill('#f-descanso-txt', 'Libre'); await pg.waitForSelector('#f-descanso-aviso.mal');
+      await mira('publicar · Comprobar el formato (PDF): «Otro» escrito y «No encuentro»', titulosEnUnaLinea);
+      await pg.fill('#f-descanso-txt', 'Bye'); await pg.waitForSelector('#formato-fallos li.ok');
+      await mira('publicar · Comprobar el formato (PDF): «Otro» escrito y «He encontrado»', titulosEnUnaLinea);
+      await pg.check('#f-final-no');
+      await pg.click('#formato-seguir'); await pg.waitForSelector('#paso-revision:not([hidden]) .resumen'); await pg.waitForSelector('#no-final');
+      await mira('publicar · revisión de un PDF intermedio y con una retirada (columna Pareja entera)');
+      await pg.setInputFiles('#archivo', { name: 'formato.xlsx', mimeType: 'application/octet-stream', buffer: excelFormato }); await pg.waitForSelector('#formato-seguir');
+      await pg.selectOption('#f-ret-3', 'E'); await pg.fill('#f-ret-3-nombre', 'Berta Mir'); await pg.selectOption('#f-ret-3-quien', '2'); await pg.fill('#f-ret-3-partidas', '3');
+      await pg.waitForSelector('#formato-fallos li.ok');
+      await mira('publicar · Comprobar el formato (Excel): licencias, retirada con sustituto', titulosEnUnaLinea);
+      await pg.click('#formato-seguir'); await pg.waitForSelector('#paso-revision:not([hidden]) .resumen');
+      await mira('publicar · revisión de un Excel de Access con otro formato');
     }
     // borrador visto por torneo.html: con token, sin token y con token de otro
     await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&borrador=1&ver=clasificacion`); await pg.waitForSelector('table.clasi');
