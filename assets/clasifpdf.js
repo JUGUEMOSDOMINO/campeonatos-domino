@@ -10,6 +10,7 @@
 (function (raiz) {
   'use strict';
 
+  const F = typeof module !== 'undefined' && module.exports ? require('./formato.js') : raiz.Formato;
   const MAX_PAGINAS = 30;
   const MILES = '\\d{1,3}(?:\\.\\d{3})+|\\d+';
   // Posición, Nº de pareja, «Jugador 1 - Jugador 2», Ganadas, Perdidas, Dif. Puntos (puede ser negativa), P. Favor, P. Contra
@@ -63,7 +64,19 @@
   }
   const lineas = (paginas) => lineasConTextos(paginas).map(({ t, pag, n }) => ({ t, pag, n }));
 
-  function interpretar(ls) {
+  // Las expresiones de una fila y de la fecha según el formato elegido (miles, columna Grupo, descanso en blanco). Sin formato, las de siempre.
+  const filaRe = (fmt, col, opcional) => {
+    const M = F.milesSrc(fmt);
+    return new RegExp(`^(\\d{1,3})\\s+${col ? '(\\S+)\\s+' : ''}(\\d{1,3})\\s+${opcional ? '(?:(\\S.*?)\\s+)?' : '(\\S.*?)\\s+'}(\\d{1,2})\\s+(\\d{1,2})\\s+(-?(?:${M}))\\s+(${M})\\s+(${M})$`);
+  };
+
+  function interpretar(ls, fmt) {
+    const fx = fmt ? F.completar(fmt) : null;
+    const col = !!fx && fx.grupos.col, reFila = fx ? filaRe(fx, col, fx.descanso.v === 'vacia') : null;
+    const esFilaX = fx ? (t) => reFila.test(t) : esFila;
+    const esFechaX = fx ? (t) => F.coincideFecha(t, fx) : (t) => FECHA.test(t);
+    const fechaX = fx ? (t) => F.fecha(t, fx) : fechaIso;
+    const numX = fx ? (t) => F.entero(t, fx) : (t) => (t[0] === '-' ? -cifra(t.slice(1)) : cifra(t));
     const r = { origen: 'pdf', estructura: [], celdasError: [], largas: [], datos: { nombre: null, fecha: null, lugar: null, organizador: null, partidas: null },
       grupos: { A: [], B: [] }, sust: [], lineasMalas: [], rellenos: 0, paginas: ls.reduce((m, l) => Math.max(m, l.pag), 0) };
     const mala = (l, motivo) => r.lineasMalas.push({ pag: l.pag, n: l.n, t: l.t.slice(0, 70), motivo });
@@ -75,22 +88,34 @@
       let m;
       if (ENCABEZADO.test(l.t)) continue;
       if ((m = PARTIDA.exec(l.t))) { if (r.datos.partidas === null) r.datos.partidas = parseInt(m[1], 10); continue; }
-      if (FECHA.test(l.t)) { if (r.datos.fecha === null) r.datos.fecha = fechaIso(l.t) || l.t; continue; }
+      if (esFechaX(l.t)) { if (r.datos.fecha === null) r.datos.fecha = fechaX(l.t) || l.t; continue; }
       if ((m = GRUPO.exec(l.t))) { grupo = m[1].toUpperCase(); continue; }
-      if (esPrimera && !esFila(l.t)) { r.datos.nombre = l.t; continue; }
+      if (esPrimera && !esFilaX(l.t)) { r.datos.nombre = l.t; continue; }
       let f = null;
-      if ((m = FILA.exec(l.t))) f = { g: null, pos: m[1], num: m[2], par: m[3], gan: m[4], per: m[5], dif: m[6], pf: m[7], pc: m[8] };
+      if (fx) {
+        if ((m = reFila.exec(l.t))) f = col ? { g: m[2], pos: m[1], num: m[3], par: m[4], gan: m[5], per: m[6], dif: m[7], pf: m[8], pc: m[9] } : { g: null, pos: m[1], num: m[2], par: m[3], gan: m[4], per: m[5], dif: m[6], pf: m[7], pc: m[8] };
+      } else if ((m = FILA.exec(l.t))) f = { g: null, pos: m[1], num: m[2], par: m[3], gan: m[4], per: m[5], dif: m[6], pf: m[7], pc: m[8] };
       else if ((m = FILA_G.exec(l.t))) f = { g: m[2].toUpperCase(), pos: m[1], num: m[3], par: m[4], gan: m[5], per: m[6], dif: m[7], pf: m[8], pc: m[9] };
       if (f) {
-        const g = f.g || grupo;                 // la columna Grupo de la fila manda; sin ella, el último rótulo «Grupo X»
-        const fila = { _donde: `página ${l.pag}, línea ${l.n}`, _ref: l.n, _hoja: 'PDF', puesto: +f.pos, num: +f.num, pareja: limpia(f.par), zona: null, pg: +f.gan, pp: +f.per,
-          dif: f.dif[0] === '-' ? -cifra(f.dif.slice(1)) : cifra(f.dif), pf: cifra(f.pf), pc: cifra(f.pc), lic1: null, lic2: null, ret: null, caso: null };
-        if (RELLENO.test(fila.pareja)) {      // el descanso de una pareja: CUENTA, es una pareja más, la última del A (nunca pasa al B); sin licencias y sin puntos
+        const crudo = fx ? (col ? f.g : grupo) : (f.g || grupo);       // la columna Grupo de la fila manda; sin ella, el último rótulo «Grupo X»
+        const g = !fx ? crudo : fx.grupos.v === 'uno' ? 'A' : crudo === null ? null : F.grupo(crudo, fx);
+        let par = limpia(f.par === undefined ? '' : f.par), marcada = false;
+        if (fx && fx.retiradas.v !== 'no') { const q = F.quitarMarca(par, fx); par = q.texto; marcada = q.marcada; }
+        const fila = { _donde: `página ${l.pag}, línea ${l.n}`, _ref: l.n, _hoja: 'PDF', puesto: +f.pos, num: +f.num, pareja: par, zona: null, pg: +f.gan, pp: +f.per,
+          dif: numX(f.dif), pf: numX(f.pf), pc: numX(f.pc), lic1: null, lic2: null, ret: null, caso: null };
+        if (fx ? F.esDescanso([par], fx) : RELLENO.test(fila.pareja)) {      // el descanso de una pareja: CUENTA, es una pareja más, la última del A (nunca pasa al B); sin licencias y sin puntos
           r.rellenos++;
+          if (fx && fx.descanso.v !== 'xxx') fila.pareja = F.RELLENO_TXT;      // lo que la mesa dijo que es el descanso se lee como la pareja de relleno de siempre
           ficticias.push({ fila: Object.assign(fila, { ficticia: true }), deB: g === 'B' });
           continue;
         }
-        if (g === null) { mala(l, 'es una fila de la clasificación, pero antes no sale ningún «Grupo»'); continue; }
+        if (fx) {
+          const p = F.pareja(par, fx);
+          if (p.error) { mala(l, p.error); continue; }
+          if (!F.esLegado(fx)) { fila.pareja = p.nombres.join(' - '); if (p.jug) fila.jug = p.jug; }
+          if (marcada) fila.marcada = true;
+        }
+        if (g === null) { mala(l, crudo === null ? 'es una fila de la clasificación, pero antes no sale ningún «Grupo»' : `es del grupo ${crudo}: solo caben el grupo A y el B`); continue; }
         if (g !== 'A' && g !== 'B') { mala(l, `es del grupo ${g}: solo caben el grupo A y el B`); continue; }
         r.grupos[g].push(fila);
         continue;
@@ -109,7 +134,7 @@
   /* Tabla sin interpretar, para cuando las columnas no son las que conocemos. Las filas son las líneas que empiezan por un número y acaban en una cifra (al menos 3, con
      6 textos sueltos o más). Las columnas salen de la posición de los textos: los que se solapan en horizontal en alguna fila son la misma columna (los nombres llevan espacios,
      así que no se parte por espacios). El título de cada columna es el de la cabecera que más se le acerca. Devuelve { titulos, filas: [{ celdas, pag, n }], datos } o null. */
-  const HUECO = 3, ES_CIFRA = /^-?\d{1,3}(?:\.\d{3})+$|^-?\d+$/;
+  const HUECO = 3, ES_CIFRA = /^-?\d{1,3}(?:[.,]\d{3})+$|^-?\d+$/;      // con punto o con coma: el formato de los miles se pregunta después
   function tabla(paginas, datos) {
     const todas = lineasConTextos(paginas);
     const filas = todas.filter((l) => /^\d{1,3}\s+\S.*\d$/.test(l.t) && l.items.length >= 6);
@@ -169,6 +194,7 @@
       const ls = lineas(paginas);
       if (!ls.some((l) => l.t)) throw new Error('Este PDF no tiene texto que se pueda leer (¿es una foto o un escaneo?). Pide al organizador el PDF que sale directamente de Access.');
       const r = interpretar(ls);
+      r.lineas = ls;      // las líneas tal como se leyeron: el paso «Comprobar el formato» las vuelve a leer con el formato que elija la mesa
       if (!r.grupos.A.length && !r.grupos.B.length) { const t = tabla(paginas, r.datos); if (t) r.tabla = t; }   // no es el formato que conocemos: ¿parece una clasificación?
       return r;
     } finally {
@@ -176,6 +202,42 @@
     }
   }
 
-  const API = { lineas, interpretar, tabla, leerPdf };
+  /* Lo que el paso «Comprobar el formato» necesita saber de un PDF antes de leerlo: qué separador de miles y qué forma de fila encajan (se prueban todos y gana el que
+     más filas deja con la diferencia = a favor − en contra), las fechas, los rótulos de grupo y los textos de las parejas tal como vienen. null si ninguna línea encaja. */
+  function origen(ls) {
+    let mejor = null;
+    for (const mi of ['punto', 'coma', 'ninguno', 'espacio']) for (const col of [false, true]) {
+      const fx = { miles: { v: mi } }, re = filaRe(fx, col, false);
+      let n = 0, buenas = 0;
+      for (const l of ls) {
+        const m = re.exec(l.t);
+        if (!m || (!col && /^\d+(\s|$)/.test(m[3]))) continue;       // sin columna Grupo, una pareja no empieza por un número: sería la fila de otra forma
+        n++;
+        const [d, a, c] = (col ? m.slice(7, 10) : m.slice(6, 9)).map((x) => F.entero(x, fx));
+        if (d === a - c) buenas++;
+      }
+      const pt = buenas * 1000 + n;
+      if (n && (!mejor || pt > mejor.pt)) mejor = { mi, col, n, pt };
+    }
+    if (!mejor) return null;
+    const fx0 = { miles: { v: mejor.mi } }, re = filaRe(fx0, mejor.col, true);
+    const ix = mejor.col ? { g: 2, par: 4, d: 7, a: 8, c: 9 } : { g: 0, par: 3, d: 6, a: 7, c: 8 };
+    const filas = [];
+    let usaSep = false, largo = false;
+    for (const l of ls) {
+      const m = re.exec(l.t);
+      if (!m || (!mejor.col && m[ix.par] !== undefined && /^\d+(\s|$)/.test(m[ix.par]))) continue;
+      const nums = [m[ix.d], m[ix.a], m[ix.c]];
+      for (const t of nums) { const x = t.replace(/^-/, ''); if (/\D/.test(x)) usaSep = true; if (x.length >= 4) largo = true; }
+      filas.push({ ref: `página ${l.pag}, línea ${l.n}`, texto: l.t, partes: [limpia(m[ix.par] === undefined ? '' : m[ix.par])], grupo: ix.g ? m[ix.g] : null, numeros: nums, lics: [] });
+    }
+    const miles = mejor.mi === 'punto' && largo && !usaSep ? 'ninguno' : mejor.mi;      // cifras de cuatro o más sin ningún separador: «ninguno»
+    const fechas = ls.filter((l) => F.pareceFecha(l.t)).map((l) => l.t);
+    const titulosGrupo = ls.map((l) => GRUPO.exec(l.t)).filter(Boolean).map((m) => m[1]);
+    return { tipo: 'pdf', destino: 'pdf', excel: false, porSeparado: false, miles, hayGrupo: mejor.col, fechas, titulosGrupo, filas, titulos: null,
+      crudo: (n) => ({ titulos: null, filas: filas.slice(0, n).map((f) => [f.texto]) }), leer: (fmt) => ({ r: interpretar(ls, fmt), fallos: [] }) };
+  }
+
+  const API = { lineas, interpretar, tabla, leerPdf, origen };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.ClasifPdf = API;
 })(typeof window !== 'undefined' ? window : globalThis);

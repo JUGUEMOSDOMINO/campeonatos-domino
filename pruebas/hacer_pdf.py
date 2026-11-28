@@ -6,6 +6,7 @@ Cuando un grupo sigue en otra página, la página nueva repite la cabecera de co
 
 Con "formato": "libre" el PDF no lleva rótulos «Grupo X»: cada columna se describe en "cols" ({ "k", "t" (título; null = sin título), "x", "al": "l" | "r", "miles": true })
 y cada fila de "filas" es un diccionario con esas claves. Sirve para el formato con columna Grupo y para columnas en otro orden o con otros títulos.
+Con "separador_miles" (por defecto «.») se cambia el de los miles en el formato «libre»: «,» o un espacio
 En "libre", "partidas" sale como «Clasificación Partida:     7» (con espacios de sobra, como Access) y el título del campeonato y la fecha, cada uno en su línea."""
 import json
 import sys
@@ -19,8 +20,8 @@ ANCHO, ALTO = 595, 842
 X = {'pos': 40, 'num': 75, 'pareja': 100, 'gan': 360, 'per': 405, 'dif': 460, 'pf': 505, 'pc': 555}  # derecha de las cifras; izquierda de la pareja
 
 
-def miles(n):
-    return f'{n:,}'.replace(',', '.')
+def miles(n, sep='.'):
+    return f'{n:,}'.replace(',', sep)
 
 
 def hacer_libre(espec, salida):
@@ -30,7 +31,7 @@ def hacer_libre(espec, salida):
     por_pagina = espec.get('filas_por_pagina', 30)
 
     def texto(col, valor):
-        t = miles(valor) if col.get('miles') and isinstance(valor, int) else str(valor)
+        t = miles(valor, espec.get('separador_miles', '.')) if col.get('miles') and isinstance(valor, int) else str(valor)
         if col['al'] == 'r':
             c.drawRightString(col['x'], y, t)
         else:

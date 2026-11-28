@@ -1,7 +1,8 @@
 /* Mesa de control: el único código que habla con la API de GitHub. Lo cargan publicar.html y torneo.html (para ver borradores).
    Reglas (SECURITY.md): el token solo viaja al servidor de la API de GitHub; solo se toca campeonatos-domino, campeonatos-borradores y, para la sección
    «Archivos», programas-domino (privado) en entregables/. En campeonatos-domino y borradores solo se escribe en datos/indice.json, datos/clave.json y
-   datos/<id>/(jornada_NN|actual).json o normativa.pdf.cifrado, con id validado. En programas-domino solo se lee entregables/ y solo se escribe
+   datos/<id>/(jornada_NN|actual).json o normativa.pdf.cifrado, con id validado, y solo se borra en ellos lo de un campeonato (datos/<id>/jornada_NN.json, actual.json o la normativa):
+   al ocultar (de la web), al eliminar y al publicar un borrador (de borradores, después de copiarlo a la web). En programas-domino solo se lee entregables/ y solo se escribe
    entregables/del_arbitro/<archivo> y entregables/DESCARGAS.md; no se borra nada. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
    Todo lo que va a campeonatos-domino (público) sale cifrado con la contraseña de la web (assets/cifra.js); los borradores, en claro. */
 (function (raiz) {
@@ -324,7 +325,10 @@
   const pasosBorrar = (clave, id, nombres, mensaje) => nombres.slice().sort((x, y) => ordenArchivos(y, x)) // actual.json primero: si queda algo a medias, nadie ve datos sueltos
     .map((n) => paso(`Borrar ${n} de ${clave === 'web' ? 'la web' : 'borradores'}`, () => quitar(clave, `datos/${id}/${n}`, mensaje)));
 
-  /* Borrador → web: primero los datos, al final el índice. El borrador se queda donde estaba. */
+  /* Borrador → web: el borrador pasa a la web y deja de estar en borradores. Orden, el mismo de «Ocultar» al revés: 1) copia los archivos a la web; 2) lo añade al índice de la web;
+     3) lo quita del índice de borradores; 4) borra sus archivos de borradores (actual.json primero). Así la portada pública nunca apunta a archivos que no existen. Solo se borra
+     lo de ese campeonato (datos/<id>/jornada_NN.json y actual.json, con las rutas permitidas de siempre). Si se corta a medias, la web queda bien y lo que falte se ve como «Falta» y,
+     si se cierra la página, como resto en borradores. Una normativa que hubiera en borradores no se copia ni se borra: sale en el aviso de «archivos que esta página no copia ni borra». */
   async function planPublicarBorrador(id) {
     const t = await leerTorneo('borr', id);
     if (!t) throw new ErrorGH(0, 'Ese borrador no tiene archivos en campeonatos-borradores.', 'borr');
@@ -332,9 +336,11 @@
     const entrada = entradaDe(ind && ind.json, id);
     if (!entrada) throw new ErrorGH(0, 'Ese borrador no está en el índice de borradores, así que no sé cómo apuntarlo en la web.', 'borr');
     const msg = `Publicar borrador ${id}`;
-    return { otros: t.otros, archivos: t.archivos.length, entrada, pasos: [
+    return { otros: t.normativa ? [...t.otros, NORMATIVA] : t.otros, archivos: t.archivos.length, entrada, pasos: [
       ...pasosCopiar('web', t.archivos, msg),
       pasoIndice('web', msg, (i) => C().indiceCon(i, entrada, ahora())),
+      pasoIndice('borr', msg, (i) => C().indiceSin(i, id, ahora())),
+      ...pasosBorrar('borr', id, t.archivos.map((x) => x.nombre), msg),
     ] };
   }
 
@@ -459,14 +465,15 @@
     return { hechos, pendientes: [], error: null };
   }
 
-  /* Carpetas de datos/ de la web que no salen en la portada (restos de un ocultar o un eliminar a medias). */
-  async function restosWeb(indice) {
-    const dirs = await listar('web', 'datos');
+  /* Carpetas de datos/ de la web (o de borradores) que no salen en su índice: restos de un ocultar, un eliminar o un publicar a medias. */
+  async function restos(clave, indice) {
+    const dirs = await listar(clave, 'datos');
     return (dirs || []).filter((x) => x.type === 'dir' && ID_OK.test(x.name) && !entradaDe(indice, x.name)).map((x) => x.name);
   }
+  const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingDeEntregables, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingDeEntregables, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

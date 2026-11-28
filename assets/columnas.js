@@ -10,8 +10,9 @@
   'use strict';
 
   const CA = typeof module !== 'undefined' && module.exports ? require('./clasifaccess.js') : raiz.ClasifAccess;
+  const F = typeof module !== 'undefined' && module.exports ? require('./formato.js') : raiz.Formato;
   const RELLENO = /^X{2,}\s+X{2,}\s*-\s*Z{2,}\s+Z{2,}$/i;
-  const ES_CIFRA = /^-?\d{1,3}(?:\.\d{3})+$|^-?\d+$/;
+  const ES_CIFRA = /^-?\d{1,3}(?:[.,]\d{3})+$|^-?\d+$/;      // con punto o con coma; el separador de miles de verdad se elige en «Comprobar el formato»
   const MAX_FILAS_HOJA = 1000, MAX_COLUMNAS_HOJA = 60, MAX_FALLOS_POR_TIPO = 3;
 
   // Los datos que se piden, en el orden en que salen. nada: lo que dice la opción «no hay» (sin ella, hay que elegir columna). excel: solo en Excel.
@@ -37,7 +38,7 @@
   const entero = (v) => {
     if (typeof v === 'number') return Number.isInteger(v) ? v : NaN;
     const t = limpia(v).replace(/\s/g, '');
-    return ES_CIFRA.test(t) ? parseInt(t.replace(/\./g, ''), 10) : NaN;
+    return ES_CIFRA.test(t) ? parseInt(t.replace(/[.,]/g, ''), 10) : NaN;
   };
   const esCifra = (v) => !isNaN(entero(v)) && !vacio(v);
   const nombreCol = (tabla, j) => (limpia(tabla.titulos[j]) ? `«${limpia(tabla.titulos[j])}»` : `la columna ${j + 1}`);
@@ -52,6 +53,7 @@
       else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v.trim()))) [da, mo, y] = [+m[1], +m[2], +m[3]];
       if (m) { d = new Date(Date.UTC(y, mo - 1, da)); if (d.getUTCDate() !== da || d.getUTCMonth() !== mo - 1) d = null; }
     }
+    if (typeof v === 'string' && (!d || isNaN(d))) return F.fechaAuto(v);      // mes/día/año o con puntos: el orden que dé una fecha que exista
     if (!d || isNaN(d)) return null;
     const año = d.getUTCFullYear();
     return año < 2000 || año > 2100 ? null : `${año}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
@@ -123,8 +125,9 @@
 
   /* ---------- aplicar la asignación ---------- */
   const elegida = (v) => typeof v === 'number' && v >= 0;
-  function aplicar(tabla, asig, edit) {
+  function aplicar(tabla, asig, edit, fmt) {
     const fallos = [];
+    const fx = fmt ? F.completar(fmt) : null, ent = fx ? (v) => F.entero(v, fx) : entero;
     const datos = Object.assign({}, tabla.datos, edit || {});
     const a = Object.assign(Object.fromEntries(CAMPOS.map((c) => [c.k, null])), asig || {});
     const excel = tabla.origen === 'excel';
@@ -149,15 +152,25 @@
       const x = { _donde: dePdf ? `página ${f.pag}, línea ${f.n}` : `fila ${f.n}`, _ref: f.n, _hoja: dePdf ? 'PDF' : tabla.hoja };
       let bien = true;
       const numero = (k) => {
-        const v = entero(cel(f, k));
+        const v = ent(cel(f, k));
         if (isNaN(v)) { aviso('cifra', `${dd}: ${ROT[k]} no es un número entero (pone «${limpia(cel(f, k))}»).`); bien = false; }
         return v;
       };
       const num = numero('num'), pg = numero('pg'), pp = numero('pp'), pf = numero('pf'), pc = numero('pc');
       const puesto = elegida(a.puesto) ? numero('puesto') : null;
       const dif = elegida(a.dif) ? numero('dif') : pf - pc;
-      let nombres;
-      if (elegida(a.jug)) {
+      let nombres, jug = null, marcada = false, ficticia = false;
+      if (fx) {
+        let partes = elegida(a.jug) ? [limpia(cel(f, 'jug'))] : [limpia(cel(f, 'j1')), limpia(cel(f, 'j2'))];
+        if (fx.retiradas.v !== 'no') { const q = partes.map((t) => F.quitarMarca(t, fx)); partes = q.map((y) => y.texto); marcada = q.some((y) => y.marcada); }
+        ficticia = F.esDescanso(partes, fx);
+        if (ficticia) nombres = ['XXX XXX', 'ZZZ ZZZ'];
+        else {
+          const p = F.pareja(elegida(a.jug) ? partes[0] : partes, fx);
+          if (p.error) { aviso('jugadores', `${dd}: ${elegida(a.jug) ? `en ${nombreCol(tabla, a.jug)} ` : ''}${p.error} (pone «${partes.join(' | ')}»).`); bien = false; nombres = null; }
+          else { nombres = p.nombres; jug = p.jug || null; }
+        }
+      } else if (elegida(a.jug)) {
         const t = limpia(cel(f, 'jug')), p = t.split(/\s+[-–—]\s+/);
         nombres = p.length === 2 && p[0] && p[1] ? p : null;
         if (!nombres) { aviso('jugadores', `${dd}: en ${nombreCol(tabla, a.jug)} no veo a los dos jugadores separados por « - » (pone «${t}»).`); bien = false; }
@@ -166,17 +179,17 @@
         if (!nombres[0] || !nombres[1]) { aviso('jugadores', `${dd}: falta el nombre de un jugador.`); bien = false; }
       }
       const pareja = nombres ? nombres.join(' - ') : '';
-      const ficticia = !!nombres && RELLENO.test(pareja);
+      if (!fx) ficticia = !!nombres && RELLENO.test(pareja);
       let g = 'A';
       if (elegida(a.grupo)) {
-        g = limpia(cel(f, 'grupo')).toUpperCase();
+        g = fx ? (fx.grupos.v === 'uno' ? 'A' : F.grupo(cel(f, 'grupo'), fx)) : limpia(cel(f, 'grupo')).toUpperCase();
         if (g !== 'A' && g !== 'B' && !ficticia) { aviso('grupo', `${dd}: el grupo es «${limpia(cel(f, 'grupo'))}»: solo caben el grupo A y el B.`); bien = false; }
       }
       let lic = [null, null], licOrig = ['', ''];
       if (excel) {
-        lic = ['lic1', 'lic2'].map((k) => (ficticia || !elegida(a[k]) ? 'NO' : CA.licencia(cel(f, k))));
+        lic = ['lic1', 'lic2'].map((k) => (ficticia || !elegida(a[k]) ? 'NO' : fx ? F.licencia(cel(f, k), fx) : CA.licencia(cel(f, k))));
         licOrig = ['lic1', 'lic2'].map((k) => limpia(cel(f, k)));
-        if (!ficticia && lic.some((l) => l === null)) { aviso('licencia', `${dd}: la licencia «${licOrig[lic.findIndex((l) => l === null)]}» no tiene la forma 46/0921.`); bien = false; }
+        if (!ficticia && lic.some((l) => l === null)) { aviso('licencia', `${dd}: la licencia «${licOrig[lic.findIndex((l) => l === null)]}» no tiene la forma ${fx ? ({ a: '46/0921', b: '460921', c: '921' }[fx.licencias.v] || `de tu ejemplo «${fx.licencias.txt}»`) : '46/0921'}.`); bien = false; }
       }
       if (muestra.length < 3) muestra.push({ puesto: puesto === null ? '' : isNaN(puesto) ? limpia(cel(f, 'puesto')) : puesto, grupo: elegida(a.grupo) ? limpia(cel(f, 'grupo')) : 'A', num: isNaN(num) ? limpia(cel(f, 'num')) : num,
         pareja: pareja || limpia(elegida(a.jug) ? cel(f, 'jug') : ''), pg: isNaN(pg) ? limpia(cel(f, 'pg')) : pg, pp: isNaN(pp) ? limpia(cel(f, 'pp')) : pp, dif: isNaN(dif) ? limpia(cel(f, 'dif')) : dif,
@@ -185,6 +198,8 @@
       if (dif !== pf - pc) aviso('dif', `${dd} (pareja ${num}): la diferencia no cuadra. En el archivo pone ${dif}, pero «A favor» menos «En contra» da ${pf - pc}.`);
       Object.assign(x, { puesto, num, pareja, zona: null, pg, pp, dif, pf, pc, lic1: dePdf ? null : lic[0], lic2: dePdf ? null : lic[1], ret: null, caso: null });
       if (excel) Object.assign(x, { nombres, licOrig });
+      if (jug) x.jug = jug;
+      if (marcada && !ficticia) x.marcada = true;
       if (ficticia) { x.ficticia = true; if (excel) { x.lic1 = 'NO'; x.lic2 = 'NO'; } ficticias.push({ x, deB: g === 'B', f }); } else reales[g].push({ x, f });
     }
     // 3. Puestos: los del archivo o el orden de las filas. El relleno XXX es la última del A y el B empieza después (igual que al leer solo).
@@ -198,11 +213,11 @@
       if (deB || !elegida(a.puesto)) x.puesto = ++fin;
       r.grupos.A.push(x);
     }
-    const iso = fechaValida(datos.fecha);
+    const iso = fx ? (/^\d{4}-\d{2}-\d{2}$/.test(limpia(datos.fecha)) ? F.fecha(limpia(datos.fecha), { fecha: { v: 'amd' } }) : F.fecha(datos.fecha, fx)) : fechaValida(datos.fecha);
     r.datos.fecha = iso;
     if (!r.datos.nombre) fallos.push('Falta el nombre del campeonato.');
     if (!iso) fallos.push(vacio(datos.fecha) ? 'Falta la fecha del campeonato.' : `La fecha «${limpia(datos.fecha)}» no es una fecha válida (escríbela como 12/03/2027).`);
-    const np = vacio(datos.partidas) ? NaN : entero(datos.partidas);
+    const np = vacio(datos.partidas) ? NaN : ent(datos.partidas);
     if (!isNaN(np)) r.datos.partidas = np;
     else {            // partidas: las que suman ganadas + perdidas en el grupo A (la cifra más repetida)
       const cuenta = new Map();
@@ -232,6 +247,21 @@
     return { r: fallos.length ? null : r, fallos, muestra };
   }
 
-  const API = { CAMPOS, tablaExcel, adivinar, aplicar, fechaValida };
+  /* Lo que el paso «Comprobar el formato» necesita de una tabla con sus columnas ya asignadas: las filas tal como vienen (jugadores, grupo, licencias, cifras como texto)
+     y la fecha escrita. leer(fmt) devuelve lo mismo que aplicar. */
+  function origen(tabla, asig, datos) {
+    const a = Object.assign(Object.fromEntries(CAMPOS.map((c) => [c.k, null])), asig || {});
+    const dePdf = tabla.origen === 'pdf', excel = tabla.origen === 'excel';
+    const cel = (f, k) => (elegida(a[k]) ? f.celdas[a[k]] : '');
+    const texto = (v) => (v === null || v === undefined ? '' : String(v));
+    const filas = tabla.filas.filter((f) => ['puesto', 'num', 'pg', 'pp', 'dif', 'pf', 'pc', 'grupo', 'jug', 'j1', 'j2'].some((k) => elegida(a[k]) && limpia(cel(f, k)) !== ''))
+      .map((f) => ({ ref: dePdf ? `página ${f.pag}, línea ${f.n}` : `fila ${f.n}`, partes: elegida(a.jug) ? [limpia(cel(f, 'jug'))] : [limpia(cel(f, 'j1')), limpia(cel(f, 'j2'))],
+        grupo: elegida(a.grupo) ? texto(cel(f, 'grupo')) : '', lics: excel ? ['lic1', 'lic2'].map((k) => limpia(cel(f, k))) : [],
+        numeros: ['puesto', 'num', 'pg', 'pp', 'dif', 'pf', 'pc'].map((k) => cel(f, k)).filter((v) => typeof v === 'string'), celdas: f.celdas }));
+    return { tipo: 'columnas', destino: dePdf ? 'pdf' : 'access', excel, porSeparado: !elegida(a.jug), hayGrupo: elegida(a.grupo), fechas: [datos && datos.fecha], titulosGrupo: [], filas, titulos: tabla.titulos,
+      crudo: (n) => ({ titulos: tabla.titulos, filas: filas.slice(0, n).map((f) => f.celdas.map(texto)) }), leer: (fmt) => aplicar(tabla, asig, datos, fmt) };
+  }
+
+  const API = { CAMPOS, tablaExcel, adivinar, aplicar, fechaValida, origen };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Columnas = API;
 })(typeof window !== 'undefined' ? window : globalThis);

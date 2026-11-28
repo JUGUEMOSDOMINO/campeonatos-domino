@@ -37,19 +37,20 @@ Dos barreras lo impiden. `publicar.html` lee del Excel la hoja WEB y las hojas d
 Cuando una acción toca varios archivos, la web pública no debe apuntar nunca a archivos que no existen:
 
 - Subir o publicar: primero `jornada_NN.json`, luego `actual.json` y al final `indice.json`.
+- Publicar un borrador: copia los archivos a la web (`jornada_NN.json` y `actual.json`), lo añade a `indice.json` de la web, lo quita de `indice.json` de borradores y solo al final borra sus archivos de borradores. La normativa de un borrador, si la hubiera, ni se copia ni se borra. La web nunca apunta a archivos que no existen.
 - Ocultar: copia los archivos a borradores (descifrados) y apunta el borrador en su `indice.json`; después quita el torneo de `indice.json` de la web y solo al final borra sus archivos de la web, la normativa incluida. La normativa no pasa a borradores.
 - Eliminar: quita el torneo de `indice.json` y luego borra sus archivos.
 - Editar: primero `actual.json`, al final `indice.json`.
 - Poner o cambiar la contraseña: primero los archivos de cada campeonato, después `indice.json` y al final `clave.json`. Ver «Cambiarla».
 
-Si algo falla a medias, la página dice qué quedó hecho y ofrece «Reintentar» con los pasos que faltan. Si se cierra la página antes, las carpetas que queden en la web sin entrada en `indice.json` salen en la lista como restos, para eliminarlas.
+Si algo falla a medias, la página dice qué quedó hecho y ofrece «Reintentar» con los pasos que faltan. Si se cierra la página antes, las carpetas que queden en la web o en borradores sin entrada en su `indice.json` salen en la lista como restos, para eliminarlas.
 
 ## Borradores
 
 `campeonatos-borradores` es privado. Una persona sin el token no ve nada de él.
 
 - Ver un borrador: `torneo.html?t=<id>&borrador=1` lee los datos de `campeonatos-borradores` con la API de GitHub y el token guardado en ese navegador. Sin token, con un token que no llega al repositorio o si algo falla, la página dice que es un borrador privado y no enseña nada, ni siquiera el nombre. El código de la página es público; los datos no.
-- Publicar un borrador cifra sus archivos, los copia a `campeonatos-domino` y lo añade a `indice.json`. El borrador se queda en borradores, en claro.
+- Publicar un borrador cifra sus archivos, los copia a `campeonatos-domino` y lo añade a `indice.json`. Después quita el borrador de `indice.json` de borradores y borra sus archivos de `campeonatos-borradores`: queda solo en la web. Solo borra los de ese campeonato (`datos/<id>/jornada_NN.json` y `actual.json`); lo borrado sigue en el historial de git del repositorio privado.
 - Ocultar un campeonato lo copia a borradores y lo quita de la web. Sus archivos siguen en el historial de git de `campeonatos-domino`, que es público: quien sepa buscar en el historial puede verlos. Ocultar retira un campeonato de la portada. Un dato publicado por error sigue en el historial después de ocultarlo; para quitarlo hay que reescribir el historial, como se hizo el 15/11/2026.
 - Nunca entra un Excel en `campeonatos-borradores`, igual que en el repositorio público. Los borradores pueden llevar nombres de pila y primer apellido, como la web; la validación V06 se aplica en los dos casos.
 
