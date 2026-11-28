@@ -4,6 +4,24 @@ const assert = require('assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
+const XLSXW = require('../assets/xlsx.mini.min.js');
+// Excel con la clasificación en otro orden y con otros títulos (los de la fila 1 son largos a propósito: tienen que verse enteros)
+const XLSX_COLUMNAS_TITULOS = ['Número de pareja en el torneo', 'Jugador A', 'Jugador B', 'Categoría', 'Partidas ganadas', 'Partidas perdidas', 'Tantos a favor', 'Tantos en contra', 'Saldo de tantos'];
+function XLSXW_ESCRIBIR(filas) {
+  const aoa = [XLSX_COLUMNAS_TITULOS, ...filas.map((f, i) => { const [a, b] = f[0].split(' - '); return [[5, 3, 7, 2, 9, 11][i], a, b, 'A', f[1], f[2], f[4], f[5], f[3]]; })];
+  return Buffer.from(XLSXW.write({ SheetNames: ['Hoja1'], Sheets: { Hoja1: XLSXW.utils.aoa_to_sheet(aoa) } }, { type: 'buffer', bookType: 'xlsx' }));
+}
+// Cada título de columna de las tablas del paso «¿Dónde está cada dato?» va entero y en una sola línea
+function titulosEnUnaLinea() {
+  const f = [];
+  for (const th of document.querySelectorAll('.cols-tabla th')) {
+    const r = document.createRange(); r.selectNodeContents(th);
+    const lineas = new Set([...r.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top)));
+    if (lineas.size > 1) f.push(`título de columna en varias líneas: «${th.textContent}»`);
+    if (th.scrollWidth > th.clientWidth + 1) f.push(`título de columna cortado: «${th.textContent}»`);
+  }
+  return f;
+}
 const { instalar, sembrar, recordarWeb, TOKEN } = require('./api_simulada.cjs');
 const { CONTRASENA_PRUEBA, recordarPrueba } = require('./cripto_prueba.cjs');
 const base = process.argv[2] || 'http://localhost:8765';
@@ -144,6 +162,17 @@ function llegaAPuntC() {
   execFileSync('python3', [path.join(__dirname, 'hacer_xlsx_partidas.py'), path.join(__dirname, 'datos/parejas-ejemplo-2026-11-14'), '2', variasPartidas]);
   const resumenOrg = path.join(xl, 'organizador.xlsx'); // Hoja de resumen de un organizador (datos inventados)
   execFileSync('python3', [path.join(__dirname, 'hacer_xlsx_organizador.py'), resumenOrg]);
+  // Clasificaciones inventadas con las columnas en otro orden y con otros títulos: el panel pregunta dónde está cada dato (PDF y Excel)
+  const filasCol = [['Ana Roig Mas - Pau Vidal Soler', 6, 1, 1500, 2100, 600], ['Marta Puig Fernández-Villaverde - Toni Serra Vila', 5, 2, -2100, 1994, 4094], ['Rosa Mas Gil - Vicent Vila Pons', 4, 3, 12, 1200, 1188],
+    ['Lola Soler Ruiz - Joan Ferrer Bosch', 3, 4, -5, 900, 905], ['Nuria Pons - Albert Mora', 2, 5, 0, 800, 800], ['XXX XXX - ZZZ ZZZ', 0, 7, -2100, 0, 2100]];
+  const pdfColumnas = path.join(xl, 'otras-columnas.pdf');
+  const espColumnas = { formato: 'libre', titulo: 'Torneo de Ejemplo con otras columnas', fecha: '12/03/2027', partidas: 7, filas_por_pagina: 30,
+    cols: [{ k: 'num', t: 'Núm.', x: 30, al: 'l' }, { k: 'jug', t: 'Jugadores', x: 70, al: 'l' }, { k: 'pos', t: 'Clas.', x: 340, al: 'r' }, { k: 'g', t: 'Cat.', x: 360, al: 'l' }, { k: 'gan', t: 'PG', x: 410, al: 'r' },
+      { k: 'per', t: 'PP', x: 445, al: 'r' }, { k: 'pf', t: 'A favor', x: 495, al: 'r', miles: true }, { k: 'pc', t: 'En contra', x: 545, al: 'r', miles: true }, { k: 'dif', t: 'Saldo', x: 585, al: 'r', miles: true }],
+    filas: filasCol.map((f, i) => ({ num: [5, 3, 7, 2, 9, 11][i], jug: f[0], pos: i + 1, g: 'A', gan: f[1], per: f[2], pf: f[4], pc: f[5], dif: f[3] })) };
+  fs.writeFileSync(pdfColumnas + '.json', JSON.stringify(espColumnas));
+  execFileSync('python3', ['-I', path.join(__dirname, 'hacer_pdf.py'), pdfColumnas + '.json', pdfColumnas]);
+  const excelColumnas = XLSXW_ESCRIBIR(filasCol);
 
   for (const [w, h] of TAMANOS) {
     const ctx = await b.newContext({ viewport: { width: w, height: h } });
@@ -335,6 +364,29 @@ function llegaAPuntC() {
     await pg.click('button:has-text("No federado") >> nth=0'); await pg.waitForSelector('#copiar-bloque');
     await pg.click('#revision summary'); await pg.waitForSelector('#bloque-ranking');
     await mira('publicar · Hoja de resumen: bloque del ranking abierto');
+    // columnas en otro orden: el panel pregunta dónde está cada dato (PDF y Excel), con y sin errores, y sigue el camino de siempre al aceptar
+    {
+      let lecturas = 0;
+      await ctx.route('https://api.github.com/repos/JUGUEMOSDOMINO/campeonatos-domino/contents/datos/indice.json*', async (r) => { lecturas++; await r.fallback(); });
+      await pg.setInputFiles('#archivo', pdfColumnas); await pg.waitForSelector('#columnas-muestra');
+      await mira('publicar · ¿Dónde está cada dato? (PDF)', titulosEnUnaLinea);
+      if (await pg.$('#paso-revision:not([hidden])')) throw new Error('publicar · ¿Dónde está cada dato?: la revisión salió antes de aceptar las columnas');
+      await pg.selectOption('#col-pf', { label: '8. En contra' }); await pg.waitForSelector('#columnas-fallos li.bloquea');
+      if (!(await pg.isDisabled('#columnas-seguir'))) throw new Error('publicar · ¿Dónde está cada dato?: deja seguir con las cuentas mal');
+      await mira('publicar · ¿Dónde está cada dato? (PDF) con cuentas que no cuadran', titulosEnUnaLinea);
+      await pg.selectOption('#col-pf', { label: '7. A favor' }); await pg.waitForSelector('#columnas-fallos li.ok');
+      lecturas = 0;
+      await pg.evaluate(() => { const b = document.querySelector('#columnas-seguir'); b.click(); b.click(); });     // dos pulsaciones seguidas: una sola lectura
+      await pg.waitForSelector('#paso-revision:not([hidden]) .resumen'); await pg.waitForSelector('#copiar-bloque, .pend, #fuente-ranking');
+      if (lecturas !== 1) throw new Error(`publicar · ¿Dónde está cada dato?: ${lecturas} lecturas de indice.json tras dos pulsaciones (tiene que ser 1)`);
+      await mira('publicar · ¿Dónde está cada dato? (PDF): revisión de siempre');
+      await pg.setInputFiles('#archivo', { name: 'otras-columnas.xlsx', mimeType: 'application/octet-stream', buffer: excelColumnas }); await pg.waitForSelector('#columnas-fallos li.bloquea');
+      await mira('publicar · ¿Dónde está cada dato? (Excel): falta elegir el puesto', titulosEnUnaLinea);
+      await pg.selectOption('#col-puesto', '-1'); await pg.waitForSelector('#columnas-muestra');
+      await mira('publicar · ¿Dónde está cada dato? (Excel)', titulosEnUnaLinea);
+      await pg.click('#columnas-cancelar'); await pg.waitForSelector('text=Cancelado');
+      await mira('publicar · ¿Dónde está cada dato? cancelado');
+    }
     // borrador visto por torneo.html: con token, sin token y con token de otro
     await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&borrador=1&ver=clasificacion`); await pg.waitForSelector('table.clasi');
     await mira('borrador · clasificación');

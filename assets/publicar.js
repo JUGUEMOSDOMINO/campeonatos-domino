@@ -8,13 +8,13 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, LP = window.LeerPdf, AR = window.Archivos;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
   const NOMBRE_REPO = { web: 'la web', borr: 'borradores' };
   const E = { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(), dest: null, indices: { web: null, borr: null }, acceso: { web: null, borr: null }, archivo: '',
-  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '' };
+  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '', cols: null };
   const tp = (t) => TIPOS[t] || TIPOS.parejas;
 
   /* ---------- paso 1: token ---------- */
@@ -58,6 +58,7 @@
   }
 
   /* ---------- paso 2: contraseña de la web ---------- */
+  const th = (t) => el('th', { scope: 'col' }, t);
   const btn = (txt, fn, principal) => el('button', { type: 'button', class: principal ? 'boton' : 'boton sec', onclick: fn }, txt);
   const salidaClave = () => ({ pre: $('#registro-clave'), acc: $('#reintento-clave') });
   async function pintarClave() {
@@ -373,27 +374,33 @@
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
   function reiniciar() {
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
-      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '' });
+      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
     poner($('#copia'));
   }
 
-  // Qué es el archivo, por lo que lleva dentro y no por su nombre: { tipo: campeonato | ranking | hoja | access | pdf | otro | error, … }.
+  // Qué es el archivo, por lo que lleva dentro y no por su nombre: { tipo: campeonato | ranking | hoja | access | pdf | columnas | otro | error, … }.
+  // «columnas»: parece una clasificación (PDF o Excel) pero sus columnas no son las que conocemos; hay que preguntar dónde está cada dato.
   async function reconocer(bytes) {
     if (esPdfBytes(bytes)) {
       if (bytes.length > MAX_BYTES_PDF) return { tipo: 'otro', motivo: `Es un PDF de ${Math.round(bytes.length / 1048576)} MB: demasiado para ser una clasificación.` };
       let rs;
       try { rs = await CP.leerPdf(bytes.slice(), await cargarPdfjs()); } catch (e) { return { tipo: 'error', motivo: /PDF/.test(e.message) ? e.message : 'No se ha podido leer ese PDF.' }; }
-      return rs.grupos.A.length || rs.grupos.B.length ? { tipo: 'pdf', rs } : { tipo: 'otro' };      // sin filas de clasificación, es otro PDF
+      if (rs.grupos.A.length || rs.grupos.B.length) return { tipo: 'pdf', rs };
+      return rs.tabla ? { tipo: 'columnas', tabla: rs.tabla } : { tipo: 'otro' };      // sin filas de clasificación ni nada que lo parezca, es otro PDF
     }
     if (!esZip(bytes)) return { tipo: 'otro' };
     let hojas;
     try { hojas = XLSX.read(bytes, { type: 'array', bookSheets: true }).SheetNames; } catch (e) { return { tipo: 'otro' }; }
     E.hojas = hojas;
     try {
-      if (CA.es({ SheetNames: hojas })) return { tipo: 'access', rs: CA.leer(XLSX.read(bytes, { type: 'array', ...LEER }), XLSX) };
+      if (CA.es({ SheetNames: hojas })) {
+        const libro = XLSX.read(bytes, { type: 'array', ...LEER }), rs = CA.leer(libro, XLSX);
+        const tabla = rs.estructura.length ? CC.tablaExcel(libro, XLSX) : null;      // la hoja de Access, pero con otras columnas
+        return tabla ? { tipo: 'columnas', tabla } : { tipo: 'access', rs };
+      }
       if (RS.es({ SheetNames: hojas })) return { tipo: 'hoja', wb: XLSX.read(bytes, { type: 'array', ...LEER }) };
-      if (!hojas.includes('WEB')) return { tipo: 'otro' };
+      if (!hojas.includes('WEB')) { const tabla = CC.tablaExcel(XLSX.read(bytes, { type: 'array', ...LEER }), XLSX); return tabla ? { tipo: 'columnas', tabla } : { tipo: 'otro' }; }
       const wb = XLSX.read(bytes, { type: 'array', sheets: 'WEB', ...LEER }), ws = wb.Sheets && wb.Sheets.WEB;
       if (!ws) return { tipo: 'otro' };
       const rg = XLSX.utils.decode_range(ws['!ref'] || 'A1'), esRanking = RK.es(ws);     // el del ranking tiene una fila por jugador: hasta la 603
@@ -421,12 +428,73 @@
     else if (r.tipo === 'ranking') await revisarRanking(r.ws);
     else if (r.tipo === 'hoja') await revisarResumen(r.wb);
     else if (r.tipo === 'access' || r.tipo === 'pdf') await revisarResumen(null, r.rs);
+    else if (r.tipo === 'columnas') pedirColumnas(r.tabla);
     else await ofrecerGuardar(r.tipo === 'error' ? `No he podido reconocerlo: ${r.motivo}` : r.motivo ? `No es un archivo que la mesa publique. ${r.motivo}` : 'No es un archivo que la mesa publique: no es un Excel de campeonato ni del ranking, ni una Hoja de resumen, ni lo que sale de Access, ni el PDF «Clasificación Partida».');
   }
   function cancelarSubida() {
     reiniciar();
     poner($('#lectura'), el('p', { class: 'nota' }, 'Cancelado. No se ha subido ni guardado nada.'));
     $('#archivo').focus();
+  }
+
+  /* ---------- «¿Dónde está cada dato?»: el archivo parece una clasificación pero sus columnas no son las conocidas (assets/columnas.js) ---------- */
+  // La asignación no se guarda: se pregunta cada vez. Al aceptar, el archivo sigue el camino de siempre (revisarResumen), como si se hubiera reconocido solo.
+  const aFechaEs = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-').reverse().join('/') : iso || '');
+  function pedirColumnas(tabla) {
+    E.modo = 'columnas';
+    E.cols = { tabla, asig: CC.adivinar(tabla), datos: { nombre: tabla.datos.nombre || '', fecha: aFechaEs(tabla.datos.fecha) }, x: null };
+    const t = tabla.titulos, cabeza = (j) => `${j + 1}. ${t[j] || '(sin título)'}`;
+    const campos = CC.CAMPOS.filter((c) => tabla.origen === 'excel' || !c.excel);
+    const opciones = (c) => [el('option', { value: '' }, c.jugadores ? 'Ninguna' : 'Elige una columna'), c.nada ? el('option', { value: '-1' }, c.nada) : null, ...t.map((_, j) => el('option', { value: String(j) }, cabeza(j)))];
+    const selects = campos.map((c) => {
+      const sel = el('select', { id: `col-${c.k}` }, opciones(c));
+      const v = E.cols.asig[c.k];
+      sel.value = v === null || v === undefined ? '' : String(v);
+      sel.addEventListener('change', () => { E.cols.asig[c.k] = sel.value === '' ? null : parseInt(sel.value, 10); actualizarColumnas(); });
+      return el('div', { class: 'campo' }, el('label', { for: `col-${c.k}` }, c.rot), sel);
+    });
+    const texto = (k, id, rotulo, ayuda) => {
+      const inp = k === 'nombre' ? el('textarea', { id, rows: 2, maxlength: 120, autocomplete: 'off' }, E.cols.datos[k])      // textarea: un nombre largo se parte en líneas y se ve entero
+        : el('input', { type: 'text', id, value: E.cols.datos[k], autocomplete: 'off', maxlength: 20 });
+      inp.addEventListener('input', () => { E.cols.datos[k] = inp.value; actualizarColumnas(); });
+      return el('div', { class: 'campo' }, el('label', { for: id }, rotulo), inp, ayuda ? el('span', { class: 'nota sin-margen' }, ayuda) : null);
+    };
+    const crudo = el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'cols-tabla' }, el('caption', { class: 'solo-lector' }, 'Los títulos de columna y las tres primeras filas del archivo, tal como vienen'),
+      el('thead', null, el('tr', null, t.map((_, j) => th(cabeza(j))))),
+      el('tbody', null, tabla.filas.slice(0, 3).map((f) => el('tr', null, f.celdas.map((c) => el('td', null, c === '' || c == null ? '' : String(c))))))));
+    poner($('#lectura'), el('div', { class: 'columnas', id: 'columnas' },
+      el('h3', { class: 'subtitulo' }, '¿Dónde está cada dato?'),
+      el('p', { class: 'nota' }, 'Parece una clasificación, pero sus columnas no son las que conozco. Elige qué columna es cada dato. Esto no se guarda: la próxima vez se pregunta otra vez.'),
+      el('p', { class: 'nota sin-margen' }, el('b', null, 'Así viene en el archivo'), ' (títulos y tres primeras filas):'), crudo,
+      el('div', { class: 'asignar sep-12' }, selects, texto('nombre', 'col-nombre', 'Nombre del campeonato'), texto('fecha', 'col-fecha', 'Fecha del campeonato', 'Como 12/03/2027.')),
+      el('div', { id: 'columnas-vista', 'aria-live': 'polite' }),
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'columnas-seguir', disabled: true }, 'Seguir con estas columnas'),
+        el('button', { type: 'button', class: 'boton sec', id: 'columnas-cancelar' }, 'Cancelar'))));
+    $('#columnas-seguir').addEventListener('click', () => Espera.tarea('columnas', 'Comprobando lo que ya está publicado…', aceptarColumnas));
+    $('#columnas-cancelar').addEventListener('click', cancelarSubida);
+    actualizarColumnas();
+  }
+  // Lee las filas con la asignación de ahora, enseña tres, y deja seguir solo si las cuentas cuadran.
+  function actualizarColumnas() {
+    const c = E.cols;
+    if (!c) return;
+    c.x = CC.aplicar(c.tabla, c.asig, c.datos);
+    const x = c.x;
+    const cab = ['Puesto', 'Grupo', 'Nº', 'Jugadores', 'Gan.', 'Per.', 'Dif.', 'A favor', 'En contra'];
+    const muestra = x.muestra.length ? [el('p', { class: 'nota sin-margen' }, el('b', null, 'Así se leen las tres primeras filas'), ':'),
+      el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'cols-tabla', id: 'columnas-muestra' }, el('caption', { class: 'solo-lector' }, 'Las tres primeras filas leídas con estas columnas'), el('thead', null, el('tr', null, cab.map(th))),
+        el('tbody', null, x.muestra.map((m) => el('tr', null, [m.puesto === '' ? '—' : m.puesto, m.grupo, m.num, m.pareja, m.pg, m.pp, m.dif, m.pf, m.pc].map((v) => el('td', null, String(v))))))))] : [];
+    const lista = x.fallos.length ? x.fallos.map((m) => el('li', { class: 'bloquea' }, m))
+      : [el('li', { class: 'ok' }, `Las cuentas cuadran: ${x.r.grupos.A.length} ${x.r.grupos.A.length === 1 ? 'pareja' : 'parejas'} en el grupo A${x.r.grupos.B.length ? ` y ${x.r.grupos.B.length} en el B` : ''}.`)];
+    poner($('#columnas-vista'), muestra, el('ul', { class: 'vals', id: 'columnas-fallos' }, lista));
+    $('#columnas-seguir').disabled = !x.r;
+  }
+  async function aceptarColumnas() {
+    const x = E.cols && E.cols.x;
+    if (!x || !x.r) return;
+    E.tipo = x.r.origen === 'pdf' ? 'pdf' : 'access';      // desde aquí, igual que si el archivo se hubiera reconocido solo
+    E.cols = null;
+    await revisarResumen(null, x.r);
   }
 
   /* ---------- la copia del original en programas-domino ---------- */

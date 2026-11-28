@@ -491,6 +491,17 @@ table.rk { --f1: 4.2rem; --f2: 7.4rem; --f3: 5.6rem; }
 .pend { display: grid; gap: 6px; border-top: 1px solid var(--linea); padding: 8px 0; min-width: 0; overflow-wrap: anywhere; }
 .pend select { max-width: 100%; min-width: 0; }
 #copia, #copia-nota, #lectura p, #fuente-ranking, #pub-nota { overflow-wrap: anywhere; min-width: 0; }
+
+/* Mesa de control: «¿Dónde está cada dato?» (assets/columnas.js). Los títulos de columna van enteros y en una línea; si la tabla no cabe, se desplaza dentro de su caja. */
+.columnas { min-width: 0; }
+.asignar { display: grid; gap: 2px 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.asignar .campo { min-width: 0; }
+.asignar select, .asignar input[type=text] { max-width: 100%; min-width: 0; }
+table.cols-tabla { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .88rem; }
+.cols-tabla th { white-space: nowrap; overflow-wrap: normal; word-break: normal; hyphens: none; text-align: left; font-size: .75rem; color: var(--tinta2); padding: 8px 10px; border-bottom: 2px solid var(--tinta); font-weight: 700; }
+.cols-tabla td { white-space: nowrap; padding: 8px 10px; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; }
+.cols-tabla tr:last-child td { border-bottom: 0; }
+
 #copia textarea, #copia select { max-width: 100%; }
 
 /* ===== Ventana de espera (assets/espera.js): mientras el panel trabaja, la página no responde y se ve esta ventana con una ficha de dominó animada. ===== */
