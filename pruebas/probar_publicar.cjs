@@ -1468,9 +1468,32 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     assert.strictEqual(await pg.isDisabled('#publicar'), true);
     bien('access: con Dif. ≠ P.F. − P.C. no se puede publicar');
     await pg.setInputFiles('#archivo', excel(filas.map((x) => x.filter((_, i) => CAB[i] !== 'DET_GRUPO')), 'access_sin_columna', CAB.filter((c) => c !== 'DET_GRUPO')));
-    await pg.waitForSelector('#revision li.bloquea:has-text("DET_GRUPO")');
-    assert.strictEqual(await pg.isDisabled('#publicar'), true);
-    bien('access: si falta una columna, dice cuál (por su nombre) y no deja publicar');
+    // la hoja de Access sin su columna de grupo sigue pareciendo una clasificación: en vez de rechazarla, pregunta dónde está cada dato
+    await pg.waitForSelector('#columnas-fallos li.bloquea:has-text("«Grupo»")');
+    assert.strictEqual(await pg.isDisabled('#columnas-seguir'), true);
+    assert.strictEqual(await pg.$('#paso-revision:not([hidden])'), null);
+    bien('access: si faltan columnas conocidas, no se rechaza: abre «¿Dónde está cada dato?», dice qué columna falta por elegir y no deja seguir');
+    await pg.selectOption('#col-puesto', '-1'); await pg.selectOption('#col-grupo', '-1');
+    await pg.waitForSelector('#columnas-fallos li.bloquea:has-text("partidas")');
+    assert.strictEqual(await pg.isDisabled('#columnas-seguir'), true);
+    bien('access: con «Grupo: no hay» los del B se leen como del A y las cuentas no cuadran: la comprobación no deja seguir');
+    // las mismas filas con otros títulos: se asignan las columnas y se publica por el camino de siempre, con el mismo resultado que si se hubiera leído solo
+    const CAB2 = ['Fecha del torneo', 'Campeonato', 'Logo 1', 'Logo 2', 'Cat', 'Victorias', 'Derrotas', 'Saldo', 'Tantos a favor', 'Tantos en contra', 'Azar', 'Equipo', 'Lic. A', 'Jugador A', 'Lic. B', 'Jugador B'];
+    await pg.setInputFiles('#archivo', excel(filas, 'access_otros_titulos', CAB2)); await pg.waitForSelector('#columnas-fallos li.bloquea');
+    assert.strictEqual(await pg.$('#paso-revision:not([hidden])'), null);
+    await pg.selectOption('#col-num', { label: '12. Equipo' }); await pg.selectOption('#col-puesto', '-1');
+    await pg.fill('#col-nombre', 'Torneo Manual de Ejemplo');
+    await pg.waitForSelector('#columnas-fallos li.ok');
+    await pg.click('#columnas-seguir'); await pg.waitForSelector('#revision .resumen');
+    assert((await pg.textContent('#revision')).includes('Torneo Manual de Ejemplo') && (await pg.textContent('#lectura')).includes('Excel de Access'));
+    await pg.check('input[name=destino][value=borr]'); await pg.click('#publicar'); await pg.waitForSelector('#registro:has-text("borrador")');
+    const jm = api.json('borr', 'datos/torneo-manual-de-ejemplo-2026-11-22/actual.json');
+    assert.deepStrictEqual(jm.clasificacion, j.clasificacion);
+    assert.deepStrictEqual(jm.participantes, j.participantes);
+    assert.deepStrictEqual([jm.torneo.n_jornadas, jm.torneo.fecha, jm.torneo.hay_b], [7, '2026-11-22', true]);
+    assert(!/licencia|"lic|0921|0922/i.test(JSON.stringify(jm)), 'licencia en el JSON');
+    assert.deepStrictEqual(api.enClaro, []);
+    bien('columnas a mano: con otros títulos, se asignan, se acepta, se publica el borrador y sale la misma clasificación que leyendo el Excel de siempre, sin licencias');
     assert.deepStrictEqual(errores, []);
   }
 
