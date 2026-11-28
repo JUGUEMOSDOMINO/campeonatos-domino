@@ -1,7 +1,7 @@
 """Crea un .xlsx con la forma de la Hoja de resumen de los organizadores (la que genera tools/ranking/b_hoja_resumen.py de
 programas-domino), con un campeonato de parejas inventado. Solo sirve para probar assets/resumen.js y publicar.html:
 el .xlsx no se sube al repositorio. Las licencias son inventadas (9xxx y 46/ 9xxx, que no existen).
-Uso: python3 hacer_xlsx_organizador.py salida.xlsx [--sin-b] [--dif-mal]"""
+Uso: python3 hacer_xlsx_organizador.py salida.xlsx [--sin-b] [--dif-mal] [--partidas N]"""
 import sys
 from datetime import date
 from openpyxl import Workbook
@@ -54,4 +54,6 @@ def construir(salida, sin_b=False, dif_mal=False):
 
 
 if __name__ == '__main__':
+    if '--partidas' in sys.argv:
+        CAMPEONATO[4] = int(sys.argv[sys.argv.index('--partidas') + 1])
     construir(sys.argv[1], '--sin-b' in sys.argv, '--dif-mal' in sys.argv)

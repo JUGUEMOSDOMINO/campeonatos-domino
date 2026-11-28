@@ -58,6 +58,11 @@
     return p.length === 2 && p[0] && p[1] ? [jugador(p[0]), jugador(p[1])] : null;
   }
 
+  // Los dos jugadores de una fila: si el paso «Comprobar el formato» ya los separó (nombre y primer apellido de verdad), esos; si no, se parte el texto.
+  const parejaDe = (x) => (x.jug && x.jug.length === 2 ? x.jug.map((j) => ({ nombre: j.nombre, apellido1: j.apellido1, completo: j.completo })) : pareja(x.pareja));
+  const CASOS_PAREJA = ['10', '9', '9J1', '9J2'];                  // 9J1 y 9J2: abandona o es expulsado uno solo (decisión del 23/11); la pareja sigue, no hay partida de retirada
+  const casoTxt = (c) => (/^(E|9J1|9J2)$/i.test(String(c)) ? String(c).toUpperCase() : entero(c));
+
   const es = (libro) => !!libro && Array.isArray(libro.SheetNames) && HOJAS.every((h) => libro.SheetNames.includes(h)) && !libro.SheetNames.includes('WEB');
 
   function leer(libro) {
@@ -134,7 +139,7 @@
     for (const x of todas) {
       const falta = ['puesto', 'num', 'pareja', 'pg', 'pf', 'pc', 'dif'].filter((k) => x[k] == null);
       if (falta.length) { inc.push(`${donde(x)}: falta ${falta.map((k) => ({ puesto: 'el puesto', num: 'el Nº', pareja: 'la pareja', pg: 'P.G.', pf: 'P.F.', pc: 'P.C.', dif: 'Dif.' })[k]).join(', ')}`); continue; }
-      const j = pareja(x.pareja);
+      const j = parejaDe(x);
       if (!j) inc.push(`${donde(x)}: escribe la pareja como «Nombre Apellido - Nombre Apellido»`);
       else { jug.set(x, j); if (!j[0].apellido1 || !j[1].apellido1) inc.push(`${donde(x)}: falta el primer apellido de algún jugador`); }
     }
@@ -177,7 +182,7 @@
         const comun = g === 'A' ? np : [...cuenta].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
         for (const x of fs) {
           const s = entero(x.pg) + entero(x.pp);
-          if (isNaN(s) || s === comun) continue;
+          if (isNaN(s) || s === comun || (x.ret != null && s === entero(x.ret) - 1)) continue;      // una pareja retirada jugó hasta la partida anterior a su retirada
           cu.push(g === 'A' ? `${donde(x)}: la pareja ${entero(x.num)} tiene ${entero(x.pg)} ganadas y ${entero(x.pp)} perdidas: ${s} partidas, y el campeonato tuvo ${np}`
             : `${donde(x)}: la pareja ${entero(x.num)} tiene ${s} partidas y las demás del grupo ${g}, ${comun}`);
         }
@@ -215,8 +220,8 @@
     const re = [];
     for (const x of todas) {
       if (x.ret != null && !(entero(x.ret) >= 1 && entero(x.ret) <= np)) re.push(`${donde(x)}: la retirada tiene que ser una partida de 1 a ${np >= 1 ? np : 'las jugadas'}`);
-      if (x.caso != null && !['10', '9'].includes(String(x.caso))) re.push(`${donde(x)}: el caso de la retirada es 10 o 9`);
-      else if (x.caso != null && x.ret == null) re.push(`${donde(x)}: hay caso de retirada pero no la partida`);
+      if (x.caso != null && !CASOS_PAREJA.includes(String(x.caso).toUpperCase())) re.push(`${donde(x)}: el caso de la retirada es 10, 9, 9J1 o 9J2`);
+      else if (x.caso != null && x.ret == null && !/^9J[12]$/i.test(String(x.caso))) re.push(`${donde(x)}: hay caso de retirada pero no la partida`);
     }
     if (re.length) add('R10', 'bloquea', rango(re) + '.');
     // sustituciones
@@ -249,14 +254,14 @@
     return v;
   }
 
-  /* ---------- JSON de la web (contrato 1.0: parejas, terminado, solo Clasificación, sin licencias) ---------- */
+  /* ---------- JSON de la web (contrato 1.0: parejas, solo Clasificación, sin licencias). «terminado», o «en_juego» si la mesa dijo que no es la clasificación final (r.final === false): sin ganador ---------- */
   function construir(r, publicado) {
     const d = r.datos, np = entero(d.partidas);
     const A = r.grupos.A, B = r.grupos.B;
     const participantes = [], clasificacion = [];
     for (const [g, fs] of [['A', A], ['B', B]]) {
       for (const x of fs.slice().sort((a, b) => entero(a.puesto) - entero(b.puesto))) {
-        const [j1, j2] = pareja(x.pareja), ret = x.ret != null;
+        const [j1, j2] = parejaDe(x), ret = x.ret != null;
         participantes.push({ id: entero(x.num), j1_nombre: j1.nombre, j1_apellido1: j1.apellido1, j2_nombre: j2.nombre, j2_apellido1: j2.apellido1,
           corto: `${j1.apellido1 || j1.nombre}-${j2.apellido1 || j2.nombre}`, zona: x.zona == null ? null : String(x.zona), grupo: g, ret, ret_desde: ret ? entero(x.ret) : null });
         clasificacion.push({ grupo: g, puesto: entero(x.puesto), id: entero(x.num), jug: null, gan: entero(x.pg), pg: null, pp: null, dp: null, tf: entero(x.pf), tc: entero(x.pc), dt: entero(x.dif), pendiente: false, desempate: null });
@@ -266,7 +271,7 @@
     return {
       version: '1.0', publicado,
       torneo: { id: identificador(d), nombre: d.nombre, organizador: d.organizador, tipo: 'parejas', temporada: null, fecha: d.fecha, lugar: d.lugar, n_jornadas: np, tantos_meta: null,
-        puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
+        puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: r.final === false ? 'en_juego' : 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
       jornada: { numero: np, completa: true, mesas_pendientes: 0, sorteo: null, sin_sortear: false, emparejamiento: null, plazo_desde: null, plazo_hasta: null },
       participantes, sustituciones: [], clasificacion, emparejamientos: [],
     };
@@ -279,12 +284,12 @@
     const txt = (l) => { const x = licencia(l); return x.tipo === 'vacia' ? '' : x.tipo === 'fvd' && typeof l === 'number' ? l : x.txt; };
     for (const g of ['A', 'B']) {
       for (const x of r.grupos[g].slice().sort((a, b) => entero(a.puesto) - entero(b.puesto))) {
-        const [j1, j2] = pareja(x.pareja);
+        const [j1, j2] = parejaDe(x);
         const ss = r.sust.filter((s) => String(s.grupo).toUpperCase() === g && entero(s.num) === entero(x.num));
         const s0 = ss[0];
         for (const l of [x.lic1, x.lic2]) if (licencia(l).tipo !== 'fvd') sinLic++;
         filas.push([g, entero(x.puesto), txt(x.lic1), j1.completo, txt(x.lic2), j2.completo, x.ret != null ? entero(x.ret) : '',
-          s0 ? txt(s0.lic) : '', s0 ? s0.nombre : '', s0 ? entero(s0.quien) : '', s0 ? entero(s0.partidas) : '', s0 ? (String(s0.caso).toUpperCase() === 'E' ? 'E' : entero(s0.caso)) : x.caso != null ? entero(x.caso) : '']);
+          s0 ? txt(s0.lic) : '', s0 ? s0.nombre : '', s0 ? entero(s0.quien) : '', s0 ? entero(s0.partidas) : '', s0 ? (String(s0.caso).toUpperCase() === 'E' ? 'E' : entero(s0.caso)) : x.caso != null ? casoTxt(x.caso) : '']);
         for (const s of ss.slice(1)) filas.push([g, entero(x.puesto), '', '', '', '', '', txt(s.lic), s.nombre, entero(s.quien), entero(s.partidas), String(s.caso).toUpperCase() === 'E' ? 'E' : entero(s.caso)]);
         parejas++;
       }
@@ -293,6 +298,6 @@
     return { filas, parejas, avisos, tsv: filas.map((f) => f.join('\t')).join('\n') };
   }
 
-  const API = { HOJAS, es, leer, validar, construir, bloque, identificador, licencia, pareja };
+  const API = { HOJAS, es, leer, validar, construir, bloque, identificador, licencia, pareja, parejaDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Resumen = API;
 })(typeof window !== 'undefined' ? window : globalThis);
