@@ -387,6 +387,42 @@ ok('con «Apellidos, Nombre» la web recibe el nombre y el primer apellido bien 
   assert.deepStrictEqual([p.j1_nombre, p.j1_apellido1, p.j2_nombre, p.j2_apellido1, p.corto], ['Ana', 'Roig', 'Pau', 'Vidal', 'Roig-Vidal']);
 });
 
+
+console.log('Clasificación intermedia: se publica «en_juego», sin ganador, sin cambiar el contrato');
+const CT = require('../assets/contrato.js');
+const contrato = (j) => {          // la hoja WEB que saldría de ese JSON, leída y validada por el contrato (sin mesas, como todo lo que viene de otra mesa)
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'ctr-'));
+  fs.writeFileSync(path.join(t, 'a.json'), JSON.stringify(j));
+  execFileSync('python3', [path.join(__dirname, 'hacer_xlsx.py'), path.join(t, 'a.json'), path.join(t, 'a.xlsx')]);
+  const r = CT.leer(XLSX.read(fs.readFileSync(path.join(t, 'a.xlsx')), { type: 'buffer', sheets: 'WEB' }).Sheets.WEB);
+  return { r, v: CT.validar(r, CT.construir(r, 'x'), { indice: null, actual: null }) };
+};
+ok('una clasificación intermedia sale con estado «en_juego», sin ganador, y pasa la validación del contrato igual que la final', async () => {
+  const l = await lineasPdf(pdfDe(estilo())), o = P.origen(l), fmt = F.detectar(o);
+  const final = R.construir(F.analizar(o, fmt).r, null);
+  assert.strictEqual(final.torneo.estado, 'terminado');
+  fmt.final = false;
+  const a = F.analizar(o, fmt), j = R.construir(a.r, null);
+  assert.deepStrictEqual([j.torneo.estado, j.torneo.ganador, j.torneo.tipo, j.version, j.jornada.numero, j.jornada.completa], ['en_juego', undefined, 'parejas', '1.0', 7, true]);
+  const entrada = CT.indiceNuevo(null, j).torneos[0];
+  assert.deepStrictEqual([entrada.estado, entrada.ganador], ['en_juego', null], 'en la portada no se ve ganador');
+  assert.deepStrictEqual(j.clasificacion, final.clasificacion, 'las mismas cifras que la final');
+  const sinEstado = (x) => { const c = JSON.parse(JSON.stringify(x)); c.torneo.estado = null; return c; };
+  assert.deepStrictEqual(sinEstado(j), sinEstado(final), 'solo cambia el estado');
+  const dc = contrato(j), df = contrato(final);
+  assert.strictEqual(dc.r.meta.estado, 'en_juego');
+  assert.deepStrictEqual(dc.v.map((x) => x.cod), df.v.map((x) => x.cod), 'el contrato no encuentra nada nuevo: ni estado, ni jornada, ni fecha');
+  assert.ok(!dc.v.some((x) => ['V02', 'V03', 'V04', 'V17', 'V18'].includes(x.cod)));
+});
+
+
+console.log('Aviso del número de partidas para el Excel del ranking');
+ok('el aviso lleva el número de partidas, y si no se conoce lo dice y pide mirarlo en el acta', () => {
+  assert.strictEqual(F.avisoPartidas(7), 'En tu Excel del ranking, hoja Torneos, escribe 7 en "Nº de partidas" de este torneo. Si la dejas vacía, nadie puntúa.');
+  assert.strictEqual(F.avisoPartidas(5), 'En tu Excel del ranking, hoja Torneos, escribe 5 en "Nº de partidas" de este torneo. Si la dejas vacía, nadie puntúa.');
+  for (const v of [NaN, null, undefined, 0]) assert.ok(/^No sé cuántas partidas se jugaron\. Mira el número en el acta/.test(F.avisoPartidas(v)) && /Si la dejas vacía, nadie puntúa\.$/.test(F.avisoPartidas(v)));
+});
+
 (async () => {
   for (const [nombre, fn] of pendientes) {
     try { await fn(); hechos++; console.log('  ok  ' + nombre); } catch (e) { fallos++; console.log('  FALLA ' + nombre + '\n       ' + String(e.stack || e.message).split('\n').slice(0, 8).join('\n       ')); }

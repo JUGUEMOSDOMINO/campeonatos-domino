@@ -510,6 +510,9 @@ table.cols-tabla { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .clasi-previa td.pareja { white-space: normal; overflow-wrap: break-word; width: 99%; min-width: 7rem; }
 .clasi-previa td.gan { white-space: nowrap; }
 
+/* Aviso de la casilla «Nº de partidas» del Excel del ranking (paso 6, «Para el ranking»): a la vista, con el borde de aviso. */
+.aviso-partidas { font-weight: 700; border-left-color: var(--marca); overflow-wrap: break-word; }
+
 /* Mesa de control: «Comprobar el formato» (assets/formato.js). Cada punto es un grupo de opciones; «Otro» lleva su casilla. Con 320 px nada se corta: las opciones se parten en líneas. */
 .formato { min-width: 0; }
 fieldset.punto { border: 1px solid var(--linea); border-radius: var(--radio); margin: 0 0 10px; padding: 6px 12px 10px; min-width: 0; }
