@@ -502,6 +502,33 @@ table.cols-tabla { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .cols-tabla td { white-space: nowrap; padding: 8px 10px; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; }
 .cols-tabla tr:last-child td { border-bottom: 0; }
 
+/* Vista previa de la revisión (paso 6): #, Pareja, P.G., Dif. No son las columnas fijas de la clasificación de la web (puesto, Nº y pareja): sin columnas fijas, con la pareja ancha
+   y entera (se parte en líneas, no se corta) y las cifras a la derecha. */
+.clasi-previa th:nth-child(-n+3), .clasi-previa td:nth-child(-n+3) { position: static; left: auto; z-index: auto; width: auto; min-width: 0; background-color: transparent; border-right: 0; padding-left: 6px; padding-right: 6px; text-align: right; }
+.clasi-previa th:nth-child(1), .clasi-previa td:nth-child(1) { text-align: left; padding-left: 10px; }
+.clasi-previa th:nth-child(2), .clasi-previa td:nth-child(2) { text-align: left; }
+.clasi-previa td.pareja { white-space: normal; overflow-wrap: break-word; width: 99%; min-width: 7rem; }
+.clasi-previa td.gan { white-space: nowrap; }
+
+/* Mesa de control: «Comprobar el formato» (assets/formato.js). Cada punto es un grupo de opciones; «Otro» lleva su casilla. Con 320 px nada se corta: las opciones se parten en líneas. */
+.formato { min-width: 0; }
+fieldset.punto { border: 1px solid var(--linea); border-radius: var(--radio); margin: 0 0 10px; padding: 6px 12px 10px; min-width: 0; }
+.punto legend { font-weight: 700; padding: 0 4px; max-width: 100%; overflow-wrap: anywhere; }
+.ops-f { display: flex; flex-wrap: wrap; gap: 2px 18px; align-items: flex-start; }
+.op-f { min-width: 0; max-width: 100%; padding: 4px 0; }
+.op-f label { display: inline-flex; gap: 6px; align-items: flex-start; overflow-wrap: break-word; min-width: 0; }
+.op-f input[type=radio] { margin-top: 5px; flex: none; }
+.formato input[type=text] { width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); margin-top: 2px; }
+.op-f input[type=text] { width: 14rem; max-width: calc(100% - 6px); margin-left: 6px; }
+.aviso-otro { margin: 4px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
+.aviso-otro:empty { display: none; }
+.aviso-otro.mal { font-weight: 700; border-left: 4px solid var(--marca); padding-left: 8px; }
+.fecha-letra { margin: 6px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.fecha-letra:empty { display: none; }
+.retirada { border-top: 1px dashed var(--linea); margin-top: 8px; padding-top: 8px; min-width: 0; }
+.retirada select { max-width: 100%; min-width: 0; }
+.cols-tabla tr.mala td { white-space: normal; overflow-wrap: anywhere; font-weight: 700; }
+
 #copia textarea, #copia select { max-width: 100%; }
 
 /* ===== Ventana de espera (assets/espera.js): mientras el panel trabaja, la página no responde y se ve esta ventana con una ficha de dominó animada. ===== */

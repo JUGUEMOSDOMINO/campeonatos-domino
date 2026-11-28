@@ -8,13 +8,13 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
   const NOMBRE_REPO = { web: 'la web', borr: 'borradores' };
   const E = { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(), dest: null, indices: { web: null, borr: null }, acceso: { web: null, borr: null }, archivo: '',
-  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '', cols: null };
+  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '', cols: null, fmt: null };
   const tp = (t) => TIPOS[t] || TIPOS.parejas;
 
   /* ---------- paso 1: token ---------- */
@@ -374,7 +374,7 @@
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
   function reiniciar() {
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
-      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null });
+      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
     poner($('#copia'));
   }
@@ -386,7 +386,8 @@
       if (bytes.length > MAX_BYTES_PDF) return { tipo: 'otro', motivo: `Es un PDF de ${Math.round(bytes.length / 1048576)} MB: demasiado para ser una clasificación.` };
       let rs;
       try { rs = await CP.leerPdf(bytes.slice(), await cargarPdfjs()); } catch (e) { return { tipo: 'error', motivo: /PDF/.test(e.message) ? e.message : 'No se ha podido leer ese PDF.' }; }
-      if (rs.grupos.A.length || rs.grupos.B.length) return { tipo: 'pdf', rs };
+      const o = rs.lineas && CP.origen(rs.lineas);                // ¿alguna línea es una fila de clasificación, con el separador de miles que sea?
+      if (o) return { tipo: 'pdf', o };
       return rs.tabla ? { tipo: 'columnas', tabla: rs.tabla } : { tipo: 'otro' };      // sin filas de clasificación ni nada que lo parezca, es otro PDF
     }
     if (!esZip(bytes)) return { tipo: 'otro' };
@@ -397,7 +398,7 @@
       if (CA.es({ SheetNames: hojas })) {
         const libro = XLSX.read(bytes, { type: 'array', ...LEER }), rs = CA.leer(libro, XLSX);
         const tabla = rs.estructura.length ? CC.tablaExcel(libro, XLSX) : null;      // la hoja de Access, pero con otras columnas
-        return tabla ? { tipo: 'columnas', tabla } : { tipo: 'access', rs };
+        return tabla ? { tipo: 'columnas', tabla } : { tipo: 'access', o: CA.origen(libro, XLSX) };
       }
       if (RS.es({ SheetNames: hojas })) return { tipo: 'hoja', wb: XLSX.read(bytes, { type: 'array', ...LEER }) };
       if (!hojas.includes('WEB')) { const tabla = CC.tablaExcel(XLSX.read(bytes, { type: 'array', ...LEER }), XLSX); return tabla ? { tipo: 'columnas', tabla } : { tipo: 'otro' }; }
@@ -427,7 +428,7 @@
     if (r.tipo === 'campeonato') await revisar(r.ws, r.wb, bytes.buffer);
     else if (r.tipo === 'ranking') await revisarRanking(r.ws);
     else if (r.tipo === 'hoja') await revisarResumen(r.wb);
-    else if (r.tipo === 'access' || r.tipo === 'pdf') await revisarResumen(null, r.rs);
+    else if (r.tipo === 'access' || r.tipo === 'pdf') pedirFormato(r.o);
     else if (r.tipo === 'columnas') pedirColumnas(r.tabla);
     else await ofrecerGuardar(r.tipo === 'error' ? `No he podido reconocerlo: ${r.motivo}` : r.motivo ? `No es un archivo que la mesa publique. ${r.motivo}` : 'No es un archivo que la mesa publique: no es un Excel de campeonato ni del ranking, ni una Hoja de resumen, ni lo que sale de Access, ni el PDF «Clasificación Partida».');
   }
@@ -470,7 +471,7 @@
       el('div', { id: 'columnas-vista', 'aria-live': 'polite' }),
       el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'columnas-seguir', disabled: true }, 'Seguir con estas columnas'),
         el('button', { type: 'button', class: 'boton sec', id: 'columnas-cancelar' }, 'Cancelar'))));
-    $('#columnas-seguir').addEventListener('click', () => Espera.tarea('columnas', 'Comprobando lo que ya está publicado…', aceptarColumnas));
+    $('#columnas-seguir').addEventListener('click', () => Espera.tarea('columnas', 'Preparando el formato…', aceptarColumnas));
     $('#columnas-cancelar').addEventListener('click', cancelarSubida);
     actualizarColumnas();
   }
@@ -490,11 +491,140 @@
     $('#columnas-seguir').disabled = !x.r;
   }
   async function aceptarColumnas() {
-    const x = E.cols && E.cols.x;
+    const c = E.cols, x = c && c.x;
     if (!x || !x.r) return;
     E.tipo = x.r.origen === 'pdf' ? 'pdf' : 'access';      // desde aquí, igual que si el archivo se hubiera reconocido solo
     E.cols = null;
-    await revisarResumen(null, x.r);
+    pedirFormato(CC.origen(c.tabla, c.asig, c.datos));
+  }
+
+  /* ---------- «Comprobar el formato»: cómo ha entendido el panel el PDF o el Excel de Access (assets/formato.js) ---------- */
+  // Va después de reconocer el archivo (y de «¿Dónde está cada dato?», si hizo falta) y antes de la revisión de siempre. Cada punto sale con lo detectado ya marcado, las
+  // opciones frecuentes y «Otro», con una casilla para escribirlo a mano (siempre como texto). Nada de esto se guarda: la próxima subida se pregunta otra vez.
+  const OP = (v, t) => ({ v, t });
+  function puntosDe(o) {
+    const txt = (id, et, leer, poner, extra) => Object.assign({ id, et, leer, poner, max: FM.MAX_OTRO }, extra);
+    const P = [
+      { id: 'miles', t: 'Separador de miles', ops: [OP('punto', 'Punto (1.994)'), OP('coma', 'Coma (1,994)'), OP('espacio', 'Espacio (1 994)'), OP('ninguno', 'Ninguno (1994)')], leer: (f) => f.miles.v, poner: (f, v) => { f.miles.v = v; },
+        otros: [txt('txt', 'Otro separador de miles', (f) => f.miles.txt, (f, v) => { f.miles.txt = v; })] },
+      { id: 'fecha', t: 'Fecha del torneo', ops: [OP('dma', 'Día/mes/año (28/11/2026)'), OP('mda', 'Mes/día/año (11/28/2026)'), OP('amd', 'Año-mes-día (2026-11-28)')], leer: (f) => f.fecha.v, poner: (f, v) => { f.fecha.v = v; },
+        otros: [txt('txt', 'Otra forma de escribir la fecha', (f) => f.fecha.txt, (f, v) => { f.fecha.txt = v; }, { ph: 'dd.mm.aa' })] },
+      o.hayGrupo ? { id: 'grupos', t: 'Grupos', ops: [OP('ab', 'A y B'), OP('12', '1 y 2')], leer: (f) => f.grupos.v, poner: (f, v) => { f.grupos.v = v; },
+        otros: [txt('a', 'Valor del grupo A', (f) => f.grupos.a, (f, v) => { f.grupos.a = v; }, { ph: 'A' }), txt('b', 'Valor del grupo B', (f) => f.grupos.b, (f, v) => { f.grupos.b = v; }, { ph: 'B' })] }
+        : { id: 'grupos', t: 'Grupos', ops: [OP('titulos', 'Títulos «Grupo A» y «Grupo B»'), OP('uno', 'Un solo grupo')], leer: (f) => f.grupos.v, poner: (f, v) => { f.grupos.v = v; }, otros: null },
+    ];
+    if (!o.porSeparado) P.push({ id: 'sep', t: 'Jugadores: lo que separa a los dos', n: 'jug', ops: [OP('guion', 'Guion « - »'), OP('barra', 'Barra « / »'), OP('y', 'La letra « y »')], leer: (f) => f.jugadores.sep, poner: (f, v) => { f.jugadores.sep = v; },
+      otros: [txt('txt', 'Otro separador entre los dos jugadores', (f) => f.jugadores.sepTxt, (f, v) => { f.jugadores.sepTxt = v; })] });
+    P.push({ id: 'orden', t: 'Jugadores: cómo está escrito el nombre', n: 'jug', ops: [OP('nap', 'Nombre Apellidos'), OP('apn', 'Apellidos, Nombre')], leer: (f) => f.jugadores.orden,
+      poner: (f, v) => { f.jugadores.orden = v; }, ayuda: 'Sirve para buscar al jugador en el ranking.', otros: [txt('txt', 'Un nombre tal como sale en el archivo', (f) => f.jugadores.ordenTxt, (f, v) => { f.jugadores.ordenTxt = v; }, { ph: 'PÉREZ GARCÍA Ana' })] });
+    if (o.excel) P.push({ id: 'licencias', t: 'Licencias', ops: [OP('a', '46/0921'), OP('b', '460921'), OP('c', '921'), OP('no', 'No trae')], leer: (f) => f.licencias.v, poner: (f, v) => { f.licencias.v = v; },
+      otros: [txt('txt', 'Una licencia tal como sale en el archivo', (f) => f.licencias.txt, (f, v) => { f.licencias.txt = v; }, { ph: '46/0921' })] });
+    P.push({ id: 'descanso', t: 'Descanso', ops: [OP('xxx', 'XXX XXX - ZZZ ZZZ'), OP('descanso', 'DESCANSO'), OP('vacia', 'Fila vacía'), OP('ninguno', 'No hay descanso')], leer: (f) => f.descanso.v, poner: (f, v) => { f.descanso.v = v; },
+      ayuda: 'Cuenta como una pareja más, es la última del grupo A y no puntúa.', otros: [txt('txt', 'Texto que marca el descanso', (f) => f.descanso.txt, (f, v) => { f.descanso.txt = v; }, { ph: 'Bye' })] });
+    P.push({ id: 'final', t: '¿Es la clasificación final?', ops: [OP('si', 'Sí, es la final'), OP('no', 'No, es intermedia')], leer: (f) => (f.final ? 'si' : 'no'), poner: (f, v) => { f.final = v === 'si'; }, otros: null });
+    P.push({ id: 'retiradas', t: 'Retiradas y abandonos', ops: [OP('no', 'El archivo no los marca'), OP('asterisco', 'Los marca con «*»'), OP('pr', 'Los marca con «(R)»'), OP('r', 'Los marca con «R»'), OP('ret', 'Los marca con «Ret.»')],
+      leer: (f) => f.retiradas.v, poner: (f, v) => { f.retiradas.v = v; }, ayuda: 'Se busca junto al nombre de los jugadores.', otros: [txt('txt', 'Otra marca de retirada', (f) => f.retiradas.txt, (f, v) => { f.retiradas.txt = v; }, { ph: '[baja]' })], conLista: true });
+    return P;
+  }
+  const CASOS_RET = [['10', 'Se retiró la pareja por causa mayor o avisando (caso 10)'], ['9', 'Abandonaron los dos, o se retiró la pareja entera sin avisar (caso 9)'], ['9J1', 'Abandonó o fue expulsado el jugador 1 (caso 9J1)'],
+    ['9J2', 'Abandonó o fue expulsado el jugador 2 (caso 9J2)'], ['E', 'Jugó otra persona en su lugar y el titular sigue (caso E)']];
+  function pedirFormato(o) {
+    const f = FM.detectar(o);
+    E.modo = 'formato';
+    E.fmt = { o, f, a: null, puntos: [], clave: '' };
+    const puntos = puntosDe(o);
+    let num = 0, numJug = 0;
+    const campos = puntos.map((p) => {
+      p.numero = p.n === 'jug' ? (numJug = numJug || ++num) : ++num;
+      const nombre = `f-${p.id}`, otros = p.otros && p.otros.map((q) => {
+        const inp = el('input', { type: 'text', id: `${nombre}-${q.id}`, maxlength: q.max, autocomplete: 'off', placeholder: q.ph || '', 'aria-label': q.et, value: q.leer(f) || '' });
+        inp.addEventListener('input', () => { q.poner(f, inp.value); if (p.leer(f) !== 'otro') { p.poner(f, 'otro'); const r = $(`#${nombre}-otro`); if (r) r.checked = true; } actualizarFormato(); });
+        return inp;
+      });
+      const radio = (v, t, hijos) => {
+        const r = el('input', { type: 'radio', name: nombre, id: `${nombre}-${v}`, value: v });
+        r.checked = p.leer(f) === v;
+        r.addEventListener('change', () => { if (r.checked) { p.poner(f, v); actualizarFormato(); } });
+        return el('div', { class: 'op-f' }, el('label', { for: `${nombre}-${v}` }, r, ' ', t), hijos || null);
+      };
+      const ops = p.ops.map((x) => radio(x.v, x.t)), aviso = el('p', { class: 'aviso-otro', id: `${nombre}-aviso`, 'aria-live': 'polite' });
+      if (otros) ops.push(radio('otro', 'Otro', otros));
+      const extra = p.id === 'fecha' ? el('p', { class: 'fecha-letra', id: 'f-fecha-letra', 'aria-live': 'polite' }) : null;
+      const lista = p.conLista ? el('div', { class: 'retiradas', id: 'f-retiradas-lista' }) : null;
+      return el('fieldset', { class: 'punto', id: nombre }, el('legend', null, `${p.numero}. ${p.t}`), p.ayuda ? el('p', { class: 'nota sin-margen' }, p.ayuda) : null, el('div', { class: 'ops-f' }, ops), aviso, extra, lista);
+    });
+    poner($('#lectura'), el('div', { class: 'formato', id: 'formato' },
+      el('h3', { class: 'subtitulo' }, 'Comprobar el formato'),
+      el('p', { class: 'nota' }, `Así he entendido ${o.tipo === 'pdf' ? 'el PDF' : 'el Excel'}. Mira cada punto y cámbialo si no es así. Esto no se guarda: la próxima vez se pregunta otra vez.`),
+      campos,
+      el('h4', { class: 'subtitulo' }, 'Las tres primeras filas'),
+      el('p', { class: 'nota sin-margen' }, el('b', null, 'Así vienen en el archivo'), ':'), el('div', { class: 'tabla-caja sep-12', id: 'formato-crudo' }),
+      el('p', { class: 'nota sin-margen sep-12' }, el('b', null, 'Así se leerán'), ':'), el('div', { class: 'tabla-caja sep-12', id: 'formato-leida' }),
+      el('p', { class: 'nota caja sep-12', id: 'formato-resumen', 'aria-live': 'polite' }),
+      el('ul', { class: 'vals', id: 'formato-fallos', 'aria-live': 'polite' }),
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'formato-seguir', disabled: true }, 'Está bien, seguir'))));
+    E.fmt.puntos = puntos;
+    $('#formato-seguir').addEventListener('click', () => Espera.tarea('formato', 'Comprobando lo que ya está publicado…', aceptarFormato));
+    actualizarFormato();
+  }
+  const celda = (v) => el('td', null, v === '' || v === null || v === undefined ? '' : String(v));
+  function actualizarFormato() {
+    const c = E.fmt;
+    if (!c) return;
+    const a = c.a = FM.analizar(c.o, c.f);
+    for (const p of c.puntos) {
+      const t = a.otros[p.id], e = $(`#f-${p.id}-aviso`);
+      if (e) { e.textContent = t || ''; e.className = 'aviso-otro' + (t && /^No encuentro|^Escribe|^No sé|^Falta/.test(t) ? ' mal' : ''); }
+      for (const r of document.querySelectorAll(`input[name="f-${p.id}"]`)) r.checked = r.value === p.leer(c.f);
+    }
+    $('#f-fecha-letra').textContent = a.fechaLetra ? `La fecha es el ${a.fechaLetra}.` : '';
+    pintarRetiradas(a);
+    // lo que trae el archivo y cómo se leerá
+    poner($('#formato-crudo'), el('table', { class: 'cols-tabla', id: 'formato-crudo-tabla' }, el('caption', { class: 'solo-lector' }, 'Las tres primeras filas del archivo, tal como vienen'),
+      a.crudo.titulos ? el('thead', null, el('tr', null, a.crudo.titulos.map(th))) : el('thead', null, el('tr', null, th('Línea del PDF'))),
+      el('tbody', null, a.crudo.filas.map((f) => el('tr', null, f.map(celda))))));
+    const excel = c.o.excel;
+    const cols = ['Grupo', 'Nº', 'Jugador 1', 'Jugador 2', ...(excel ? ['Licencias'] : []), 'Gan.', 'Per.', 'Dif.', 'A favor', 'En contra', 'Nota'];
+    const nota = (m) => (m.etiqueta === 'descanso' ? 'Descanso' : m.etiqueta === 'marcada' ? 'Retirada' : '');
+    poner($('#formato-leida'), el('table', { class: 'cols-tabla', id: 'formato-leida-tabla' }, el('caption', { class: 'solo-lector' }, 'Las tres primeras filas leídas con este formato'), el('thead', null, el('tr', null, cols.map(th))),
+      el('tbody', null, a.muestra.map((m) => (m.malo ? el('tr', { class: 'mala' }, el('td', { colspan: cols.length }, `No se ha podido leer (${m.ref}): ${m.malo}.`))
+        : el('tr', null, [m.grupo, m.num, m.jugadores[0] || '', m.jugadores[1] || '', ...(excel ? [(m.lics || []).map((l) => (l === null || l === undefined ? '' : l)).join(' / ')] : []), m.pg, m.pp, m.dif, m.pf, m.pc, nota(m)].map(celda)))))));
+    $('#formato-resumen').textContent = a.resumen ? `Resumen: ${a.resumen}.` : 'Todavía no he podido leer ninguna pareja con este formato.';
+    poner($('#formato-fallos'), [...a.fallos.map((m) => el('li', { class: 'bloquea' }, m)), ...a.avisos.map((m) => el('li', { class: 'avisa' }, m)), a.fallos.length ? null : el('li', { class: 'ok' }, 'El archivo se lee bien con este formato.')]);
+    $('#formato-seguir').disabled = a.fallos.length > 0 || !a.r;
+  }
+  // Lo que pasó con cada pareja marcada como retirada: se pregunta una vez por pareja y se repinta solo cuando cambia quiénes son.
+  function pintarRetiradas(a) {
+    const c = E.fmt, cont = $('#f-retiradas-lista'), clave = a.marcadas.map((m) => m.num).join(',') + '|' + c.f.retiradas.v;
+    if (clave === c.clave) return;
+    c.clave = clave;
+    const casos = c.f.retiradas.casos = c.f.retiradas.casos || {};
+    if (!a.marcadas.length) { poner(cont, c.f.retiradas.v !== 'no' ? el('p', { class: 'nota sin-margen' }, 'No hay ninguna pareja con esa marca.') : null); return; }
+    poner(cont, el('p', { class: 'nota sin-margen' }, el('b', null, a.marcadas.length === 1 ? 'Hay una pareja marcada.' : `Hay ${a.marcadas.length} parejas marcadas.`), ' Dime qué pasó con cada una.'), a.marcadas.map((m) => {
+      const caso = casos[m.num] = casos[m.num] || { caso: '' }, id = `f-ret-${m.num}`, campos = el('div', { class: 'campos-ret' });
+      const campo = (k, rotulo, extra) => { const inp = el('input', { type: 'text', id: `${id}-${k}`, maxlength: 60, autocomplete: 'off', value: caso[k] || '' }); inp.addEventListener('input', () => { caso[k] = inp.value; actualizarFormato(); }); return el('div', { class: 'campo' }, el('label', { for: `${id}-${k}` }, rotulo), inp, extra || null); };
+      const pintarCampos = () => {
+        if (caso.caso === '9' || caso.caso === '10') { if (!caso.desde && m.sugerida) caso.desde = String(m.sugerida); poner(campos, campo('desde', 'Desde qué partida ya no jugó', el('span', { class: 'nota sin-margen' }, `Ha jugado ${m.pg + m.pp}.`))); }
+        else if (caso.caso === 'E') {
+          const quien = el('select', { id: `${id}-quien`, 'aria-label': 'A quién sustituyó' }, el('option', { value: '' }, 'Elige…'), el('option', { value: '1' }, `Jugador 1 (${m.jugadores[0]})`), el('option', { value: '2' }, `Jugador 2 (${m.jugadores[1]})`));
+          quien.value = caso.quien || '';
+          quien.addEventListener('change', () => { caso.quien = quien.value; actualizarFormato(); });
+          poner(campos, campo('nombre', 'Nombre de quien jugó en su lugar'), el('div', { class: 'campo' }, el('label', { for: `${id}-quien` }, 'A quién sustituyó'), quien), campo('partidas', 'Cuántas partidas jugó el sustituto'), campo('lic', 'Su licencia (un número o NO)'));
+        } else poner(campos);
+      };
+      const sel = el('select', { id, 'aria-label': `Qué pasó con la pareja ${m.num}` }, el('option', { value: '' }, 'Elige qué pasó…'), CASOS_RET.map(([v, t]) => el('option', { value: v }, t)));
+      sel.value = caso.caso || '';
+      sel.addEventListener('change', () => { caso.caso = sel.value; pintarCampos(); actualizarFormato(); });
+      pintarCampos();
+      return el('div', { class: 'retirada' }, el('p', { class: 'nota sin-margen' }, el('b', null, `Pareja ${m.num}`), ` (grupo ${m.grupo}): ${m.jugadores.join(' - ')}.`), el('div', { class: 'campo' }, el('label', { for: id }, '¿Qué pasó?'), sel), campos);
+    }));
+  }
+  async function aceptarFormato() {
+    const c = E.fmt, a = c && c.a;
+    if (!a || !a.r || a.fallos.length) return;
+    E.tipo = c.o.destino;
+    E.fmt = null;
+    await revisarResumen(null, a.r);
   }
 
   /* ---------- la copia del original en programas-domino ---------- */
@@ -1024,17 +1154,28 @@
   function comoAccess(rs) {
     const g = { A: [], B: [] };
     for (const k of ['A', 'B']) for (const x of rs.grupos[k].slice().sort((a, z) => Number(a.puesto) - Number(z.puesto))) {
-      const par = RS.pareja(x.pareja);
+      const par = RS.parejaDe(x);
       g[k].push({ puesto: Number(x.puesto), num: Number(x.num), pareja: x.pareja, nombres: par ? [par[0].completo, par[1].completo] : [String(x.pareja), ''], lic1: licNum(x.lic1), lic2: licNum(x.lic2) });
     }
     return { datos: rs.datos, grupos: g };
   }
   const aTsv = (filas) => filas.map((f) => f.map((v) => (v === null || v === undefined ? '' : String(v))).join('\t')).join('\n');
   // El bloque A:L según el tipo de archivo, o null si todavía no se puede (el PDF necesita el Excel del ranking).
+  // Las retiradas que contestó la mesa en «Comprobar el formato» (columnas G a L del bloque): el PDF y el Excel de Access no las traen.
+  function conRetiradas(b, rs) {
+    const hay = rs.sust.length || [...rs.grupos.A, ...rs.grupos.B].some((x) => x.ret != null || x.caso != null);
+    if (!b || !hay || !b.filas.length) return b;
+    const rb = RS.bloque(rs);
+    let k = 0;
+    b.filas = rb.filas.map((f) => (f[3] === '' ? f : b.filas[k++].slice(0, 6).concat(f.slice(6))));
+    b.tsv = aTsv(b.filas);
+    b.avisos = b.avisos.filter((t) => !/no dice si hubo retiradas/.test(t)).concat('ℹ Las retiradas (columnas G a L) salen de lo que contestaste en «Comprobar el formato»: míralas antes de pegar.');
+    return b;
+  }
   function calcularBloque() {
     const rs = E.rs, ix = E.ix && !E.ix.errores.length ? E.ix : null;
-    if (rs.origen === 'pdf') return ix ? LP.armar(rs, ix, E.dec) : null;
-    if (rs.origen === 'access') return LP.armarAccess(rs, ix, E.dec);
+    if (rs.origen === 'pdf') return ix ? conRetiradas(LP.armar(rs, ix, E.dec), rs) : null;
+    if (rs.origen === 'access') return conRetiradas(LP.armarAccess(rs, ix, E.dec), rs);
     const rb = RS.bloque(rs);
     if (!ix) return { filas: rb.filas, tsv: rb.tsv, pendientes: [], resueltos: [], errores: [], avisos: rb.avisos.concat('ℹ Falta el Excel del ranking: las licencias no se han comprobado.'), cuentas: { parejas: rb.parejas } };
     // Hoja de resumen: A a F salen de comprobar contra el ranking; G a L (retiradas y sustituciones) son de la hoja.
@@ -1121,14 +1262,15 @@
     const pdf = E.rs.origen === 'pdf', deAccess = !!E.rs.origen;    // del informe de Access (PDF o Excel): el nombre sale como viene
     if (!bloquea) {
       const j = RS.construir(E.rs, null), byId = new Map(j.participantes.map((p) => [p.id, p]));
+      const textos = new Map([...E.rs.grupos.A, ...E.rs.grupos.B].map((x) => [Number(x.num), x.pareja]));      // del informe de Access, el nombre completo como viene (con «Apellidos, Nombre» ya puesto en «Nombre Apellidos»)
       E.json = j;
-      const clas = el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'clasi' },
+      const clas = el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'clasi clasi-previa' },
         el('caption', { class: 'solo-lector' }, pdf ? 'Primeros puestos del grupo A leídos del PDF' : deAccess ? 'Primeros puestos del grupo A leídos del Excel de Access' : 'Primeros puestos del grupo A leídos de la Hoja de resumen'),
         el('thead', null, el('tr', null, el('th', null, '#'), el('th', { class: 'izq' }, 'Pareja'), el('th', null, 'P.G.'), el('th', null, 'Dif.'))),
         el('tbody', null, j.clasificacion.filter((r) => r.grupo === 'A').slice(0, 8).map((r) => el('tr', null, el('td', null, r.puesto),
-          el('td', { class: 'pareja' }, el('span', { class: 'nom' }, nombreVista(byId.get(r.id), r.id, deAccess))), el('td', { class: 'gan' }, r.gan), el('td', null, r.dt))))));
+          el('td', { class: 'pareja' }, el('span', { class: 'nom' }, deAccess && textos.has(r.id) ? textos.get(r.id) : nombreVista(byId.get(r.id), r.id, deAccess))), el('td', { class: 'gan' }, r.gan), el('td', null, r.dt))))));
       const intro = el('p', { class: 'nota sep-12' }, 'Así empieza la clasificación que verá la web (sin licencias):');
-      vista = [intro, clas, ...paraElRanking(calcularBloque())];
+      vista = [intro, clas, ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última.')] : paraElRanking(calcularBloque()))];
     } else E.json = null;
     poner($('#revision'),
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
