@@ -1,5 +1,5 @@
 // Prueba, en un navegador (Playwright) y con una API de GitHub simulada, de los nombres de los jugadores en la mesa de control (publicar.html): el panel recuerda lo que identifica el árbitro,
-// lo propone ya marcado en la subida siguiente, deja elegir entre las formas de un nombre, usa el último registro en el ranking, respeta el nombre fijado y pregunta al llegar una forma nueva.
+// lo propone ya marcado en la subida siguiente, deja elegir entre las formas de un nombre, deja el nombre del ranking como está en el Excel y lleva las otras formas a la ficha y pregunta al llegar una forma nueva.
 // Datos inventados («Matilde Ruiz Soler» que luego se registra como «Maty Ruiz»). Con una carpeta como tercer argumento, guarda capturas a 320 px y de escritorio (no se suben al repositorio).
 // Uso: node pruebas/probar_nombres_panel.cjs [url-base, por defecto http://localhost:8765] [carpeta-de-capturas]
 const assert = require('assert');
@@ -116,8 +116,9 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   const tj = pg.locator('.nom-tarjeta[data-cod="J0001"]');
   assert((await tj.textContent()).includes('Maty Ruiz · el que trae este archivo') && (await tj.textContent()).includes('Matilde Ruiz · «1º Torneo de ejemplo» (10/10/2026)'), await tj.textContent());
   assert.strictEqual(await tj.locator('input[name="nom-pag-A:5:1"]:checked').getAttribute('value'), '', 'por defecto, la forma del archivo');
-  assert.strictEqual(await tj.locator('input[name="nom-rk-J0001"]:checked').getAttribute('value'), 'f:maty ruiz', 'en el ranking, el último registro');
-  bien('el plan cuenta «Se guardan 6 nombres nuevos»; la tarjeta de Matilde enseña sus dos nombres con el campeonato de cada uno, la página lleva el del archivo y el ranking el último');
+  assert.strictEqual(await pg.locator('input[name^="nom-rk"], .nom-pregunta').count(), 0, 'ya no se elige el nombre del ranking');
+  assert(!/último registro|En el ranking/.test(await tj.textContent()), await tj.textContent());
+  bien('el plan cuenta «Se guardan 6 nombres nuevos»; la tarjeta de Matilde enseña sus dos nombres con el campeonato de cada uno y la página lleva el del archivo; no hay nada que elegir para el ranking');
   assert.deepStrictEqual([api.putsProg.length, web().length], [0, 0]);
   await publicar(pg);
   assert(/Nombres de los jugadores guardados en programas-domino/.test(await pg.textContent('#registro')));
@@ -154,9 +155,6 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   await captura(pg, '2-elegir-entre-formas', '.nom-tarjeta[data-cod="J0001"]');
   await tj2.locator('input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]').check();
   await pg.waitForSelector('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]:checked');
-  // regla 3 y 4: fijar el nombre del ranking
-  await pg.locator('.nom-tarjeta[data-cod="J0001"] input[name="nom-rk-J0001"][value="f:matilde ruiz"]').check();
-  assert(/Se fija el nombre del ranking de 1 jugador/.test(await plan(pg)), await plan(pg));
   // dos subidas casi a la vez: otra mesa guarda en medio, sin perder nada de lo suyo ni de lo nuestro
   let hecho = false;
   api.fallar = (m, clave, ruta) => { if (!hecho && m === 'PUT' && clave === 'prog' && ruta === RUTA) { hecho = true; api.poner('prog', RUTA, NM.aTexto(NM.aplicar(archivoNombres(api), [{ op: 'forma', cod: 'J0003', t: 'Lolita Mora', n: 'Lolita', a: 'Mora', c: 'Otra mesa', f: '2026-12-01' }]))); } return null; };
@@ -164,51 +162,47 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   assert(hecho, 'la otra mesa llegó a guardar en medio');
   d = archivoNombres(api);
   assert(d.jugadores.J0003.formas.some((x) => x.t === 'Lolita Mora') && d.jugadores.J0003.formas.some((x) => x.t === 'Lola Mora Pons'), 'no se pierde el nombre de la otra mesa ni el nuestro');
-  assert.deepStrictEqual(d.jugadores.J0001.fijado, { n: 'Matilde', a: 'Ruiz' });
+  assert.strictEqual(d.jugadores.J0001.fijado, undefined, 'ya no se fija ningún nombre');
   assert.strictEqual(d.jugadores.J0001.formas.filter((x) => x.t === 'Maty Ruiz').length, 2, 'Maty Ruiz, en dos campeonatos');
   const c2 = web().find((x) => /jornada_01/.test(x.ruta) && /torneo-c/.test(x.ruta));
   assert.strictEqual(api.json('borr', 'datos/torneo-c-de-ejemplo-2026-12-05/jornada_07.json').participantes.find((x) => x.id === 5).j1_nombre, 'Matilde', 'la página lleva la forma que se eligió');
   assert(/Alguien ha cambiado|✖/.test(await pg.textContent('#registro')) === false, await pg.textContent('#registro'));
-  bien('dos subidas casi a la vez: con el sha cambiado en medio se relee, se mezcla y se reintenta; no se pierde ningún nombre; la página lleva «Matilde» (elegido) y el nombre del ranking queda fijado');
+  bien('dos subidas casi a la vez: con el sha cambiado en medio se relee, se mezcla y se reintenta; no se pierde ningún nombre; la página lleva «Matilde» (elegido)');
 
-  /* ---- Subida 3: nombre fijado y una forma nueva ---- */
-  console.log('Tercera subida: forma nueva con un nombre fijado');
+  /* ---- Subida 3: un archivo de nombres de antes, con nombre fijado, y una forma nueva ---- */
+  console.log('Tercera subida: archivo con nombre fijado (de antes) y una forma nueva');
+  { const a = archivoNombres(api); a.jugadores.J0001.fijado = { n: 'Matilde', a: 'Ruiz' }; api.poner('prog', RUTA, NM.aTexto(a)); }
   await subir(pg, pdf('Torneo D de Ejemplo', '20/12/2026', filasPdf('Mati Ruiz - Pau Vidal Soler', 'Lola Mora Pons - Pepe Gil', 'Eloy Sanz - Rosa Gil'), 'd'));
   assert(!/Así lo elegiste/.test(await pg.locator('.pend[data-clave="A:5:1"]').textContent()), 'una forma nueva no se propone');
   await decidirPend(pg, 'A:5:1', 'J0001');
   await pg.click('button:has-text("Confirmar las 2 propuestas recordadas")');
-  const tj3 = pg.locator('.nom-tarjeta[data-cod="J0001"]');
-  assert.strictEqual(await tj3.locator('.nom-pregunta').count(), 1);
-  assert(/Fijaste «Matilde Ruiz» para el ranking, y ahora se ha registrado como «Mati Ruiz»/.test(await tj3.locator('.nom-pregunta').textContent()), await tj3.locator('.nom-pregunta').textContent());
-  assert.strictEqual(await tj3.locator('input[name="nom-rk-J0001"]:checked').getAttribute('value'), 'f:mati ruiz', 'la nueva sale ya marcada');
-  bien('con un nombre fijado y una forma nueva, el panel pregunta qué nombre usar en el ranking, con la nueva ya marcada');
-  await captura(pg, '3-pregunta-nombre-fijado', '.nom-tarjeta[data-cod="J0001"]');
-  await tj3.locator('input[name="nom-rk-J0001"][value="fijado"]').check();                                // el árbitro mantiene el que fijó
+  assert.strictEqual(await pg.locator('.nom-pregunta, input[name^="nom-rk"]').count(), 0, 'ya no sale ninguna pregunta de nombre fijado');
+  assert.strictEqual(await pg.locator('#nombres-aviso, #nombres-nota').filter({ hasText: /raro|no es un JSON|no tiene la forma/ }).count(), 0, 'el archivo con nombre fijado se lee sin error');
+  bien('con un archivo de nombres que trae un nombre fijado, se lee sin error y no sale ninguna pregunta del ranking');
   await publicar(pg);
   d = archivoNombres(api);
-  assert.deepStrictEqual(d.jugadores.J0001.fijado, { n: 'Matilde', a: 'Ruiz' });
+  assert.deepStrictEqual(d.jugadores.J0001.fijado, { n: 'Matilde', a: 'Ruiz' }, 'el campo viejo se conserva sin tocarlo');
   assert(d.jugadores.J0001.formas.some((x) => x.t === 'Mati Ruiz' && x.c === 'Torneo D de Ejemplo'));
-  bien('si el árbitro mantiene el nombre fijado, se mantiene; la forma nueva queda anotada');
+  bien('la forma nueva queda anotada con su campeonato y el campo viejo se conserva');
 
-  /* ---- Ranking: el nombre sale del archivo ---- */
+  /* ---- Ranking: el nombre es el del Excel; la ficha lleva las otras formas ---- */
   console.log('Ranking');
   const rk = excelRanking([['Maty', 'Ruiz', '46/ 0921'], ['Paulino', 'Vidal', '46/ 0922'], ['Lola', 'Mora', '46/ 0923'], ['Eloy', 'Sanz', '46/ 0924']]);
   await pg.setInputFiles('#archivo', rk);
   await pg.waitForSelector('#nombres-ranking', { timeout: 60000 }); await sinEspera(pg);
-  assert(/2 jugadores salen en el ranking con el nombre de su último registro \(o el que fijaste\)/.test(await pg.textContent('#nombres-ranking')), await pg.textContent('#nombres-ranking'));
-  const filasCambian = await pg.$$eval('#nombres-cambian tbody tr', (l) => l.map((r) => [...r.children].map((c) => c.textContent)));
-  assert.deepStrictEqual(filasCambian, [['1', 'Maty Ruiz', 'Matilde Ruiz'], ['2', 'Paulino Vidal', 'Pau Vidal']]);
+  assert(/no cambia ninguno\. 3 jugadores llevan en su ficha otras formas de su nombre/.test(await pg.textContent('#nombres-ranking')), await pg.textContent('#nombres-ranking'));
+  assert.strictEqual(await pg.locator('#nombres-cambian, .nom-pregunta, input[name^="nom-rk"]').count(), 0, 'ya no hay tabla de nombres que cambian ni preguntas');
   assert(/El archivo de nombres no cambia/.test(await plan(pg)), await plan(pg));
   const antes = api.putsProg.length;
   await publicar(pg);
   const rkj = (api.json('borr', 'datos/ranking-ejemplo/actual.json') || api.json('web', 'datos/ranking-ejemplo/actual.json'));
-  assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => [f.nombre, f.apellido1, f.licencia]), [['Matilde', 'Ruiz', '46/ 0921'], ['Pau', 'Vidal', '46/ 0922'], ['Lola', 'Mora', '46/ 0923'], ['Eloy', 'Sanz', '46/ 0924']]);
+  assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => [f.nombre, f.apellido1, f.licencia]), [['Maty', 'Ruiz', '46/ 0921'], ['Paulino', 'Vidal', '46/ 0922'], ['Lola', 'Mora', '46/ 0923'], ['Eloy', 'Sanz', '46/ 0924']], 'publicar no cambia ningún nombre: salen como en el Excel');
   assert.strictEqual(rkj.version, '1.5', 'con otras formas del nombre el ranking sale en 1.5');
-  const tres = ['Torneo D de Ejemplo', 'Torneo C de Ejemplo', 'Torneo B de Ejemplo'];
-  assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => f.otros_nombres || null), [[{ nombre: 'Mati Ruiz', campeonatos: ['Torneo D de Ejemplo'] }, { nombre: 'Maty Ruiz', campeonatos: ['Torneo C de Ejemplo', 'Torneo B de Ejemplo'] }],
-    [{ nombre: 'Pau Vidal Soler', campeonatos: tres }], [{ nombre: 'Lola Mora Pons', campeonatos: tres }, { nombre: 'Lolita Mora', campeonatos: ['Otra mesa'] }], null]);   // cada forma tal como se registró, con segundo apellido
+  console.log('DBG', JSON.stringify(rkj.ranking.slice(0, 4).map((f) => f.otros_nombres || null)));
+  assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => f.otros_nombres || null), [[{ nombre: 'Mati Ruiz', campeonatos: ['Torneo D de Ejemplo'] }, { nombre: 'Matilde Ruiz', campeonatos: ['1º Torneo de ejemplo'] }],
+    [{ nombre: 'Pau Vidal', campeonatos: ['1º Torneo de ejemplo'] }], [{ nombre: 'Lolita Mora', campeonatos: ['Otra mesa'] }], null]);   // sin «Maty Ruiz» (el del ranking) ni el nombre de la Federación («Matilde Ruiz Soler», «Pau Vidal Soler», «Lola Mora Pons»)
   assert(api.putsProg.slice(antes).every((x) => !/nombres_jugadores/.test(x.ruta)), 'sin cambios, no se toca el archivo de nombres');
-  bien('en el ranking, cada jugador sale con el nombre del archivo (el último registro, o el fijado: «Matilde»), unido por licencia, con sus otras formas (contrato 1.5); el archivo de nombres no se toca si no cambia');
+  bien('el ranking sale con los nombres del Excel (publicar no cambia ninguno), unido por licencia, con las otras formas de cada jugador (contrato 1.5); el archivo de nombres no se toca si no cambia');
 
   assert.deepStrictEqual(await pg.evaluate(() => window.__csp), []);
   assert.deepStrictEqual(errores, []);
@@ -241,36 +235,36 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
     assert.deepStrictEqual(e.errores, []);
   }
 
-  /* ---- Ranking: las formas de todos los torneos del Excel (también los de sus programas) deciden el último registro ---- */
+  /* ---- Ranking: las formas de todos los torneos del Excel (también los de sus programas) salen en la ficha, el nombre del ranking no cambia ---- */
   console.log('Ranking: formas de todos los torneos');
   const torneosRk = [{ nombre: 'Access de ejemplo', fecha: '01/10/2026', filas: [['A', 1, 921, 'Matilde Ruiz Soler', 922, 'Pau Vidal']] },
     { nombre: 'Propio de ejemplo', fecha: '01/11/2026', filas: [['A', 1, 921, 'Maty Ruiz', 922, 'Pau Vidal']] }];
   const semillaNombres = (fijado) => (a) => { a.poner('prog', 'entregables/DESCARGAS.md', DESCARGAS);
-    a.poner('prog', RUTA, NM.aTexto(NM.aplicar(NM.vacio(), [{ op: 'forma', cod: 'J0003', t: 'Lola Mora', n: 'Lola', a: 'Mora', c: 'Otro torneo', f: '2026-09-01' }, ...(fijado ? [{ op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }] : [])]))); };
+    const d = NM.aplicar(NM.vacio(), [{ op: 'forma', cod: 'J0003', t: 'Lola Mora', n: 'Lola', a: 'Mora', c: 'Otro torneo', f: '2026-09-01' }]);
+    if (fijado) d.jugadores.J0001 = { formas: [], fijado: { n: 'Matilde', a: 'Ruiz' } };                    // un archivo de antes, con nombre fijado
+    a.poner('prog', RUTA, NM.aTexto(d)); };
   for (const fijado of [false, true]) {
     const e = await escenario({ semilla: semillaNombres(fijado) });
     await abrir(e.pg);
     await e.pg.setInputFiles('#archivo', excelRanking([['Matilde', 'Ruiz', '46/ 0921'], ['Pau', 'Vidal', '46/ 0922'], ['Lola', 'Mora', '46/ 0923'], ['Eloy', 'Sanz', '46/ 0924']], torneosRk));
     await e.pg.waitForSelector('#nombres-ranking', { timeout: 60000 }); await sinEspera(e.pg);
     assert(/Se guardan 3 formas nuevas/.test(await e.pg.textContent('#nombres-plan-texto')), await e.pg.textContent('#nombres-plan-texto'));
-    const cambia = await e.pg.$$eval('#nombres-cambian tbody tr', (l) => l.map((r) => [...r.children].map((c) => c.textContent)));
-    assert.deepStrictEqual(cambia, fijado ? [] : [['1', 'Matilde Ruiz', 'Maty Ruiz']]);
+    assert.strictEqual(await e.pg.locator('#nombres-cambian, .nom-pregunta').count(), 0);
     await e.pg.click('#publicar'); await e.pg.waitForSelector('#registro:has-text("Ranking guardado"), #registro:has-text("Ranking publicado")', { timeout: 60000 }); await sinEspera(e.pg);
     const rk = e.api.json('borr', 'datos/ranking-ejemplo/actual.json') || e.api.json('web', 'datos/ranking-ejemplo/actual.json');
-    assert.deepStrictEqual([rk.ranking[0].nombre, rk.ranking[0].apellido1, rk.ranking[0].licencia], fijado ? ['Matilde', 'Ruiz', '46/ 0921'] : ['Maty', 'Ruiz', '46/ 0921']);
+    assert.deepStrictEqual([rk.ranking[0].nombre, rk.ranking[0].apellido1, rk.ranking[0].licencia], ['Matilde', 'Ruiz', '46/ 0921'], 'el ranking sale con el nombre del Excel, con o sin nombre fijado de antes');
     const d2 = NM.leer(e.api.repos.prog.get(RUTA).texto.toString()).datos;
     assert.deepStrictEqual(d2.jugadores.J0001.formas.map((x) => [x.t, x.n, x.a, x.c, x.f]), [['Matilde Ruiz Soler', 'Matilde', 'Ruiz', 'Access de ejemplo', '2026-10-01'], ['Maty Ruiz', 'Maty', 'Ruiz', 'Propio de ejemplo', '2026-11-01']]);
     assert.deepStrictEqual(d2.jugadores.J0001.fijado, fijado ? { n: 'Matilde', a: 'Ruiz' } : undefined);
     assert(d2.jugadores.J0003.formas.some((x) => x.t === 'Lola Mora' && x.c === 'Otro torneo'), 'lo que ya había se queda');
     assert(web2(e.api).every((x) => !/nombres/i.test(x.ruta)), 'el archivo de nombres no va a la web');
     assert.strictEqual(rk.version, '1.5', 'con otras formas el ranking sale en 1.5');
-    assert.deepStrictEqual(rk.ranking[0].otros_nombres, fijado ? [{ nombre: 'Maty Ruiz', campeonatos: ['Propio de ejemplo'] }, { nombre: 'Matilde Ruiz Soler', campeonatos: ['Access de ejemplo'] }] : [{ nombre: 'Matilde Ruiz Soler', campeonatos: ['Access de ejemplo'] }]);
+    assert.deepStrictEqual(rk.ranking[0].otros_nombres, [{ nombre: 'Maty Ruiz', campeonatos: ['Propio de ejemplo'] }]);          // «Matilde Ruiz Soler» es el nombre de la licencia: no es otra forma
     assert(rk.ranking.slice(1).every((f) => !('otros_nombres' in f)), 'solo lleva el campo quien tiene otras formas ');
     const ot = JSON.stringify(rk.ranking.map((f) => f.otros_nombres || null)); assert(!ot.includes('Pepe'), 'ningún «no federado» en las otras formas');
-    assert(rk.ranking.every((f) => !/Soler/.test(f.nombre) && !/Soler/.test(f.apellido1 || '') || f.apellido1 === 'Soler'), 'fuera de otros_nombres, el ranking sigue con nombre y primer apellido');
-    const claro = JSON.stringify([...e.api.repos.web.values()].map((x) => x.texto.toString())); assert(!/Maty R|Matilde Ruiz/.test(claro), 'en la web, el JSON va cifrado');
-    bien(fijado ? 'con un nombre fijado a mano, el ranking lo mantiene; las formas de los dos torneos se guardan igual (con su campeonato y fecha)'
-      : 'torneo de Access del 1/10 («Matilde Ruiz Soler») y torneo de sus programas del 1/11 («Maty Ruiz»): el ranking sale «Maty Ruiz» y el archivo guarda las dos formas con su campeonato; el plan dice «Se guardan 3 formas nuevas»');
+    const claro = JSON.stringify([...e.api.repos.web.values()].map((x) => x.texto.toString())); assert(!/Maty Ruiz/.test(claro), 'en la web, el JSON va cifrado');
+    bien(fijado ? 'con un nombre fijado de antes en el archivo, se lee sin error, el ranking sale igual («Matilde Ruiz») y el archivo lo conserva; las formas de los dos torneos se guardan con su campeonato y fecha'
+      : 'torneo de Access del 1/10 («Matilde Ruiz Soler») y torneo de sus programas del 1/11 («Maty Ruiz»): el ranking sale «Matilde Ruiz» como en el Excel, la ficha lleva «Maty Ruiz» con su campeonato y el archivo guarda las dos formas; el plan dice «Se guardan 3 formas nuevas»');
     assert.deepStrictEqual(e.errores, []);
   }
   for (const c of contextos) await c.close();
