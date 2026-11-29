@@ -146,16 +146,21 @@ console.log('Otras formas del nombre en el ranking');
   const copia = JSON.stringify(doc);
   const r = N.aplicarARanking(doc, IX, nf);
   ok('cada jugador lleva sus otras formas, con el campeonato donde salió así, la más reciente primero', () => {
-    assert.deepStrictEqual(r.doc.ranking[0].otros_nombres, [{ nombre: 'Matilde Ruiz', campeonatos: ['6º TORRENT', '2º CULLERA'] }, { nombre: 'Maty R.', campeonatos: ['5º VENTA DEL MORO'] }]);
+    assert.deepStrictEqual(r.doc.ranking[0].otros_nombres, [{ nombre: 'Matilde Ruiz Soler', campeonatos: ['6º TORRENT', '2º CULLERA'] }, { nombre: 'Maty R.', campeonatos: ['5º VENTA DEL MORO'] }]);
     assert.strictEqual(r.doc.ranking[0].nombre + ' ' + r.doc.ranking[0].apellido1, 'Maty Ruiz');
   });
   ok('no sale la forma igual al nombre del ranking, ni «no federado»; sin otras formas no hay campo', () => {
     assert.ok(!r.doc.ranking[0].otros_nombres.some((x) => /^maty ruiz$/i.test(x.nombre)));
     assert.ok(!JSON.stringify(r.doc).includes('Pepe Gil'));
-    assert.strictEqual('otros_nombres' in r.doc.ranking[1], false);             // Pau Vidal: «Pau Vidal Gil» en todos los campeonatos, y en la web solo va el primer apellido: no hay otra forma
   });
-  ok('el segundo apellido no sale (SECURITY.md): «Matilde Ruiz Soler» se publica como «Matilde Ruiz»', () => {
-    assert.ok(!JSON.stringify(r.doc).includes('Soler') && !JSON.stringify(r.doc).includes('Gil'));
+  ok('«Pau Vidal Gil» frente a «Pau Vidal» son dos formas; «Matilde Ruiz Soler» sale entera; el resto del ranking sigue sin segundo apellido', () => {
+    assert.deepStrictEqual(r.doc.ranking[1].otros_nombres, [{ nombre: 'Pau Vidal Gil', campeonatos: ['9º SEGLE XXI', '6º TORRENT', '2º CULLERA'] }]);
+    assert.deepStrictEqual(r.doc.ranking.map((f) => [f.nombre, f.apellido1]), [['Maty', 'Ruiz'], ['Pau', 'Vidal'], ['Otra', 'Cosa'], ['Lola', 'Mora']]);
+    assert.ok(!r.doc.ranking.some((f) => /Soler|Gil/.test(f.nombre + f.apellido1)));
+  });
+  ok('formas que solo difieren en tildes, mayúsculas o espacios se funden en una', () => {
+    const d = N.aplicar(N.vacio(), [...N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }], IX, { c: 'A', f: '2026-01-01' }), ...N.registros([{ texto: 'matilde  ruiz soler', cod: 'J0001' }], IX, { c: 'B', f: '2026-02-01' }), ...N.registros([{ texto: 'Maty Ruiz', cod: 'J0001' }], IX, { c: 'C', f: '2026-03-01' })]);
+    assert.deepStrictEqual(N.aplicarARanking({ ranking: [{ puesto: 1, nombre: 'Maty', apellido1: 'Ruiz', licencia: '46/ 0101' }] }, IX, d).doc.ranking[0].otros_nombres, [{ nombre: 'matilde  ruiz soler'.replace(/\s+/g, ' '), campeonatos: ['B', 'A'] }]);
   });
   ok('sin licencia en la lista, o jugador sin nada en el archivo, la fila queda como venía', () => {
     assert.deepStrictEqual(r.doc.ranking[2], doc.ranking[2]);

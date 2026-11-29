@@ -6,13 +6,13 @@ Este repositorio es público y lo sirve GitHub Pages. Aquí se explica qué se p
 
 En `datos/` van los JSON de cada campeonato: nombre, organizador, temporada, fechas, y por cada pareja o jugador el nombre de pila, el primer apellido y un nombre corto (por ejemplo «Fontan-Ródenas»). También van la zona, las mesas de cada jornada con su resultado, la clasificación y el calendario. Cada jornada queda guardada con los nombres que tenía ese día. Si la mesa la sube, va también la normativa del campeonato en PDF.
 
-El Ranking FVD Jaume I va en su propio JSON (`datos/<id>/actual.json`, tipo `ranking`): por cada jugador, el puesto, el nombre de pila, el primer apellido, la licencia federativa (y la anterior, si cambió en enero), la asociación, los puntos de cada torneo, el total y si tiene plaza para el Campeonato de España. Desde el contrato 1.5 puede llevar también, por jugador con licencia, las otras formas del nombre con que se registró en cada campeonato (nombre de pila y primer apellido, nunca el segundo, y nunca las marcadas «no federado»): se sacan del archivo de nombres del repositorio privado, que no sale de allí; al público solo llega esa lista, dentro del JSON cifrado. Las licencias salen en la web porque lo pidió el árbitro (decisión aprobada el 22/11/2026). Es el único JSON con licencias y solo puede ir cifrado.
+El Ranking FVD Jaume I va en su propio JSON (`datos/<id>/actual.json`, tipo `ranking`): por cada jugador, el puesto, el nombre de pila, el primer apellido, la licencia federativa (y la anterior, si cambió en enero), la asociación, los puntos de cada torneo, el total y si tiene plaza para el Campeonato de España. Desde el contrato 1.5 puede llevar también, por jugador con licencia, las otras formas del nombre con que se registró en cada campeonato (cada una tal como se registró, con segundo apellido si lo puso, porque lo eligió él al inscribirse; es una excepción de Jeel a la norma de arriba, solo para `otros_nombres` dentro del JSON cifrado del ranking: en el resto de la web sigue valiendo nombre de pila y primer apellido; nunca van las marcadas «no federado»): se sacan del archivo de nombres del repositorio privado, que no sale de allí; al público solo llega esa lista, dentro del JSON cifrado. Las licencias salen en la web porque lo pidió el árbitro (decisión aprobada el 22/11/2026). Es el único JSON con licencias y solo puede ir cifrado.
 
 Todo eso va cifrado con la contraseña de la web (ver «La contraseña de la web»). En el repositorio, en la web servida, en las cachés y en cualquier copia que hagan buscadores o archivos de internet solo hay sobres cifrados. Sin la contraseña no se lee ni un nombre.
 
 Nunca entran en el repositorio:
 
-- teléfonos, segundos apellidos, direcciones de correo ni cuentas bancarias;
+- teléfonos, segundos apellidos (salvo en `otros_nombres` del ranking cifrado, ver arriba), direcciones de correo ni cuentas bancarias;
 - números de licencia, salvo dentro del JSON cifrado del ranking;
 - ningún Excel (el `.gitignore` deja fuera `*.xlsx`, `*.xlsm` y `*.xls`);
 - el token de GitHub.

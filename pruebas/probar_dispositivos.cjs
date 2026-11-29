@@ -270,11 +270,11 @@ function llegaAPuntC() {
     await pg.goto(`${base}/ranking.html?${D}&r=ranking-otros-nombres`); await pg.waitForSelector('table.rk');
     await mira('ranking con títulos de torneo largos', [llegaACE, rankingAjustado, titulosTorneo]);
     await pg.click('table.rk .nombre-rk:text-is("Ana Roig")'); await pg.waitForSelector('#ficha:not([hidden])');
-    await mira('ranking · ficha con otras formas', [[otrasFormas, 'También aparece como: Anabel Roig (2º TORNEO DE PRUEBA, 1º EJEMPLO DE VERANO), Ana R. (CAMPEONATO DE INVIERNO CON UN NOMBRE MUY LARGO PARA PANTALLAS ESTRECHAS)']]);
+    await mira('ranking · ficha con otras formas', [[otrasFormas, 'También aparece como: Anabel Roig Soler (2º TORNEO DE PRUEBA, 1º EJEMPLO DE VERANO), Ana R. (CAMPEONATO DE INVIERNO CON UN NOMBRE MUY LARGO PARA PANTALLAS ESTRECHAS)']]);
     if (capt) { fs.mkdirSync(capt, { recursive: true }); await pg.locator('#ficha').screenshot({ path: `${capt}/ranking_ficha_otras_formas_${w}.png` }); }
     await pg.click('table.rk .nombre-rk:text-is("María de los Ángeles Fernández-Villaverde")'); await pg.waitForSelector('#ficha:not([hidden])');
-    await mira('ranking · ficha de otra jugadora con otra forma', [[otrasFormas, 'También aparece como: María Ángeles Fernández-Villaverde (4º NAVIDAD - CLUB SEGLE XXI)']]);
-    await pg.click('table.rk .nombre-rk:text-is("Marta Puig")'); await pg.waitForSelector('#ficha:not([hidden])');
+    await mira('ranking · ficha de otra jugadora con otra forma', [[otrasFormas, 'También aparece como: María Ángeles Fernández-Villaverde Castelló (4º NAVIDAD - CLUB SEGLE XXI)']]);
+    await pg.click('table.rk .nombre-rk:text-is("Joan Ferrer")'); await pg.waitForSelector('#ficha:not([hidden])');
     await mira('ranking · ficha sin otras formas', [[otrasFormas, null]]);
     if (capt) { await pg.evaluate(() => { document.querySelector('#ficha').hidden = true; scrollTo(0, 0); }); await pg.screenshot({ path: `${capt}/ranking_titulos_dos_lineas_${w}.png` }); }
     await pg.goto(`${base}/ranking.html?${D}&r=ranking-ejemplo`); await pg.waitForSelector('table.rk');
