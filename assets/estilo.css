@@ -417,11 +417,19 @@ footer.pie { background: var(--barra); color: var(--barra-suave); font-size: .88
 .dia-unico span { display: block; color: var(--tinta2); font-size: .95rem; margin-top: 2px; }
 
 /* ranking FVD (ranking.html): puesto, jugador y licencia fijos al desplazar; una columna por torneo jugado. Medidas propias: el título de cada columna cabe entero en una línea */
-table.rk { --f1: 4.2rem; --f2: 7.4rem; --f3: 5.6rem; }
-.rk th:nth-child(1), .rk td:nth-child(1) { left: 0; width: var(--f1); min-width: var(--f1); padding-left: 6px; padding-right: 2px; text-align: left; white-space: nowrap; }
-.rk th:nth-child(2), .rk td:nth-child(2) { left: var(--f1); width: var(--f2); min-width: var(--f2); padding-left: 4px; padding-right: 4px; text-align: left; white-space: normal; }
-.rk th:nth-child(3), .rk td:nth-child(3) { left: calc(var(--f1) + var(--f2)); width: var(--f3); min-width: var(--f3); padding-left: 4px; padding-right: 6px; text-align: left; white-space: normal; border-right: 1px solid var(--linea); font-size: .82rem; }
+table.rk { --f2: 7.4rem; }
+/* Puesto y Licencia ocupan lo mínimo: ancho 1% + sin partir = el de su contenido más largo. Lo que sobra es para el resto. web.js mide las dos columnas y pone en --o1 y --o2 dónde empiezan Jugador y Licencia al quedarse fijas (los valores de aquí son solo para antes de medir) */
+.rk th:nth-child(1), .rk td:nth-child(1) { left: 0; width: 1%; min-width: 0; padding-left: 6px; padding-right: 2px; text-align: left; white-space: nowrap; }
+.rk th:nth-child(2), .rk td:nth-child(2) { left: var(--o1, 3.2rem); width: var(--f2); min-width: var(--f2); padding-left: 4px; padding-right: 4px; text-align: left; white-space: normal; }
+.rk th:nth-child(3), .rk td:nth-child(3) { left: var(--o2, 10.6rem); width: 1%; min-width: 0; padding-left: 4px; padding-right: 6px; text-align: left; white-space: nowrap; border-right: 1px solid var(--linea); font-size: .82rem; }
 .rk th:nth-child(-n+3) { font-size: .66rem; }
+/* fila de títulos más alta (antes 8 px arriba y abajo) */
+.rk th { padding-top: 15px; padding-bottom: 15px; }
+/* en el móvil la letra de la tabla es algo menor (nunca menos de 12 px); en escritorio no cambia */
+@media (max-width: 719px) {
+  table.rk { font-size: .85rem; }
+  .rk th:nth-child(3), .rk td:nth-child(3) { font-size: .76rem; }
+}
 .rk td.jug { overflow-wrap: anywhere; }
 .rk th.tor { vertical-align: bottom; }
 .rk td.cero { color: var(--tinta2); }
