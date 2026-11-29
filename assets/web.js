@@ -1027,6 +1027,9 @@
         el('td', { class: 'gan' }, f.total), el('td', { class: 'ce' }, marcasDe(f).map(([k, v]) => etiquetaPlaza(k, t.plazas_provisionales, v)),
           f.por_repartir ? [etiquetaRepartir(f), el('span', { class: 'sub plaza-frase' }, fraseRepartir(f))] : null,
           t.plazas_provisionales && marcasDe(f).some(([k]) => k === 'ranking') ? el('span', { class: 'sub' }, 'provisional') : null)))));
+    // Puesto y Licencia miden lo que su contenido; Jugador y Licencia se quedan fijos justo a continuación (--o1 y --o2, ver estilo.css)
+    const fijas = () => { const [c1, c2] = tabla.rows[0].cells, x = c1.getBoundingClientRect().width; tabla.style.setProperty('--o1', x + 'px'); tabla.style.setProperty('--o2', (x + c2.getBoundingClientRect().width) + 'px'); };
+    const medida = new ResizeObserver(fijas); medida.observe(tabla); [...tabla.rows[0].cells].slice(0, 3).forEach((c) => medida.observe(c));
         const pendientes = porJugar.filter((x) => !/cullera/i.test(x.nombre));
     poner($('#contenido'),
       el('p', { class: 'nota' }, `Suman las ${t.n_mejores} mejores puntuaciones de cada jugador. Pulsa un nombre para ver su ficha.`),
