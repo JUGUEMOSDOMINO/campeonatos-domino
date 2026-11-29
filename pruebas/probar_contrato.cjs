@@ -305,6 +305,22 @@ console.log('Ranking FVD (contrato 1.4, assets/ranking.js)');
   ok('VR2: nombre, apellido o asociación con cifras, «@» o más de 60', () => {
     falla('VR2', (d) => { d.ranking[0].nombre = 'Ana 2'; }); falla('VR2', (d) => { d.ranking[1].apellido1 = 'x@y'; }); falla('VR2', (d) => { d.ranking[2].asociacion = 'A'.repeat(61); });
   });
+  ok('1.5: otros_nombres es opcional; con él (y la versión 1.5) no hay bloqueos, y un ranking 1.4 sin el campo se lee igual', () => {
+    const x = JSON.parse(JSON.stringify(r)); x.doc.version = '1.5';
+    x.doc.ranking[0].otros_nombres = [{ nombre: 'Maty R.', campeonatos: ['5º VENTA DEL MORO', '2º CULLERA'] }];
+    assert.deepStrictEqual(R.validar(x, {}), []);
+    x.doc.ranking[0].otros_nombres = [{ nombre: 'Matilde Ruiz Soler', campeonatos: ['2º CULLERA'] }, { nombre: 'M'.repeat(80), campeonatos: [] }];   // con segundo apellido, hasta 80 letras
+    assert.deepStrictEqual(R.validar(x, {}), []);
+    assert.strictEqual('otros_nombres' in r.doc.ranking[0], false);
+    assert.deepStrictEqual(R.validar(r, {}), []);
+  });
+  ok('VR2 y VR0: otros_nombres con cifras, «@», demasiado largo o con otra forma no vale', () => {
+    const malo = (cambia, cod) => { const x = JSON.parse(JSON.stringify(r)); x.doc.version = '1.5'; x.doc.ranking[0].otros_nombres = [{ nombre: 'Maty R.', campeonatos: ['2º CULLERA'] }]; cambia(x.doc.ranking[0].otros_nombres, x.doc.ranking[0]);
+      assert(R.validar(x, {}).some((v) => v.cod === cod && v.gravedad === 'bloquea'), cod + ' no salta'); };
+    malo((o) => { o[0].nombre = 'Maty 46/ 0101'; }, 'VR2'); malo((o) => { o[0].nombre = 'maty@x.es'; }, 'VR2'); malo((o) => { o[0].nombre = 'M'.repeat(81); }, 'VR2');
+    malo((o, f) => { f.otros_nombres = 'Maty R.'; }, 'VR0'); malo((o) => { o[0].campeonatos = 'CULLERA'; }, 'VR0'); malo((o) => { o[0].campeonatos = [7]; }, 'VR0');
+    malo((o) => { o[0].campeonatos = ['C'.repeat(121)]; }, 'VR0'); malo((o) => { o[0].extra = 1; }, 'VR0'); malo((o) => { o.push(...Array.from({ length: 21 }, (_, i) => ({ nombre: 'Forma ' + 'x'.repeat(i), campeonatos: ['C'] }))); }, 'VR0');
+  });
   ok('VR3: el total no es la suma de las mejores', () => falla('VR3', (d) => { d.ranking[0].total += 1; }));
   ok('VR4: puestos en orden y empates coherentes', () => {
     falla('VR4', (d) => { d.ranking[0].puesto = 9; }); falla('VR4', (d) => { d.ranking[1].empate = true; }); falla('VR4', (d) => { d.ranking[0].empate = true; });

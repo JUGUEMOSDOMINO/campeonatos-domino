@@ -431,7 +431,8 @@ table.rk { --f2: 7.4rem; }
   .rk th:nth-child(3), .rk td:nth-child(3) { font-size: .76rem; }
 }
 .rk td.jug { overflow-wrap: anywhere; }
-.rk th.tor { vertical-align: bottom; }
+.rk th.tor { vertical-align: bottom; white-space: normal; line-height: 1.25; max-width: 8.5rem; }
+.otros-nombres { margin: 0 0 10px; overflow-wrap: anywhere; }
 .rk td.cero { color: var(--tinta2); }
 .rk td.abandono { cursor: help; }
 .rk td.ce { text-align: center; }
@@ -545,11 +546,9 @@ fieldset.punto { border: 1px solid var(--linea); border-radius: var(--radio); ma
 /* Mesa de control: nombres de los jugadores (assets/nombres.js). Una tarjeta por jugador con más de un nombre; con 320 px las opciones se parten en líneas y nada se corta. */
 .recordada { display: grid; gap: 6px; border-left: 4px solid var(--marca); padding-left: 8px; min-width: 0; overflow-wrap: anywhere; }
 .nom-tarjeta { border: 1px solid var(--linea); border-radius: var(--radio); margin: 0 0 12px; padding: 8px 12px 10px; min-width: 0; overflow-wrap: anywhere; }
-.nom-tarjeta.con-pregunta { border-color: var(--marca); border-width: 2px; }
 .nom-tarjeta h4 { margin: 0 0 4px; overflow-wrap: anywhere; }
 .nom-grupo { border: 0; margin: 10px 0 0; padding: 0; min-width: 0; }
 .nom-grupo legend { font-weight: 700; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
-.nom-pregunta { margin: 4px 0; font-weight: 700; overflow-wrap: anywhere; }
 .nom-op { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; min-width: 0; }
 .nom-op input[type=radio] { margin-top: 5px; flex: none; }
 .nom-op-texto { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
