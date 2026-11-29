@@ -534,6 +534,22 @@ fieldset.punto { border: 1px solid var(--linea); border-radius: var(--radio); ma
 
 #copia textarea, #copia select { max-width: 100%; }
 
+/* Mesa de control: nombres de los jugadores (assets/nombres.js). Una tarjeta por jugador con más de un nombre; con 320 px las opciones se parten en líneas y nada se corta. */
+.recordada { display: grid; gap: 6px; border-left: 4px solid var(--marca); padding-left: 8px; min-width: 0; overflow-wrap: anywhere; }
+.nom-tarjeta { border: 1px solid var(--linea); border-radius: var(--radio); margin: 0 0 12px; padding: 8px 12px 10px; min-width: 0; overflow-wrap: anywhere; }
+.nom-tarjeta.con-pregunta { border-color: var(--marca); border-width: 2px; }
+.nom-tarjeta h4 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.nom-grupo { border: 0; margin: 10px 0 0; padding: 0; min-width: 0; }
+.nom-grupo legend { font-weight: 700; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
+.nom-pregunta { margin: 4px 0; font-weight: 700; overflow-wrap: anywhere; }
+.nom-op { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; min-width: 0; }
+.nom-op input[type=radio] { margin-top: 5px; flex: none; }
+.nom-op-texto { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.nom-otro { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin: 4px 0 2px; }
+.nom-otro input[type=text] { width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); }
+#nombres-mal[hidden] { display: none; }
+#nombres-plan { overflow-wrap: anywhere; min-width: 0; }
+
 /* ===== Ventana de espera (assets/espera.js): mientras el panel trabaja, la página no responde y se ve esta ventana con una ficha de dominó animada. ===== */
 .espera { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(10, 20, 22, .6); }
 .espera[hidden] { display: none; }
