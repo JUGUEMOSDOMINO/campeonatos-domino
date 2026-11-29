@@ -1008,33 +1008,30 @@
     pintarRanking();
     $('#registro').hidden = true; $('#reintento').hidden = true; $('#resultado').hidden = true;
   }
-  // Regla 3: en el JSON del ranking, cada jugador sale con el nombre de su último registro (o el que el árbitro fijó), sacado del archivo de nombres. El Excel y su ranking no cambian:
-  // solo el nombre que se publica. Las filas se unen con su jugador por la licencia (regla 5: los puntos van por el código interno, no por el nombre).
+  // En el JSON del ranking cada jugador sale con el nombre del Excel (el de las licencias de la Federación): el panel no lo cambia. Del archivo de nombres solo salen las otras formas en que
+  // se registró (`otros_nombres`, contrato 1.5), para la ficha. Las filas se unen con su jugador por la licencia (los puntos van por el código interno, no por el nombre).
   async function nombresDelRanking() {
-    E.rk.cambios = []; E.rk.ix = null;
+    E.rk.otros = 0; E.rk.ix = null;
     let wb = null;
     try { wb = librosRanking(E.orig.bytes); const ix = LP.leerJugadores(wb, XLSX); E.rk.ix = ix.errores.length ? null : ix; } catch (e) { E.rk.ix = null; }
     await cargarNombres({ wb });
     const n = E.nom;
     if (n.estado !== 'ok' || !E.rk.ix) return;
-    // Las formas de cada jugador en cada torneo cargado (también los de sus propios programas, que traen licencia) se suman a las que ya había si faltan, y con todas se decide el último registro.
+    // Las formas de cada jugador en cada torneo cargado (también los de sus propios programas, que traen licencia) se suman a las que ya había si faltan.
     n.opsExcel = NM.desdeExcel(wb, XLSX, LP, { faltan: true }).ops;
     n.datosRanking = NM.aplicar(n.datos, n.opsExcel);
     const r = NM.aplicarARanking(E.rk.doc, E.rk.ix, n.datosRanking);
-    E.rk.doc = r.doc; E.rk.cambios = r.cambios;
+    E.rk.otros = r.doc.ranking.filter((f) => f.otros_nombres).length;
+    // Con otras formas del nombre el JSON es del contrato 1.5; sin ninguna se queda como lo trae el Excel (1.4)
+    E.rk.doc = E.rk.otros ? { ...r.doc, version: '1.5' } : r.doc;
   }
   function nombresRankingUI() {
-    const n = E.nom, c = E.rk.cambios || [];
+    const n = E.nom, k = E.rk.otros || 0;
     if (!n) return null;
-    if (n.estado !== 'ok') return el('p', { class: 'nota caja', id: 'nombres-ranking' }, `Los nombres del ranking salen como vienen en el Excel: no he podido mirar el archivo de nombres (${n.msg})`);
-    if (!E.rk.ix) return el('p', { class: 'nota caja', id: 'nombres-ranking' }, 'Los nombres del ranking salen como vienen en el Excel: no he podido leer sus hojas Jugadores y Licencias para saber quién es cada uno.');
-    const cab = ['Puesto', 'En el Excel', 'En el ranking'];
-    return [el('p', { class: 'nota sep-12', id: 'nombres-ranking' }, c.length ? `${c.length === 1 ? '1 jugador sale' : c.length + ' jugadores salen'} en el ranking con el nombre de su último registro (o el que fijaste) y no con el que trae el Excel.`
-        : 'Los nombres del ranking son los del archivo de nombres y coinciden con los del Excel: no cambia ninguno.'),
-      n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null,
-      c.length ? el('details', { class: 'sep-10' }, el('summary', null, 'Ver los nombres que cambian'), el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'cols-tabla', id: 'nombres-cambian' },
-        el('caption', { class: 'solo-lector' }, 'Nombres del ranking que cambian respecto al Excel'), el('thead', null, el('tr', null, cab.map(th))), el('tbody', null, c.map((x) => el('tr', null, [x.puesto, x.antes, x.despues].map((v) => el('td', null, String(v)))))))))
-        : null];
+    if (n.estado !== 'ok') return el('p', { class: 'nota caja', id: 'nombres-ranking' }, `Los nombres del ranking salen como vienen en el Excel y sin otras formas del nombre: no he podido mirar el archivo de nombres (${n.msg})`);
+    if (!E.rk.ix) return el('p', { class: 'nota caja', id: 'nombres-ranking' }, 'Los nombres del ranking salen como vienen en el Excel y sin otras formas del nombre: no he podido leer sus hojas Jugadores y Licencias para saber quién es cada uno.');
+    return [el('p', { class: 'nota sep-12', id: 'nombres-ranking' }, 'Los nombres del ranking son los del Excel (los de las licencias de la Federación): no cambia ninguno. ' + (k ? `${k === 1 ? '1 jugador lleva' : k + ' jugadores llevan'} en su ficha otras formas de su nombre, con el campeonato donde salió cada una.` : 'Ningún jugador tiene otras formas de su nombre que enseñar en la ficha.')),
+      n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null];
   }
   function valsRanking() {
     const id = E.rk.doc.torneo.id;
@@ -1185,7 +1182,7 @@
   // Lee el archivo de nombres. Si aún no existe, lo prepara a partir de los torneos ya cargados en el Excel del ranking (el que llega en `origen.bytes` o, si no, el del árbitro en «Archivos»);
   // se crea al confirmar. Si algo falla, el panel sigue sin recordar nada y lo dice.
   async function cargarNombres(origen) {
-    const n = E.nom = { estado: 'ok', msg: '', nota: '', datos: NM.vacio(), nuevo: false, ops0: [], creado: null, puedeGuardar: true, elegidos: {}, ranking: {}, vista: null };
+    const n = E.nom = { estado: 'ok', msg: '', nota: '', datos: NM.vacio(), nuevo: false, ops0: [], creado: null, puedeGuardar: true, elegidos: {}, vista: null };
     if (!E.prog || !E.prog.ok) { Object.assign(n, { estado: 'sin', msg: 'el token no llega a programas-domino (hay que añadirlo en «Repository access»).' }); return; }
     if (!E.prog.push) n.puedeGuardar = false;
     try {
@@ -1216,7 +1213,7 @@
     return `${como} ${donde}: ${j ? etiquetaJ(j) : pr.cod}.`;
   }
 
-  // Las tarjetas de los jugadores con más de una forma conocida (o con un nombre fijado y una forma nueva), y las operaciones de esta subida. Todo sale de lo que hay en pantalla.
+  // Las tarjetas de los jugadores con más de una forma conocida (para elegir cómo sale en la página del campeonato), y las operaciones de esta subida. Todo sale de lo que hay en pantalla.
   function vistaNombres(b) {
     const n = E.nom;
     if (!n || n.estado !== 'ok' || !E.ix || E.ix.errores.length || !b || E.rs.final === false) return null;
@@ -1230,13 +1227,10 @@
       vistos.add(s.cod);
       const forms = [], claves = new Set();
       for (const x of NM.formasDe(despues, s.cod)) { const k = claveForma(x.n, x.a); if (!claves.has(k)) { claves.add(k); forms.push({ ...x, k }); } }
-      const pregunta = NM.preguntaFijado(n.datos, s.cod, s.texto);
-      if (forms.length < 2 && !pregunta) continue;
-      const fijado = (n.datos.jugadores[s.cod] || {}).fijado || null, pj = porId.get(Number(s.num));
+      if (forms.length < 2) continue;
+      const pj = porId.get(Number(s.num));
       const pagina = pj ? (s.quien === 1 ? [pj.j1_nombre, pj.j1_apellido1] : [pj.j2_nombre, pj.j2_apellido1]) : [s.texto, ''];
-      const ult = NM.nombreRanking(NM.aplicar(despues, [{ op: 'soltar', cod: s.cod }]), s.cod), ultK = ult ? claveForma(ult.n, ult.a) : '';
-      const estaP = NM.partir(s.texto, jugadorDe(s.cod)), estaK = claveForma(estaP.n, estaP.a);
-      cards.push({ cod: s.cod, s, forms, pagina, pregunta, fijado, ultK, estaK, def: pregunta ? 'f:' + estaK : fijado ? 'fijado' : 'f:' + ultK });
+      cards.push({ cod: s.cod, s, forms, pagina });
     }
     return { ids, cam, ops, despues, cards };
   }
@@ -1256,20 +1250,7 @@
     });
     return { ...E.rs, grupos };
   }
-  // Reglas 3 y 4: lo que el árbitro decide para el ranking de cada tarjeta, como operaciones. Sin tocar nada: el último registro, o el nombre que ya había fijado; con una forma nueva y un nombre fijado, la nueva.
-  function opsRanking(v) {
-    const n = E.nom, ops = [];
-    for (const c of (v && v.cards) || []) {
-      const sel = n.ranking[c.cod] || { v: c.def };
-      if (sel.v === 'fijado') continue;
-      if (sel.v === 'ultimo') { ops.push({ op: 'soltar', cod: c.cod }); continue; }
-      if (sel.v === 'otro') { if (escritoValido(sel)) ops.push({ op: 'fijar', cod: c.cod, n: sel.n.trim(), a: (sel.a || '').trim() }); continue; }
-      const f = c.forms.find((x) => 'f:' + x.k === sel.v);
-      if (f && !(!c.fijado && f.k === c.ultK)) ops.push({ op: 'fijar', cod: c.cod, n: f.n, a: f.a });
-    }
-    return ops;
-  }
-  const nombresEscritosMal = () => { const n = E.nom; return !!n && [...Object.values(n.elegidos), ...Object.values(n.ranking)].some((e) => e.v === 'otro' || e.otro ? !escritoValido(e) : false); };
+  const nombresEscritosMal = () => { const n = E.nom; return !!n && Object.values(n.elegidos).some((e) => (e.otro ? !escritoValido(e) : false)); };
 
   // El plan del paso 7: qué se guarda en el archivo de nombres. { texto, guardar, ops }.
   function planNombres() {
@@ -1277,9 +1258,9 @@
     if (!n || (E.modo === 'resumen' && E.rs && E.rs.final === false)) return null;
     if (n.estado !== 'ok') return { texto: [`No se guardan nombres: ${n.msg}`], guardar: false, ops: [] };
     if (!n.puedeGuardar) return { texto: ['No se guardan nombres: el token solo puede leer programas-domino (falta «Contents: Read and write»).'], guardar: false, ops: [] };
-    const nuevos = E.modo === 'resumen' && n.vista ? [...n.vista.ops, ...opsRanking(n.vista)] : E.modo === 'ranking' ? n.opsExcel || [] : [];
+    const nuevos = E.modo === 'resumen' && n.vista ? n.vista.ops : E.modo === 'ranking' ? n.opsExcel || [] : [];
     const antes = n.nuevo ? NM.aplicar(NM.vacio(), n.ops0) : n.datos, despues = NM.aplicar(antes, nuevos);
-    const c = NM.resumenCambios(antes, despues), hay = (n.nuevo && n.ops0.length > 0) || c.nuevos > 0 || c.registros > 0 || c.fijados > 0;
+    const c = NM.resumenCambios(antes, despues), hay = (n.nuevo && n.ops0.length > 0) || c.nuevos > 0 || c.registros > 0;
     return { texto: hay ? NM.textoPlan(c, n.nuevo && n.ops0.length ? n.creado : null, E.modo === 'ranking' ? 'formas' : undefined) : [n.nuevo ? 'Todavía no hay nada que guardar en el archivo de nombres.' : 'El archivo de nombres no cambia.'], guardar: hay, ops: [...(n.nuevo ? n.ops0 : []), ...nuevos] };
   }
   function pintarPlanNombres() {
@@ -1325,19 +1306,9 @@
       else if (v === 'otro') n.elegidos[s.clave] = { cod: c.cod, otro: true, n: c.pagina[0] || '', a: c.pagina[1] || '' };
       else { const f = c.forms.find((x) => 'f:' + x.k === v); if (f) n.elegidos[s.clave] = { cod: c.cod, n: f.n, a: f.a }; }
     };
-    // en el ranking
-    const rk = n.ranking[c.cod], selRk = rk ? rk.v : c.def;
-    const rkOps = [];
-    if (c.fijado) rkOps.push({ v: 'fijado', t: `${sinTexto({ n: c.fijado.n, a: c.fijado.a })} · el que fijaste` });
-    for (const x of c.forms) rkOps.push({ v: 'f:' + x.k, t: `${sinTexto(x)} · ${x.k === c.estaK && c.pregunta ? 'el nuevo, de este archivo · ' : ''}${dondeForma(x)}${!c.fijado && x.k === c.ultK ? ' · el último registro' : ''}` });
-    if (c.fijado) rkOps.push({ v: 'ultimo', t: 'El del último registro, que cambia solo con cada campeonato' });
-    rkOps.push({ v: 'otro', t: 'Escribir otro', campos: rk && rk.v === 'otro' ? camposEscritos(`nom-rk-${idDe(c.cod)}-otro`, rk, () => refrescarNombres()) : null });
-    const alRk = (v) => { if (v === 'otro') n.ranking[c.cod] = { v, n: (c.fijado ? c.fijado.n : c.forms[0].n) || '', a: (c.fijado ? c.fijado.a : c.forms[0].a) || '' }; else n.ranking[c.cod] = { v }; };
-    const pregunta = c.pregunta ? el('p', { class: 'nom-pregunta' }, `Fijaste «${nombreCompleto(c.fijado.n, c.fijado.a)}» para el ranking, y ahora se ha registrado como «${nombreCompleto(c.pagina[0], c.pagina[1])}». ¿Cuál sale en el ranking? Ya está marcado el nuevo.`) : null;
-    return el('div', { class: 'nom-tarjeta' + (c.pregunta ? ' con-pregunta' : ''), 'data-cod': c.cod },
+    return el('div', { class: 'nom-tarjeta', 'data-cod': c.cod },
       el('h4', null, j ? etiquetaJ(j) : c.cod), el('p', { class: 'nota sin-margen' }, `Pareja ${s.num} (grupo ${s.grupo}), jugador ${s.quien}: en el archivo viene como «${s.texto}».`),
-      grupoOpciones(`nom-pag-${idDe(s.clave)}`, 'En la página de este campeonato', paginaOps, selPag, alPag),
-      grupoOpciones(`nom-rk-${idDe(c.cod)}`, 'En el ranking', rkOps, selRk, alRk, pregunta));
+      grupoOpciones(`nom-pag-${idDe(s.clave)}`, 'En la página de este campeonato', paginaOps, selPag, alPag));
   }
   function refrescarNombres() {
     const n = E.nom;
@@ -1355,7 +1326,7 @@
     const v = n.vista;
     const cards = v ? v.cards : [];
     return [t, n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null,
-      cards.length ? el('p', { class: 'nota' }, 'En la página de este campeonato, cada persona sale como se registró en él. Si ya se había registrado con otro nombre, puedes elegir cuál sale. En el ranking sale el nombre de su último registro, salvo que fijes otro. Lo que cambies aquí se guarda al confirmar.')
+      cards.length ? el('p', { class: 'nota' }, 'En la página de este campeonato, cada persona sale como se registró en él. Si ya se había registrado con otro nombre, puedes elegir cuál sale. En el ranking sale siempre el nombre del Excel de la Federación; las otras formas salen en la ficha del jugador. Lo que cambies aquí se guarda al confirmar.')
         : el('p', { class: 'nota', id: 'nombres-aviso' }, 'Nadie tiene todavía más de un nombre conocido: no hay nada que elegir. Lo de este campeonato se anota al confirmar.'),
       el('p', { class: 'nota caja', id: 'nombres-mal', hidden: !nombresEscritosMal() }, nombresEscritosMal() ? AVISO_NOMBRE_MAL : ''),
       cards.map(tarjetaNombre)];

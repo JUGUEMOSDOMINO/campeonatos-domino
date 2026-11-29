@@ -965,6 +965,22 @@
     return false;
   }
 
+  // Contrato 1.5: las otras formas en que se registró el jugador, cada una con su campeonato. Un ranking sin el campo no enseña nada. Todo va como texto.
+  function lineaOtrosNombres(f) {
+    const o = Array.isArray(f.otros_nombres) ? f.otros_nombres.filter((x) => x && typeof x.nombre === 'string' && x.nombre) : [];
+    if (!o.length) return null;
+    return el('p', { class: 'otros-nombres' }, 'También aparece como: ' + o.map((x) => x.nombre + (Array.isArray(x.campeonatos) && x.campeonatos.length ? ` (${x.campeonatos.join(', ')})` : '')).join(', '));
+  }
+
+  // El título de un torneo largo ocupa como mucho dos líneas, partido entre palabras: si con el ancho de la hoja saliera en más, se ensancha su columna lo justo.
+  function titulosEnDosLineas(tabla) {
+    const lineas = (th) => { const r = document.createRange(); r.selectNodeContents(th); return new Set([...r.getClientRects()].filter((q) => q.width).map((q) => Math.round(q.top / 4))).size; };
+    for (const th of tabla.querySelectorAll('th.tor')) {
+      th.style.removeProperty('max-width');
+      for (let ancho = th.getBoundingClientRect().width; lineas(th) > 2 && ancho < 2000; ancho += 8) { th.style.setProperty('max-width', ancho + 'px'); th.style.setProperty('min-width', ancho + 'px'); }
+    }
+  }
+
   async function fichaJugador(f) {
     const a = RKE.a, t = a.torneo, caja = $('#ficha');
     const porNombre = await obtenerMapaTorneos();
@@ -981,6 +997,7 @@
             (v === 0.5 ? 'Media plaza ' + PLAZAS[k][1] + ': la comparte con su pareja, que también va' : PLAZAS[k][0] + (k === 'ranking' && t.plazas_provisionales ? ' provisional' : '') + ', ' + PLAZAS[k][1]) + '.')),
             f.por_repartir ? el('span', null, etiquetaRepartir(f), ' ', `Su pareja ha recibido una plaza ${f.por_repartir === 'sp' ? 'del Súper Prestigio' : 'del Open'} que quedó suelta: todavía no han dicho si van.`) : null)
             : 'Sin plaza')),
+      lineaOtrosNombres(f),
       el('h3', { class: 'sub' }, 'Puntos por torneo'),
       el('ul', { class: 'puntos-ficha' }, a.torneos.map((x, k) => [x, f.puntos[k], k]).filter(([x]) => x.cargado).map(([x, p, k]) => {
         const info = porNombre.get(norm(x.nombre)) || (x.id ? { id: x.id, parts: [], clasi: [] } : null);
@@ -1037,6 +1054,8 @@
       pendientes.length ? el('p', { class: 'leyenda' }, 'Por jugar: ' + pendientes.map((x) => x.nombre + (x.fecha ? ` (${corta(x.fecha)})` : '')).join(' · ')) : null,
       a.ranking.some((f) => (f.abandonos || []).length) ? el('p', { class: 'nota', id: 'nota-abandono' }, '«abandono»: ese jugador abandonó o fue expulsado y no puntuó en ese torneo. Su compañero, que no abandonó, sí puntúa.') : null,
       notaPlazas(t));
+    titulosEnDosLineas(tabla);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => titulosEnDosLineas(tabla));
   }
 
   async function paginaRanking() {

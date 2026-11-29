@@ -1,5 +1,5 @@
 // Prueba de la parte sin navegador de los nombres de los jugadores (assets/nombres.js): recordar identificaciones, proponerlas, formas con su campeonato,
-// nombre del ranking (último registro o fijado), pregunta al llegar una forma nueva, mezcla de dos subidas y primer relleno desde el Excel del ranking.
+// otras formas del nombre en el ranking (el nombre del ranking es el del Excel de la Federación, no cambia), mezcla de dos subidas y primer relleno desde el Excel del ranking.
 // Todo inventado («Matilde Ruiz Soler» que luego se registra como «Maty Ruiz»). Uso: node pruebas/probar_nombres.cjs
 const assert = require('assert');
 const N = require('../assets/nombres.js');
@@ -87,48 +87,83 @@ ok('en la página del campeonato, por defecto sale la forma del archivo (no se c
   assert.strictEqual(ids[0].texto, 'Maty Ruiz');
   assert.strictEqual(N.formasDe(datos, 'J0001').length, 2);                              // elegir otra es cosa del árbitro, no del archivo
 });
-ok('en el ranking sale el último registro por fecha, no el último que se subió', () => {
-  let d = N.aplicar(N.vacio(), N.registros([{ texto: 'Maty Ruiz', cod: 'J0001', elegido: true }], IX, B));
-  d = N.aplicar(d, N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }], IX, A));     // el torneo viejo se sube más tarde
-  const n = N.nombreRanking(d, 'J0001');
-  assert.deepStrictEqual([n.n, n.a, n.fijado], ['Maty', 'Ruiz', false]);
-  assert.strictEqual(N.nombreRanking(d, 'J0003'), null);
+ok('el último registro ya no decide ningún nombre del ranking: no hay nombre del ranking en el archivo de nombres', () => {
+  assert.strictEqual(N.nombreRanking, undefined);
+  assert.strictEqual(N.preguntaFijado, undefined);
 });
 
-console.log('Nombre fijado (regla 4)');
-let fijado;
-ok('un nombre fijado a mano se mantiene aunque haya un registro más reciente', () => {
-  fijado = N.aplicar(datos, [{ op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }]);
-  const n = N.nombreRanking(fijado, 'J0001');
-  assert.deepStrictEqual([n.n, n.a, n.fijado], ['Matilde', 'Ruiz', true]);
-  const d = N.aplicar(fijado, N.registros([{ texto: 'Maty Ruiz', cod: 'J0001' }], IX, Cc));
-  assert.strictEqual(N.nombreRanking(d, 'J0001').n, 'Matilde');
+console.log('Un archivo con nombre fijado (de antes) se lee sin error y ya no se usa');
+const conFijado = () => ({ version: 1, jugadores: { J0001: { formas: [{ t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', c: 'Torneo viejo', f: '2026-10-01' }], fijado: { n: 'Matilde', a: 'Ruiz' } } }, no_federados: [] });
+ok('se lee sin error, se vuelve a escribir igual y las operaciones nuevas no lo pierden ni lo piden', () => {
+  const l = N.leer(JSON.stringify(conFijado()));
+  assert.strictEqual(l.error, undefined);
+  assert.deepStrictEqual(l.datos.jugadores.J0001.fijado, { n: 'Matilde', a: 'Ruiz' });
+  assert.deepStrictEqual(N.leer(N.aTexto(l.datos)).datos, l.datos);
+  const d = N.aplicar(l.datos, N.registros([{ texto: 'Mati Ruiz', cod: 'J0001', elegido: true }], IX, Cc));
+  assert.deepStrictEqual(d.jugadores.J0001.fijado, { n: 'Matilde', a: 'Ruiz' });
+  assert.strictEqual(d.jugadores.J0001.formas.length, 2);
 });
-ok('al llegar una forma nueva se pregunta; con una ya conocida o sin nombre fijado, no', () => {
-  assert.strictEqual(N.preguntaFijado(fijado, 'J0001', 'Mati Ruiz'), true);
-  assert.strictEqual(N.preguntaFijado(fijado, 'J0001', 'maty ruiz'), false);
-  assert.strictEqual(N.preguntaFijado(datos, 'J0001', 'Mati Ruiz'), false);
-  assert.strictEqual(N.preguntaFijado(fijado, 'J0003', 'Lola Mora'), false);
-});
-ok('soltar el nombre fijado vuelve al último registro', () => {
-  const d = N.aplicar(fijado, [{ op: 'soltar', cod: 'J0001' }]);
-  assert.strictEqual(N.nombreRanking(d, 'J0001').n, 'Maty');
+ok('las operaciones «fijar» y «soltar» ya no hacen nada', () => {
+  const d = N.aplicar(datos, [{ op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }, { op: 'soltar', cod: 'J0001' }]);
+  assert.deepStrictEqual(d, datos);
 });
 
 console.log('Cambiar un nombre no cambia a quién pertenecen los puntos (regla 5)');
-ok('el ranking se corrige por el código interno de la licencia, no por el nombre', () => {
+ok('el ranking sale con el nombre del Excel (el de la Federación): publicar no cambia ningún nombre, y las filas se unen por la licencia, no por el nombre', () => {
   const doc = { ranking: [{ puesto: 1, nombre: 'Matilde', apellido1: 'Ruiz', licencia: '46/ 0101', licencia_ant: null, total: 900 }, { puesto: 2, nombre: 'Otra', apellido1: 'Cosa', licencia: '46/ 0777', licencia_ant: null, total: 800 },
     { puesto: 3, nombre: 'Pau', apellido1: 'Vidal', licencia: '46/ 0102', licencia_ant: null, total: 700 }] };
   const r = N.aplicarARanking(doc, IX, datos);
-  assert.deepStrictEqual(r.doc.ranking.map((f) => [f.nombre, f.apellido1, f.licencia, f.total]), [['Maty', 'Ruiz', '46/ 0101', 900], ['Otra', 'Cosa', '46/ 0777', 800], ['Pau', 'Vidal', '46/ 0102', 700]]);
-  assert.deepStrictEqual(r.cambios, [{ puesto: 1, antes: 'Matilde Ruiz', despues: 'Maty Ruiz' }]);
-  assert.strictEqual(doc.ranking[0].nombre, 'Matilde');                                   // no se toca lo que llega
+  assert.deepStrictEqual(r.doc.ranking.map((f) => [f.nombre, f.apellido1, f.licencia, f.total]), doc.ranking.map((f) => [f.nombre, f.apellido1, f.licencia, f.total]));
+  assert.strictEqual(r.cambios, undefined);
+  assert.deepStrictEqual(r.doc.ranking[0].otros_nombres, [{ nombre: 'Maty Ruiz', campeonatos: [B.c] }]);       // «Matilde Ruiz Soler» es el nombre de la Federación: no cuenta como otra forma
+  assert.strictEqual('otros_nombres' in r.doc.ranking[1], false);
 });
 ok('si la licencia no está en la lista, o es de dos personas, el nombre se queda como viene', () => {
   const doble = { jugadores: [...IX.jugadores, jug('J0009', 'Otra', 'Gente', 'X', [101])] };
   const doc = { ranking: [{ puesto: 1, nombre: 'Matilde', apellido1: 'Ruiz', licencia: '46/ 0101', licencia_ant: null }] };
-  assert.deepStrictEqual(N.aplicarARanking(doc, doble, datos).cambios, []);
+  assert.deepStrictEqual(N.aplicarARanking(doc, doble, datos).doc.ranking[0], doc.ranking[0]);
 });
+
+console.log('Otras formas del nombre en el ranking');
+{
+  const nf = N.aplicar(N.vacio(), [
+    ...N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }, { texto: 'Pau Vidal Gil', cod: 'J0002' }, { texto: 'Pepe Gil', cod: null, elegido: true }], IX, { c: '2º CULLERA', f: '2026-09-01' }),
+    ...N.registros([{ texto: 'Maty R.', cod: 'J0001', elegido: true }], IX, { c: '5º VENTA DEL MORO', f: '2026-10-01' }),
+    ...N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }, { texto: 'Pau Vidal Gil', cod: 'J0002' }], IX, { c: '6º TORRENT', f: '2026-10-20' }),
+    ...N.registros([{ texto: 'Maty Ruiz', cod: 'J0001', elegido: true }, { texto: 'Paulino Vidal Gil', cod: 'J0002', elegido: true }], IX, { c: '9º SEGLE XXI', f: '2026-11-10' }),
+    ...N.registros([{ texto: 'maty  RUIZ', cod: 'J0001' }, { texto: 'Pepe Gil', cod: null, elegido: true }], IX, { c: '10º ALZIRA', f: '2026-11-20' })]);
+  const doc = { version: '1.4', ranking: [
+    { puesto: 1, nombre: 'Matilde', apellido1: 'Ruiz', licencia: '46/ 0101', licencia_ant: null, total: 900 },
+    { puesto: 2, nombre: 'Pau', apellido1: 'Vidal', licencia: '46/ 0102', licencia_ant: null, total: 800 },
+    { puesto: 3, nombre: 'Otra', apellido1: 'Cosa', licencia: '46/ 0777', licencia_ant: null, total: 700 },
+    { puesto: 4, nombre: 'Lola', apellido1: 'Mora', licencia: '46/ 0103', licencia_ant: null, total: 600 }] };
+  const copia = JSON.stringify(doc);
+  const r = N.aplicarARanking(doc, IX, nf);
+  ok('el ranking sale con el nombre del Excel («Matilde Ruiz»), aunque el último registro sea «Maty Ruiz»', () => {
+    assert.deepStrictEqual(r.doc.ranking.map((f) => [f.nombre, f.apellido1]), [['Matilde', 'Ruiz'], ['Pau', 'Vidal'], ['Otra', 'Cosa'], ['Lola', 'Mora']]);
+  });
+  ok('cada jugador lleva sus otras formas, con el campeonato donde salió así; la más reciente primero; las que solo difieren en tildes, mayúsculas o espacios son una', () => {
+    assert.deepStrictEqual(r.doc.ranking[0].otros_nombres, [{ nombre: 'maty RUIZ', campeonatos: ['10º ALZIRA', '9º SEGLE XXI'] }, { nombre: 'Maty R.', campeonatos: ['5º VENTA DEL MORO'] }]);
+  });
+  ok('no sale el nombre de la Federación («Matilde Ruiz Soler», «Pau Vidal Gil») ni el que sale en el ranking, ni «no federado»; otra forma con segundo apellido sí', () => {
+    assert.ok(!r.doc.ranking[0].otros_nombres.some((x) => /^matilde ruiz( soler)?$/i.test(x.nombre)));
+    assert.deepStrictEqual(r.doc.ranking[1].otros_nombres, [{ nombre: 'Paulino Vidal Gil', campeonatos: ['9º SEGLE XXI'] }]);
+    assert.ok(!JSON.stringify(r.doc).includes('Pepe Gil'));
+  });
+  ok('sin licencia en la lista, o jugador sin nada en el archivo, la fila queda como venía', () => {
+    assert.deepStrictEqual(r.doc.ranking[2], doc.ranking[2]);
+    assert.deepStrictEqual(r.doc.ranking[3], doc.ranking[3]);
+  });
+  ok('no se toca el documento que llega', () => assert.strictEqual(JSON.stringify(doc), copia));
+  ok('las otras formas no llevan licencias ni números: solo nombre y campeonato', () => {
+    for (const f of r.doc.ranking) for (const o of f.otros_nombres || []) assert.deepStrictEqual(Object.keys(o).sort(), ['campeonatos', 'nombre']);
+  });
+  ok('el ejemplo: licencia «Matilde Ruiz Soler», registrada en un torneo como «Maty Ruiz»: el ranking dice «Matilde Ruiz» y la ficha «Maty Ruiz» con su campeonato', () => {
+    const d = N.aplicar(N.vacio(), N.registros([{ texto: 'Maty Ruiz', cod: 'J0001', elegido: true }], IX, { c: '4º NAVIDAD - CLUB SEGLE XXI', f: '2026-11-28' }));
+    const f = N.aplicarARanking({ ranking: [{ puesto: 1, nombre: 'Matilde', apellido1: 'Ruiz', licencia: '46/ 0101' }] }, IX, d).doc.ranking[0];
+    assert.deepStrictEqual([f.nombre, f.apellido1, f.otros_nombres], ['Matilde', 'Ruiz', [{ nombre: 'Maty Ruiz', campeonatos: ['4º NAVIDAD - CLUB SEGLE XXI'] }]]);
+  });
+}
 
 console.log('Dos subidas casi a la vez (sha)');
 ok('las operaciones se aplican sobre lo último que hay: nadie pierde nombres', () => {
@@ -147,27 +182,24 @@ console.log('Lo que se dice en el plan');
 ok('cuenta los nombres nuevos, y no cuenta como nuevos los que ya estaban en otro campeonato', () => {
   const antes = N.aplicar(N.vacio(), N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }], IX, A));
   const ops = [...N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }, { texto: 'Lola Mora', cod: 'J0003' }, { texto: 'Pepe Gil', cod: null, elegido: true }, { texto: 'Mati Ruiz', cod: 'J0001', elegido: true }], IX, B),
-    { op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }];
+    { op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }];                                  // ya no hace nada
   const c = N.resumenCambios(antes, N.aplicar(antes, ops));
-  assert.deepStrictEqual([c.nuevos, c.registros, c.fijados], [3, 1, 1]);
-  assert.deepStrictEqual(N.textoPlan(c, null), ['Se guardan 3 nombres nuevos.', 'Se anota el campeonato de 1 nombre que ya estaba.', 'Se fija el nombre del ranking de 1 jugador.']);
+  assert.deepStrictEqual([c.nuevos, c.registros, c.fijados], [3, 1, undefined]);
+  assert.deepStrictEqual(N.textoPlan(c, null), ['Se guardan 3 nombres nuevos.', 'Se anota el campeonato de 1 nombre que ya estaba.']);
   assert.deepStrictEqual(N.textoPlan(N.resumenCambios(antes, antes), null), ['No hay nombres nuevos que guardar.']);
   assert.deepStrictEqual(N.textoPlan({ nuevos: 1, registros: 0, fijados: 0 }, null), ['Se guarda 1 nombre nuevo.']);
 });
 
 console.log('Formas que faltan, sacadas del Excel del ranking (todos los torneos)');
 ok('una forma «falta» solo se añade si ese jugador no la tiene ya con esa fecha (aunque el campeonato se llame de otra manera), y no pisa lo que ya había', () => {
-  const base = N.aplicar(N.vacio(), [{ op: 'forma', cod: 'J0001', t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', c: 'Nombre oficial del torneo', f: '2026-11-01', e: 1 }, { op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }]);
+  const base = N.aplicar(N.vacio(), [{ op: 'forma', cod: 'J0001', t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', c: 'Nombre oficial del torneo', f: '2026-11-01', e: 1 }, ]);
+  base.jugadores.J0001.fijado = { n: 'Matilde', a: 'Ruiz' };                              // de antes: se conserva
   const ops = [{ op: 'forma', falta: 1, cod: 'J0001', t: 'maty  ruiz', n: 'Maty', a: 'Ruiz', c: '2º TORNEO', f: '2026-11-01' },       // ya está con esa fecha
     { op: 'forma', falta: 1, cod: 'J0001', t: 'Matilde Ruiz Soler', n: 'Matilde', a: 'Ruiz', c: '1º TORNEO', f: '2026-10-01' }];   // falta
   const d = N.aplicar(base, ops);
   assert.deepStrictEqual(d.jugadores.J0001.formas.map((x) => [x.t, x.c, x.e || 0]), [['Maty Ruiz', 'Nombre oficial del torneo', 1], ['Matilde Ruiz Soler', '1º TORNEO', 0]]);
   assert.deepStrictEqual(d.jugadores.J0001.fijado, { n: 'Matilde', a: 'Ruiz' });
   assert.deepStrictEqual(N.aplicar(d, ops), d);
-});
-ok('con la forma nueva más antigua, el último registro sigue siendo el más reciente por fecha', () => {
-  const d = N.aplicar(N.vacio(), [{ op: 'forma', falta: 1, cod: 'J0001', t: 'Matilde Ruiz Soler', n: 'Matilde', a: 'Ruiz', c: 'Access', f: '2026-10-01' }, { op: 'forma', falta: 1, cod: 'J0001', t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', c: 'Propio', f: '2026-11-01' }]);
-  assert.strictEqual(N.nombreRanking(d, 'J0001').n, 'Maty');
 });
 ok('el plan habla de «formas nuevas» cuando se le pide', () => {
   assert.deepStrictEqual(N.textoPlan({ nuevos: 3, registros: 0, fijados: 0 }, null, 'formas'), ['Se guardan 3 formas nuevas.']);
@@ -193,7 +225,6 @@ ok('crea las formas y los no federados de los torneos ya cargados, con su campeo
   assert.deepStrictEqual(d.jugadores.J0002.formas.map((x) => x.t), ['Pau Vidal', 'Pau V']);
   assert.deepStrictEqual(d.no_federados.map((x) => x.t), ['Pepe Gil']);                    // la pareja de relleno «XXX XXX» no es nadie
   assert.deepStrictEqual([r.jugadores, r.torneos], [3 + 1, 2]);
-  assert.strictEqual(N.nombreRanking(d, 'J0001').n, 'Maty');
 });
 ok('con { faltan: true } solo da formas de jugadores (con licencia), marcadas como «falta»', () => {
   const r = N.desdeExcel(wbRanking(), null, LP, { faltan: true });
