@@ -130,6 +130,34 @@ function llegaACE() {
   caja.scrollLeft = 0;
   return f;
 }
+// (d'') ranking: Puesto y Licencia ocupan lo mínimo (su contenido más largo + sus márgenes) sin partirse ni cortarse; la letra de la tabla baja un poco en
+// el móvil (nunca menos de 12 px) y no cambia en escritorio; la fila de títulos es más alta que antes (35 px) y los títulos siguen en una línea.
+function rankingAjustado() {
+  const tabla = document.querySelector('table.rk'); if (!tabla) return ["(d'') no hay tabla del ranking"];
+  const f = [], movil = innerWidth < 720;
+  for (const i of [1, 3]) {
+    const celdas = [...tabla.rows].map((tr) => tr.children[i - 1]).filter(Boolean);
+    let ancho = 0;
+    for (const c of celdas) {
+      const r = document.createRange(); r.selectNodeContents(c);
+      const q = [...r.getClientRects()].filter((x) => x.width);
+      const cy = q.map((x) => (x.top + x.bottom) / 2).sort((m, n) => m - n); // líneas = grupos de centros separados más de 8 px
+      if (1 + cy.filter((y, k) => k && y - cy[k - 1] > 8).length > (c.querySelector('.sub') ? 2 : 1)) f.push(`(d'') «${c.textContent.trim()}» de la columna ${i} se parte en varias líneas`);
+      if (c.scrollWidth > c.clientWidth) f.push(`(d'') «${c.textContent.trim()}» de la columna ${i} se corta`);
+      const cs = getComputedStyle(c);
+      for (const x of q) ancho = Math.max(ancho, x.width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+    }
+    const real = tabla.rows[0].children[i - 1].getBoundingClientRect().width;
+    if (real > ancho + 2) f.push(`(d'') la columna ${i} mide ${Math.round(real)} px y su contenido más largo con márgenes ${Math.round(ancho)} px`);
+  }
+  const td = parseFloat(getComputedStyle(tabla.querySelector('tbody td.gan')).fontSize);
+  if (movil && !(td >= 12 && td < 14.7)) f.push(`(d'') letra de la tabla en el móvil: ${td} px (tiene que ser menor que 14,7 y no bajar de 12)`);
+  if (!movil && Math.abs(td - 14.72) > 0.05) f.push(`(d'') letra de la tabla en escritorio: ${td} px (no debe cambiar: 14,72)`);
+  for (const c of tabla.querySelectorAll('tbody td')) if (parseFloat(getComputedStyle(c).fontSize) < 12) { f.push(`(d'') letra de menos de 12 px en «${c.textContent.trim()}»`); break; }
+  const alto = tabla.rows[0].children[0].getBoundingClientRect().height;
+  if (alto < 44) f.push(`(d'') la fila de títulos mide ${Math.round(alto)} px (tiene que ser más alta que los 35 de antes: 44 o más)`);
+  return f;
+}
 // (d) en la clasificación se llega hasta la última columna (SP: PUNT. C.; parejas e individual: Dif., sin Desempate)
 function llegaAPuntC() {
   const caja = document.querySelector('.tabla-caja'); const tabla = caja && caja.querySelector('table.clasi');
@@ -184,7 +212,7 @@ function llegaAPuntC() {
     const pg = await ctx.newPage();
     const mira = async (donde, extra) => {
       n++;
-      const f = [...await pg.evaluate(revisar), ...await pg.evaluate(cabecerasEnteras), ...(extra ? await pg.evaluate(extra) : [])];
+      const f = [...await pg.evaluate(revisar), ...await pg.evaluate(cabecerasEnteras), ...(await Promise.all([].concat(extra || []).map((e) => pg.evaluate(e)))).flat()];
       for (const x of f) fallos.push(`${w}x${h} · ${donde} · ${x}`);
     };
 
@@ -207,7 +235,7 @@ function llegaAPuntC() {
 
     // ranking FVD: la tabla (puesto, jugador y licencia fijos; hasta la columna CE) y la ficha de un jugador con nombre y asociación largos
     await pg.goto(`${base}/ranking.html?${D}&r=ranking-ejemplo`); await pg.waitForSelector('table.rk');
-    await mira('ranking', llegaACE);
+    await mira('ranking', [llegaACE, rankingAjustado]);
     await pg.click('.nombre-rk:text("Fernández-Villaverde")'); await pg.waitForSelector('#ficha:not([hidden])');
     await mira('ranking · ficha');
     // las tres plazas (SP, Open y ranking), el ranking provisional y el de las plazas vacías, con la ficha de quien tiene SP u Open
@@ -219,7 +247,7 @@ function llegaAPuntC() {
     await pg.click('table.rk .nombre-rk:text-is("Marta Puig")'); await pg.waitForSelector('#ficha:not([hidden])'); await mira('ranking · ficha con plaza por repartir');
     await pg.goto(`${base}/ranking.html?${D}&r=ranking-medias`); await pg.waitForSelector('.plaza-sp'); await mira('ranking con ½ plaza', llegaACE);
     await pg.goto(`${base}/ranking.html?${D}&r=ranking-vacias-sp-open`); await pg.waitForSelector('#plazas-vacias-sp'); await mira('ranking con plazas SP y Open vacías', llegaACE);
-    await pg.goto(`${base}/ranking.html?${D}&r=ranking-abandono`); await pg.waitForSelector('td.abandono'); await mira('ranking con un abandono (caso 9 por jugador)', llegaACE);
+    await pg.goto(`${base}/ranking.html?${D}&r=ranking-abandono`); await pg.waitForSelector('td.abandono'); await mira('ranking con un abandono (caso 9 por jugador)', [llegaACE, rankingAjustado]);
     await pg.click('table.rk .nombre-rk:text-is("Marta Puig")'); await pg.waitForSelector('#ficha:not([hidden])'); await mira('ranking · ficha de quien abandonó');
 
     // páginas sueltas del árbitro: federación, casos del libro, retos y plataforma de juego
