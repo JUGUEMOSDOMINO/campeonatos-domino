@@ -130,6 +130,46 @@ ok('si la licencia no está en la lista, o es de dos personas, el nombre se qued
   assert.deepStrictEqual(N.aplicarARanking(doc, doble, datos).cambios, []);
 });
 
+console.log('Otras formas del nombre en el ranking');
+{
+  const nf = N.aplicar(N.vacio(), [
+    ...N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }, { texto: 'Pau Vidal Gil', cod: 'J0002' }, { texto: 'Pepe Gil', cod: null, elegido: true }], IX, { c: '2º CULLERA', f: '2026-09-01' }),
+    ...N.registros([{ texto: 'Maty R.', cod: 'J0001', elegido: true }], IX, { c: '5º VENTA DEL MORO', f: '2026-10-01' }),
+    ...N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }, { texto: 'Pau Vidal Gil', cod: 'J0002' }], IX, { c: '6º TORRENT', f: '2026-10-20' }),
+    ...N.registros([{ texto: 'Maty Ruiz', cod: 'J0001', elegido: true }, { texto: 'Pau Vidal Gil', cod: 'J0002' }], IX, { c: '9º SEGLE XXI', f: '2026-11-10' }),
+    ...N.registros([{ texto: 'Maty Ruiz', cod: 'J0001' }, { texto: 'Pepe Gil', cod: null, elegido: true }], IX, { c: '10º ALZIRA', f: '2026-11-20' })]);
+  const doc = { version: '1.4', ranking: [
+    { puesto: 1, nombre: 'Matilde', apellido1: 'Ruiz', licencia: '46/ 0101', licencia_ant: null, total: 900 },
+    { puesto: 2, nombre: 'Pau', apellido1: 'Vidal', licencia: '46/ 0102', licencia_ant: null, total: 800 },
+    { puesto: 3, nombre: 'Otra', apellido1: 'Cosa', licencia: '46/ 0777', licencia_ant: null, total: 700 },
+    { puesto: 4, nombre: 'Lola', apellido1: 'Mora', licencia: '46/ 0103', licencia_ant: null, total: 600 }] };
+  const copia = JSON.stringify(doc);
+  const r = N.aplicarARanking(doc, IX, nf);
+  ok('cada jugador lleva sus otras formas, con el campeonato donde salió así, la más reciente primero', () => {
+    assert.deepStrictEqual(r.doc.ranking[0].otros_nombres, [{ nombre: 'Matilde Ruiz', campeonatos: ['6º TORRENT', '2º CULLERA'] }, { nombre: 'Maty R.', campeonatos: ['5º VENTA DEL MORO'] }]);
+    assert.strictEqual(r.doc.ranking[0].nombre + ' ' + r.doc.ranking[0].apellido1, 'Maty Ruiz');
+  });
+  ok('no sale la forma igual al nombre del ranking, ni «no federado»; sin otras formas no hay campo', () => {
+    assert.ok(!r.doc.ranking[0].otros_nombres.some((x) => /^maty ruiz$/i.test(x.nombre)));
+    assert.ok(!JSON.stringify(r.doc).includes('Pepe Gil'));
+    assert.strictEqual('otros_nombres' in r.doc.ranking[1], false);             // Pau Vidal: «Pau Vidal Gil» en todos los campeonatos, y en la web solo va el primer apellido: no hay otra forma
+  });
+  ok('el segundo apellido no sale (SECURITY.md): «Matilde Ruiz Soler» se publica como «Matilde Ruiz»', () => {
+    assert.ok(!JSON.stringify(r.doc).includes('Soler') && !JSON.stringify(r.doc).includes('Gil'));
+  });
+  ok('sin licencia en la lista, o jugador sin nada en el archivo, la fila queda como venía', () => {
+    assert.deepStrictEqual(r.doc.ranking[2], doc.ranking[2]);
+    assert.deepStrictEqual(r.doc.ranking[3], doc.ranking[3]);
+  });
+  ok('no se toca el documento que llega, ni cambia la lista de nombres que cambian', () => {
+    assert.strictEqual(JSON.stringify(doc), copia);
+    assert.deepStrictEqual(r.cambios.map((c) => c.puesto), [1]);
+  });
+  ok('las otras formas no llevan licencias ni números: solo nombre y campeonato', () => {
+    for (const f of r.doc.ranking) for (const o of f.otros_nombres || []) assert.deepStrictEqual(Object.keys(o).sort(), ['campeonatos', 'nombre']);
+  });
+}
+
 console.log('Dos subidas casi a la vez (sha)');
 ok('las operaciones se aplican sobre lo último que hay: nadie pierde nombres', () => {
   const base = N.aplicar(N.vacio(), N.registros([{ texto: 'Matilde Ruiz Soler', cod: 'J0001' }], IX, A));
