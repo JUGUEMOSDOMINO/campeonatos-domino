@@ -1012,11 +1012,15 @@
   // solo el nombre que se publica. Las filas se unen con su jugador por la licencia (regla 5: los puntos van por el código interno, no por el nombre).
   async function nombresDelRanking() {
     E.rk.cambios = []; E.rk.ix = null;
-    try { const ix = indiceDe(E.orig.bytes); E.rk.ix = ix.errores.length ? null : ix; } catch (e) { E.rk.ix = null; }
-    await cargarNombres({ bytes: E.orig.bytes });
+    let wb = null;
+    try { wb = librosRanking(E.orig.bytes); const ix = LP.leerJugadores(wb, XLSX); E.rk.ix = ix.errores.length ? null : ix; } catch (e) { E.rk.ix = null; }
+    await cargarNombres({ wb });
     const n = E.nom;
     if (n.estado !== 'ok' || !E.rk.ix) return;
-    const r = NM.aplicarARanking(E.rk.doc, E.rk.ix, n.datos);
+    // Las formas de cada jugador en cada torneo cargado (también los de sus propios programas, que traen licencia) se suman a las que ya había si faltan, y con todas se decide el último registro.
+    n.opsExcel = NM.desdeExcel(wb, XLSX, LP, { faltan: true }).ops;
+    n.datosRanking = NM.aplicar(n.datos, n.opsExcel);
+    const r = NM.aplicarARanking(E.rk.doc, E.rk.ix, n.datosRanking);
     E.rk.doc = r.doc; E.rk.cambios = r.cambios;
   }
   function nombresRankingUI() {
@@ -1095,6 +1099,7 @@
     const final = clave === 'web' ? 'Ranking publicado. La web lo mostrará en uno o dos minutos.' : 'Ranking guardado como borrador. Solo lo ves tú, con el token de este navegador.';
     const ok = await correr([...pasos, ...pasosNombres(plan), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
       refrescarArchivos();
+      if (E.copia && !E.copia.motivo && E.copia.categoria) { E.ix = null; E.ixBytes = null; }      // la copia nueva es ya el Excel del árbitro: la próxima subida lo vuelve a leer
       poner($('#resultado'), el('a', { href: clave === 'web' ? `ranking.html?r=${encodeURIComponent(id)}` : `ranking.html?r=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' },
         clave === 'web' ? 'Abrir el ranking en la web' : 'Ver el borrador'));
       $('#resultado').hidden = false;
@@ -1186,14 +1191,13 @@
     try {
       const f = await M.leerNombres();
       if (f) { n.datos = f.datos; return; }
-      let bytes = origen && origen.bytes;
-      if (!bytes) { const r = await M.rankingDelArbitro(); bytes = r && r.bytes; }
+      const wb = origen && origen.wb ? origen.wb : E.ixBytes ? librosRanking(E.ixBytes) : null;      // el mismo Excel del ranking que usa el panel para buscar jugadores
       let ops = [];
-      if (bytes) {
-        const r = NM.desdeExcel(XLSX.read(bytes, { type: 'array', sheets: ['Jugadores', 'Licencias', 'Torneos', 'Resultados'], ...LEER }), XLSX, LP);
+      if (wb) {
+        const r = NM.desdeExcel(wb, XLSX, LP);
         ops = r.ops;
         if (r.errores.length) n.nota = 'No he podido leer los torneos del Excel del ranking, así que el archivo de nombres empieza vacío.';
-      } else n.nota = 'No hay ningún Excel del ranking en entregables/del_arbitro/ranking-fvd/, así que el archivo de nombres empieza vacío.';
+      } else n.nota = 'No hay ningún Excel del ranking que leer, así que el archivo de nombres empieza vacío.';
       n.nuevo = true; n.ops0 = ops; n.datos = NM.aplicar(NM.vacio(), ops); n.creado = NM.contar(n.datos);
     } catch (e) { if (e.estado === 401) throw e; Object.assign(n, { estado: 'error', msg: e.message }); }
   }
@@ -1273,10 +1277,10 @@
     if (!n || (E.modo === 'resumen' && E.rs && E.rs.final === false)) return null;
     if (n.estado !== 'ok') return { texto: [`No se guardan nombres: ${n.msg}`], guardar: false, ops: [] };
     if (!n.puedeGuardar) return { texto: ['No se guardan nombres: el token solo puede leer programas-domino (falta «Contents: Read and write»).'], guardar: false, ops: [] };
-    const nuevos = E.modo === 'resumen' && n.vista ? [...n.vista.ops, ...opsRanking(n.vista)] : [];
+    const nuevos = E.modo === 'resumen' && n.vista ? [...n.vista.ops, ...opsRanking(n.vista)] : E.modo === 'ranking' ? n.opsExcel || [] : [];
     const antes = n.nuevo ? NM.aplicar(NM.vacio(), n.ops0) : n.datos, despues = NM.aplicar(antes, nuevos);
     const c = NM.resumenCambios(antes, despues), hay = (n.nuevo && n.ops0.length > 0) || c.nuevos > 0 || c.registros > 0 || c.fijados > 0;
-    return { texto: hay ? NM.textoPlan(c, n.nuevo && n.ops0.length ? n.creado : null) : [n.nuevo ? 'Todavía no hay nada que guardar en el archivo de nombres.' : 'El archivo de nombres no cambia.'], guardar: hay, ops: [...(n.nuevo ? n.ops0 : []), ...nuevos] };
+    return { texto: hay ? NM.textoPlan(c, n.nuevo && n.ops0.length ? n.creado : null, E.modo === 'ranking' ? 'formas' : undefined) : [n.nuevo ? 'Todavía no hay nada que guardar en el archivo de nombres.' : 'El archivo de nombres no cambia.'], guardar: hay, ops: [...(n.nuevo ? n.ops0 : []), ...nuevos] };
   }
   function pintarPlanNombres() {
     const p = planNombres();
@@ -1358,25 +1362,27 @@
   }
 
   /* ---------- el bloque para el ranking: lo mismo que leer_torneo.html (assets/leerpdf.js) ---------- */
+  const librosRanking = (bytes) => XLSX.read(bytes, { type: 'array', sheets: ['Jugadores', 'Licencias', 'Torneos', 'Resultados'], ...LEER });
   const indiceDe = (bytes) => {
-    const wb = XLSX.read(bytes, { type: 'array', sheets: ['Jugadores', 'Licencias', 'Torneos', 'Resultados'], ...LEER }), ix = LP.leerJugadores(wb, XLSX);
+    const wb = librosRanking(bytes), ix = LP.leerJugadores(wb, XLSX);
     ix.torneos = LP.leerTorneos(wb);              // los que ya están cargados: para no repetir uno
     return ix;
   };
-  // El Excel del ranking sale de entregables/ (programas-domino) si está allí; si no, lo elige el árbitro. Se lee en este ordenador: nunca se publica.
+  // El Excel del ranking sale de programas-domino: el del árbitro (entregables/del_arbitro/ranking-fvd/) y, solo si no existe, la copia antigua de entregables/ranking/ (M.rankingExcel, el único
+  // sitio que decide cuál); si no hay ninguno, lo elige el árbitro. Se lee en este ordenador: nunca se publica. Sirve para buscar jugadores, para el primer relleno de los nombres y para todo lo demás.
   async function asegurarRanking() {
     if (E.ix) return;                                  // ya hay uno (el de otra subida o el que eligió el árbitro)
     if (!E.prog || !E.prog.ok) return;
     try {
-      const r = await M.rankingDeEntregables();
-      if (r) { E.ix = indiceDe(r.bytes); E.ixNombre = r.nombre; E.ixDe = 'entregables'; }
+      const r = await M.rankingExcel();
+      if (r) { E.ix = indiceDe(r.bytes); E.ixBytes = r.bytes; E.ixNombre = r.nombre; E.ixDe = r.copiaAntigua ? 'entregables' : 'arbitro'; }
     } catch (e) { if (e.estado === 401) throw e; }
   }
   async function alElegirRanking(ev) {
     const f = ev.target.files[0];
     ev.target.value = '';
     if (!f) return;
-    try { E.ix = indiceDe(new Uint8Array(await f.arrayBuffer())); } catch (e) { E.ix = { jugadores: [], errores: ['✖ No se ha podido leer el Excel del ranking. ¿Es un Excel (.xlsx)?'], avisos: [] }; }
+    try { E.ixBytes = new Uint8Array(await f.arrayBuffer()); E.ix = indiceDe(E.ixBytes); } catch (e) { E.ixBytes = null; E.ix = { jugadores: [], errores: ['✖ No se ha podido leer el Excel del ranking. ¿Es un Excel (.xlsx)?'], avisos: [] }; }
     E.ixNombre = f.name; E.ixDe = 'archivo'; E.dec = {};
     pintarResumen();
   }
@@ -1460,7 +1466,7 @@
     const ix = E.ix;
     const fuente = !ix ? 'No hay ningún Excel del ranking en entregables/ de programas-domino. Elígelo para comprobar las licencias' + (E.rs.origen === 'pdf' ? ' y buscar a los jugadores del PDF por su nombre.' : '.')
       : ix.errores.length ? ix.errores.join(' ')
-        : `Licencias comprobadas con el Excel del ranking «${E.ixNombre}»${E.ixDe === 'entregables' ? ' (el que hay en entregables/ de programas-domino)' : ' (el que has elegido)'}. Se lee en este ordenador y no se publica.`;
+        : `Licencias comprobadas con el Excel del ranking «${E.ixNombre}»${E.ixDe === 'entregables' ? ' (el que hay en entregables/ de programas-domino)' : E.ixDe === 'arbitro' ? ' (el del árbitro, en entregables/del_arbitro/ranking-fvd/ de programas-domino)' : ' (el que has elegido)'}. Se lee en este ordenador y no se publica.`;
     // ¿El torneo ya está en el Excel del ranking (mismo nombre y fecha)? Entonces no se añade otro: se sustituyen sus filas.
     const ya = ix && !ix.errores.length && b ? (ix.torneos || []).find((t) => LP.mismoTorneo({ nombre: E.rs.datos.nombre, fecha: E.rs.datos.fecha }, t)) : null;
     const campo = el('input', { type: 'file', id: 'ranking-excel', accept: '.xlsx,.xlsm', 'aria-label': 'Elegir otro Excel del ranking' });
@@ -1476,7 +1482,9 @@
         el('caption', { class: 'solo-lector' }, 'Bloque para pegar en el Excel del ranking'), el('thead', null, el('tr', null, cab.map((t) => el('th', { scope: 'col' }, t)))), el('tbody', null, b.filas.map(fila)))))] : null;
     return [el('h3', { class: 'subtitulo' }, 'Para el ranking'),
       el('p', { class: 'nota caja aviso-partidas', id: 'aviso-partidas' }, avisoPartidas()),
-      el('p', { class: 'nota sin-margen', id: 'fuente-ranking' }, fuente), el('div', { class: 'acciones' }, campo),
+      el('p', { class: 'nota sin-margen', id: 'fuente-ranking' }, fuente),
+      E.ixDe === 'entregables' && ix && !ix.errores.length ? el('p', { class: 'nota caja', id: 'ranking-copia-antigua' }, 'Ojo: es una copia antigua del Excel del ranking (entregables/ranking/) y puede no estar al día: puede faltar algún jugador. Para usar el bueno, sube el del árbitro en «Archivos» (se guarda en entregables/del_arbitro/ranking-fvd/).') : null,
+      el('div', { class: 'acciones' }, campo),
       ya ? el('p', { class: 'nota caja', id: 'torneo-cargado' }, `⚠ Este torneo ya está en el Excel del ranking: columna ${ya.col}, «${ya.nombre}», ${ya.fecha.split('-').reverse().join('/')}, con ${ya.filas} ${ya.filas === 1 ? 'fila' : 'filas'}. No lo añadas como un torneo nuevo: se sustituyen las filas de ese torneo.`) : null,
       msgs.length ? el('ul', { class: 'vals' }, msgs) : null,
       b && b.pendientes.length ? pendientesUI(b) : null, b && b.resueltos.length ? resueltosUI(b) : null, tabla];

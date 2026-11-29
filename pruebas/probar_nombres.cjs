@@ -155,6 +155,25 @@ ok('cuenta los nombres nuevos, y no cuenta como nuevos los que ya estaban en otr
   assert.deepStrictEqual(N.textoPlan({ nuevos: 1, registros: 0, fijados: 0 }, null), ['Se guarda 1 nombre nuevo.']);
 });
 
+console.log('Formas que faltan, sacadas del Excel del ranking (todos los torneos)');
+ok('una forma «falta» solo se añade si ese jugador no la tiene ya con esa fecha (aunque el campeonato se llame de otra manera), y no pisa lo que ya había', () => {
+  const base = N.aplicar(N.vacio(), [{ op: 'forma', cod: 'J0001', t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', c: 'Nombre oficial del torneo', f: '2026-11-01', e: 1 }, { op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }]);
+  const ops = [{ op: 'forma', falta: 1, cod: 'J0001', t: 'maty  ruiz', n: 'Maty', a: 'Ruiz', c: '2º TORNEO', f: '2026-11-01' },       // ya está con esa fecha
+    { op: 'forma', falta: 1, cod: 'J0001', t: 'Matilde Ruiz Soler', n: 'Matilde', a: 'Ruiz', c: '1º TORNEO', f: '2026-10-01' }];   // falta
+  const d = N.aplicar(base, ops);
+  assert.deepStrictEqual(d.jugadores.J0001.formas.map((x) => [x.t, x.c, x.e || 0]), [['Maty Ruiz', 'Nombre oficial del torneo', 1], ['Matilde Ruiz Soler', '1º TORNEO', 0]]);
+  assert.deepStrictEqual(d.jugadores.J0001.fijado, { n: 'Matilde', a: 'Ruiz' });
+  assert.deepStrictEqual(N.aplicar(d, ops), d);
+});
+ok('con la forma nueva más antigua, el último registro sigue siendo el más reciente por fecha', () => {
+  const d = N.aplicar(N.vacio(), [{ op: 'forma', falta: 1, cod: 'J0001', t: 'Matilde Ruiz Soler', n: 'Matilde', a: 'Ruiz', c: 'Access', f: '2026-10-01' }, { op: 'forma', falta: 1, cod: 'J0001', t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', c: 'Propio', f: '2026-11-01' }]);
+  assert.strictEqual(N.nombreRanking(d, 'J0001').n, 'Maty');
+});
+ok('el plan habla de «formas nuevas» cuando se le pide', () => {
+  assert.deepStrictEqual(N.textoPlan({ nuevos: 3, registros: 0, fijados: 0 }, null, 'formas'), ['Se guardan 3 formas nuevas.']);
+  assert.deepStrictEqual(N.textoPlan({ nuevos: 1, registros: 0, fijados: 0 }, null, 'formas'), ['Se guarda 1 forma nueva.']);
+});
+
 console.log('Primer relleno desde el Excel del ranking');
 // Un «Excel» inventado con las hojas Jugadores, Licencias, Torneos y Resultados (el bloque del torneo k empieza en la fila 6 + 203·(k − 1)).
 const hoja = (celdas) => Object.fromEntries(Object.entries(celdas).map(([k, v]) => [k, { v }]));
@@ -175,6 +194,11 @@ ok('crea las formas y los no federados de los torneos ya cargados, con su campeo
   assert.deepStrictEqual(d.no_federados.map((x) => x.t), ['Pepe Gil']);                    // la pareja de relleno «XXX XXX» no es nadie
   assert.deepStrictEqual([r.jugadores, r.torneos], [3 + 1, 2]);
   assert.strictEqual(N.nombreRanking(d, 'J0001').n, 'Maty');
+});
+ok('con { faltan: true } solo da formas de jugadores (con licencia), marcadas como «falta»', () => {
+  const r = N.desdeExcel(wbRanking(), null, LP, { faltan: true });
+  assert.ok(r.ops.length && r.ops.every((o) => o.op === 'forma' && o.falta === 1));
+  assert.strictEqual(N.aplicar(N.vacio(), r.ops).no_federados.length, 0);
 });
 ok('un Excel que no es el del ranking no da nada y lo dice', () => {
   const r = N.desdeExcel({ Sheets: {} }, null, LP);

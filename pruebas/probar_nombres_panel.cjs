@@ -27,14 +27,19 @@ const rankingConTorneo = () => XLSX.write({ SheetNames: ['Jugadores', 'Licencias
   Resultados: XLSX.utils.aoa_to_sheet([[], [], [], [], [], ['A', 1, 921, 'Matilde Ruiz', 922, 'Pau Vidal']]) } }, { type: 'buffer', bookType: 'xlsx' });
 const rankingSoloLista = () => XLSX.write({ SheetNames: ['Jugadores', 'Licencias'], Sheets: hojasIx() }, { type: 'buffer', bookType: 'xlsx' });
 // Un Excel de ranking con hoja WEB (la de ranking-ejemplo, con las primeras filas cambiadas a jugadores de la lista) más las hojas Jugadores y Licencias.
-function excelRanking(filas) {
+const hojasTorneos = (ts) => {                                   // ts: [{ nombre, fecha, filas: [[grupo, puesto, lic1, jug1, lic2, jug2]] }]; el bloque del torneo k empieza en la fila 6 + 203·(k − 1)
+  const T = [[], []], R = [[], [], [], [], []];
+  ts.forEach((t, k) => { T.push([k + 1, t.nombre, t.fecha]); while (R.length < 5 + 203 * k) R.push([]); R.push(...t.filas); });
+  return { Torneos: XLSX.utils.aoa_to_sheet(T), Resultados: XLSX.utils.aoa_to_sheet(R) };
+};
+function excelRanking(filas, torneos) {
   const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'datos', 'ranking-ejemplo', 'actual.json'), 'utf8'));
   filas.forEach(([nombre, ap, lic], i) => Object.assign(j.ranking[i], { nombre, apellido1: ap, licencia: lic, licencia_ant: null }));
   const js = path.join(tmp, 'rk.json'), x0 = path.join(tmp, 'rk0.xlsx'), x1 = path.join(tmp, 'ranking-nombres.xlsx');
   fs.writeFileSync(js, JSON.stringify(j));
   execFileSync('python3', [path.join(__dirname, 'hacer_xlsx_ranking.py'), js, x0]);
   const wb = XLSX.read(fs.readFileSync(x0), { type: 'buffer' });
-  Object.assign(wb.Sheets, hojasIx());
+  Object.assign(wb.Sheets, hojasIx(), torneos ? hojasTorneos(torneos) : {});
   fs.writeFileSync(x1, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
   return x1;
 }
@@ -43,6 +48,11 @@ const pdf = (titulo, fecha, filasA, nombre) => {
   fs.writeFileSync(jf, JSON.stringify(e)); execFileSync('python3', ['-I', path.join(__dirname, 'hacer_pdf.py'), jf, f]); return f;
 };
 const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2, -2100, 1994, 4094], [3, 7, c, 4, 3, 12, 1200, 1188], [4, 9, 'XXX XXX - ZZZ ZZZ', 0, 7, -2100, 0, 2100]];
+// Excel del árbitro con una jugadora más (Nuria Pons Gil) que la copia antigua de entregables/ranking/
+const rankingConNuria = () => { const hs = hojasIx(); const J = [[], ['Código', 'Nombre', '1er apellido', '2º apellido', 'Licencia vigente'], ...JUG, ['J0005', 'Nuria', 'Pons', 'Gil', '925']];
+  const L = [[], ['Licencia', 'Código de jugador', 'Asociación', 'Año desde', 'Año hasta'], ...LIC.map((l) => [l[0], l[1], 'Asociación de ejemplo', l[2], l[3]]), [925, 'J0005', 'Asociación de ejemplo', 2020, null]];
+  return XLSX.write({ SheetNames: ['Jugadores', 'Licencias'], Sheets: { Jugadores: XLSX.utils.aoa_to_sheet(J), Licencias: XLSX.utils.aoa_to_sheet(L) } }, { type: 'buffer', bookType: 'xlsx' }); };
+const web2 = (api) => api.puts.filter((x) => x.clave === 'web' || x.clave === 'borr');
 const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha |\n|---|---|---|\n| `del_arbitro/ranking-fvd/Ranking_FVD_2026-27.xlsx` | Excel del ranking. | 2026-11-28 |\n';
 
 (async () => {
@@ -200,6 +210,61 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   assert.deepStrictEqual(await pg.evaluate(() => window.__csp), []);
   assert.deepStrictEqual(errores, []);
   assert(!api.enClaro.length, 'nada sin cifrar en la web');
+
+  /* ---- Lista para buscar jugadores: el Excel del árbitro, y la copia antigua solo si no hay otro ---- */
+  console.log('Excel del ranking que se usa para buscar jugadores');
+  const filasNuria = [[1, 5, 'Nuria Pons Gil - Pau Vidal Soler', 6, 1, 1500, 2100, 600], [2, 3, 'Lola Mora Pons - Eloy Sanz', 5, 2, -2100, 1994, 4094], [3, 9, 'XXX XXX - ZZZ ZZZ', 0, 7, -2100, 0, 2100]];
+  {
+    const e = await escenario({ semilla: (a) => { a.poner('prog', 'entregables/DESCARGAS.md', DESCARGAS); a.poner('prog', 'entregables/ranking/Ranking_FVD_2026-27.xlsx', rankingSoloLista());
+      a.poner('prog', 'entregables/del_arbitro/ranking-fvd/Ranking_FVD_2026-27.xlsx', rankingConNuria()); } });
+    await abrir(e.pg);
+    await subir(e.pg, pdf('Torneo E de Ejemplo', '10/01/2027', filasNuria, 'e'));
+    assert.strictEqual(await e.pg.locator('.pend').count(), 0, 'Nuria solo está en el Excel del árbitro y el panel la encuentra');
+    assert.strictEqual(await e.pg.locator('#copiar-bloque').count(), 1);
+    assert(/del árbitro/.test(await e.pg.textContent('#fuente-ranking')), await e.pg.textContent('#fuente-ranking'));
+    assert.strictEqual(await e.pg.locator('#ranking-copia-antigua').count(), 0);
+    bien('con un Excel del árbitro que tiene a un jugador que no está en el de entregables/ranking/, el panel lo encuentra y no avisa de copia antigua');
+    assert.deepStrictEqual(await e.pg.evaluate(() => window.__csp), []); assert.deepStrictEqual(e.errores, []);
+  }
+  {
+    const e = await escenario({ semilla: (a) => { a.poner('prog', 'entregables/DESCARGAS.md', DESCARGAS); a.poner('prog', 'entregables/ranking/Ranking_FVD_2026-27.xlsx', rankingSoloLista()); } });
+    await abrir(e.pg);
+    await subir(e.pg, pdf('Torneo E de Ejemplo', '10/01/2027', filasNuria, 'e2'));
+    assert(/Falta identificar a 1 jugador/.test(await e.pg.textContent('#revision')), 'sin el del árbitro, Nuria no está en la lista');
+    const av = await e.pg.textContent('#ranking-copia-antigua');
+    assert(/copia/.test(av) && /al día/.test(av), av);
+    assert(/el que hay en entregables\//.test(await e.pg.textContent('#fuente-ranking')));
+    bien('sin el Excel del árbitro, usa el de entregables/ranking/ y avisa en pantalla de que es una copia que puede no estar al día');
+    assert.deepStrictEqual(e.errores, []);
+  }
+
+  /* ---- Ranking: las formas de todos los torneos del Excel (también los de sus programas) deciden el último registro ---- */
+  console.log('Ranking: formas de todos los torneos');
+  const torneosRk = [{ nombre: 'Access de ejemplo', fecha: '01/10/2026', filas: [['A', 1, 921, 'Matilde Ruiz Soler', 922, 'Pau Vidal']] },
+    { nombre: 'Propio de ejemplo', fecha: '01/11/2026', filas: [['A', 1, 921, 'Maty Ruiz', 922, 'Pau Vidal']] }];
+  const semillaNombres = (fijado) => (a) => { a.poner('prog', 'entregables/DESCARGAS.md', DESCARGAS);
+    a.poner('prog', RUTA, NM.aTexto(NM.aplicar(NM.vacio(), [{ op: 'forma', cod: 'J0003', t: 'Lola Mora', n: 'Lola', a: 'Mora', c: 'Otro torneo', f: '2026-09-01' }, ...(fijado ? [{ op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }] : [])]))); };
+  for (const fijado of [false, true]) {
+    const e = await escenario({ semilla: semillaNombres(fijado) });
+    await abrir(e.pg);
+    await e.pg.setInputFiles('#archivo', excelRanking([['Matilde', 'Ruiz', '46/ 0921'], ['Pau', 'Vidal', '46/ 0922'], ['Lola', 'Mora', '46/ 0923'], ['Eloy', 'Sanz', '46/ 0924']], torneosRk));
+    await e.pg.waitForSelector('#nombres-ranking', { timeout: 60000 }); await sinEspera(e.pg);
+    assert(/Se guardan 3 formas nuevas/.test(await e.pg.textContent('#nombres-plan-texto')), await e.pg.textContent('#nombres-plan-texto'));
+    const cambia = await e.pg.$$eval('#nombres-cambian tbody tr', (l) => l.map((r) => [...r.children].map((c) => c.textContent)));
+    assert.deepStrictEqual(cambia, fijado ? [] : [['1', 'Matilde Ruiz', 'Maty Ruiz']]);
+    await e.pg.click('#publicar'); await e.pg.waitForSelector('#registro:has-text("Ranking guardado"), #registro:has-text("Ranking publicado")', { timeout: 60000 }); await sinEspera(e.pg);
+    const rk = e.api.json('borr', 'datos/ranking-ejemplo/actual.json') || e.api.json('web', 'datos/ranking-ejemplo/actual.json');
+    assert.deepStrictEqual([rk.ranking[0].nombre, rk.ranking[0].apellido1, rk.ranking[0].licencia], fijado ? ['Matilde', 'Ruiz', '46/ 0921'] : ['Maty', 'Ruiz', '46/ 0921']);
+    const d2 = NM.leer(e.api.repos.prog.get(RUTA).texto.toString()).datos;
+    assert.deepStrictEqual(d2.jugadores.J0001.formas.map((x) => [x.t, x.n, x.a, x.c, x.f]), [['Matilde Ruiz Soler', 'Matilde', 'Ruiz', 'Access de ejemplo', '2026-10-01'], ['Maty Ruiz', 'Maty', 'Ruiz', 'Propio de ejemplo', '2026-11-01']]);
+    assert.deepStrictEqual(d2.jugadores.J0001.fijado, fijado ? { n: 'Matilde', a: 'Ruiz' } : undefined);
+    assert(d2.jugadores.J0003.formas.some((x) => x.t === 'Lola Mora' && x.c === 'Otro torneo'), 'lo que ya había se queda');
+    assert(web2(e.api).every((x) => !/nombres/i.test(x.ruta)), 'el archivo de nombres no va a la web');
+    assert.strictEqual(rk.version, '1.4');
+    bien(fijado ? 'con un nombre fijado a mano, el ranking lo mantiene; las formas de los dos torneos se guardan igual (con su campeonato y fecha)'
+      : 'torneo de Access del 1/10 («Matilde Ruiz Soler») y torneo de sus programas del 1/11 («Maty Ruiz»): el ranking sale «Maty Ruiz» y el archivo guarda las dos formas con su campeonato; el plan dice «Se guardan 3 formas nuevas»');
+    assert.deepStrictEqual(e.errores, []);
+  }
   for (const c of contextos) await c.close();
   await b.close();
   console.log(`\n${ok} bloques bien.`);

@@ -66,6 +66,8 @@
       const op = sanear(o);
       if (op.op === 'forma') {
         if (!COD.test(op.cod || '') || !registroOk({ t: op.t, n: op.n, a: op.a || '', c: op.c, f: op.f, e: op.e }, true)) continue;
+        // «falta»: viene del Excel del ranking; solo se añade si ese jugador no tiene ya esa forma con esa fecha (el campeonato puede llamarse de otra manera) y no pisa nada.
+        if (op.falta && d.jugadores[op.cod] && d.jugadores[op.cod].formas.some((x) => norm(x.t) === norm(op.t) && x.f === op.f)) continue;
         quitar(op.t, op.c, op.f);
         const j = d.jugadores[op.cod] || (d.jugadores[op.cod] = { formas: [] });
         j.formas.push({ t: op.t.trim(), n: op.n.trim(), a: (op.a || '').trim(), c: op.c, f: op.f, ...(op.e ? { e: 1 } : {}) });
@@ -212,10 +214,12 @@
   }
   const plural = (n, uno, varios) => (n === 1 ? uno : varios.replace('%', n));
   // Las frases del plan de lo que se va a hacer. `creado`: { jugadores, nombres } si el archivo no existía y se crea ahora.
-  function textoPlan(c, creado) {
+  // `palabra` 'formas': el plan dice «formas nuevas» (lo que se saca de los torneos del Excel del ranking) en lugar de «nombres nuevos».
+  function textoPlan(c, creado, palabra) {
     const out = [];
     if (creado) out.push(`Se crea el archivo de nombres con ${plural(creado.jugadores, '1 jugador', '% jugadores')} y ${plural(creado.nombres, '1 nombre', '% nombres')}, leídos de los torneos que ya estaban en el Excel del ranking.`);
-    if (c.nuevos || !creado) out.push(c.nuevos ? plural(c.nuevos, 'Se guarda 1 nombre nuevo.', 'Se guardan % nombres nuevos.') : 'No hay nombres nuevos que guardar.');
+    const [uno, varios, nada] = palabra === 'formas' ? ['Se guarda 1 forma nueva.', 'Se guardan % formas nuevas.', 'No hay formas nuevas que guardar.'] : ['Se guarda 1 nombre nuevo.', 'Se guardan % nombres nuevos.', 'No hay nombres nuevos que guardar.'];
+    if (c.nuevos || !creado) out.push(c.nuevos ? plural(c.nuevos, uno, varios) : nada);
     if (c.registros) out.push(plural(c.registros, 'Se anota el campeonato de 1 nombre que ya estaba.', 'Se anota el campeonato de % nombres que ya estaban.'));
     if (c.fijados) out.push(plural(c.fijados, 'Se fija el nombre del ranking de 1 jugador.', 'Se fija el nombre del ranking de % jugadores.'));
     return out;
@@ -227,7 +231,9 @@
   // jugador y torneo: las licencias numéricas se unen con su jugador por la hoja Licencias; los «NO» quedan como no federados; la pareja de relleno «XXX XXX» no es nadie.
   // Devuelve { ops, jugadores, torneos, errores }. Solo lee: no manda nada a ningún sitio.
   const BL = 203, NP = 200;
-  function desdeExcel(wb, XLSX, LP) {
+  // opciones.faltan: solo las formas de jugadores con licencia (también las de los torneos de sus propios programas), marcadas «falta» para añadirlas si no están.
+  function desdeExcel(wb, XLSX, LP, opciones) {
+    const faltan = !!(opciones && opciones.faltan);
     const out = { ops: [], jugadores: 0, torneos: 0, errores: [] };
     const ix = LP.leerJugadores(wb, XLSX);
     if (ix.errores.length) { out.errores = ix.errores; return out; }
@@ -251,8 +257,8 @@
             const js = porLic.get(n) || [];
             if (js.length !== 1) continue;
             const p = partir(t0, js[0]);
-            out.ops.push({ op: 'forma', cod: js[0].codigo, t: t0, n: p.n, a: p.a, c, f }); conCod.add(js[0].codigo); hubo = true;
-          } else if (/^NO$/i.test(String(lic))) { out.ops.push({ op: 'nofed', t: t0, c, f }); hubo = true; }
+            out.ops.push({ op: 'forma', ...(faltan ? { falta: 1 } : {}), cod: js[0].codigo, t: t0, n: p.n, a: p.a, c, f }); conCod.add(js[0].codigo); hubo = true;
+          } else if (!faltan && /^NO$/i.test(String(lic))) { out.ops.push({ op: 'nofed', t: t0, c, f }); hubo = true; }
         }
       }
       if (hubo) out.torneos++;

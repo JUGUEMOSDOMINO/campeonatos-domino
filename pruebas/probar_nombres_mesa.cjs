@@ -164,6 +164,36 @@ const escrituras = (s) => s.llamadas.filter((x) => x.metodo !== 'GET');
     assert.strictEqual(escrituras(s).length, 0);
   });
 
+  console.log('Qué Excel del ranking se usa (un solo sitio decide)');
+  const conArbol = (s) => {
+    const orig = globalThis.fetch; s.arbol = 0;
+    globalThis.fetch = async (url, op = {}) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/git/trees/main')) { s.arbol++; return { ok: true, status: 200, json: async () => ({ tree: [...s.repos['programas-domino']].map(([path, f]) => ({ path, type: 'blob', sha: f.sha })) }) }; }
+      const b = /\/git\/blobs\/([0-9a-f]{40})$/.exec(u.pathname);
+      if (b) { const f = [...s.repos['programas-domino'].values()].find((x) => x.sha === b[1]); return { ok: true, status: 200, json: async () => ({ content: Buffer.from(f.texto).toString('base64') }) }; }
+      return orig(url, op);
+    };
+  };
+  await ok('prefiere el del árbitro (del_arbitro/ranking-fvd/) al de entregables/ranking/, con una sola consulta del árbol', async () => {
+    const s = simular();
+    s.poner('programas-domino', 'entregables/ranking/Ranking_FVD_2026-27.xlsx', 'copia antigua');
+    s.poner('programas-domino', 'entregables/del_arbitro/ranking-fvd/Ranking_FVD_2026-27.xlsx', 'del arbitro');
+    conArbol(s);
+    const r = await M.rankingExcel();
+    assert.deepStrictEqual([r.nombre, Buffer.from(r.bytes).toString(), r.copiaAntigua], ['Ranking_FVD_2026-27.xlsx', 'del arbitro', false]);
+    assert.strictEqual(s.arbol, 1);
+  });
+  await ok('si no hay el del árbitro, usa el de entregables/ranking/ y lo marca como copia que puede no estar al día', async () => {
+    const s = simular();
+    s.poner('programas-domino', 'entregables/ranking/Ranking_FVD_2026-27.xlsx', 'copia antigua');
+    s.poner('programas-domino', 'entregables/ranking/Ranking_FVD_plantilla.xlsx', 'vacia');
+    conArbol(s);
+    const r = await M.rankingExcel();
+    assert.deepStrictEqual([Buffer.from(r.bytes).toString(), r.copiaAntigua], ['copia antigua', true]);
+  });
+  await ok('sin ninguno, null', async () => { const s = simular(); conArbol(s); assert.strictEqual(await M.rankingExcel(), null); });
+
   console.log(`\n${hechos} bien, ${fallos} mal.`);
   process.exit(fallos ? 1 : 0);
 })();
