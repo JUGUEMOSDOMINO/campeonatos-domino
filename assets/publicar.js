@@ -8,13 +8,13 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, NM = window.Nombres;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
   const NOMBRE_REPO = { web: 'la web', borr: 'borradores' };
   const E = { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(), dest: null, indices: { web: null, borr: null }, acceso: { web: null, borr: null }, archivo: '',
-  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '', cols: null, fmt: null };
+  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '', cols: null, fmt: null, nom: null };
   const tp = (t) => TIPOS[t] || TIPOS.parejas;
 
   /* ---------- paso 1: token ---------- */
@@ -380,9 +380,9 @@
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
   function reiniciar() {
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
-      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null });
+      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
-    poner($('#copia'));
+    poner($('#copia')); poner($('#nombres-plan'));
   }
 
   // Qué es el archivo, por lo que lleva dentro y no por su nombre: { tipo: campeonato | ranking | hoja | access | pdf | columnas | otro | error, … }.
@@ -993,6 +993,7 @@
       E.acceso.borr = await M.acceso('borr');
       if (E.acceso.borr.ok) { const b = await M.leer('borr', 'datos/indice.json'); E.indices.borr = b ? b.json : null; }
       E.dest = enWeb(E.rk.doc.torneo.id) ? 'web' : E.acceso.borr.ok ? 'borr' : null;
+      await nombresDelRanking();
     } catch (e) {
       if (e.estado === 401) { pintarToken(e.message, true); $('#paso-revision').hidden = true; $('#paso-publicar').hidden = true; }
       if (e instanceof M.ErrorGH) poner($('#lectura'), el('p', { class: 'nota caja' }, e.message));
@@ -1006,6 +1007,30 @@
     pintarDestino();
     pintarRanking();
     $('#registro').hidden = true; $('#reintento').hidden = true; $('#resultado').hidden = true;
+  }
+  // Regla 3: en el JSON del ranking, cada jugador sale con el nombre de su último registro (o el que el árbitro fijó), sacado del archivo de nombres. El Excel y su ranking no cambian:
+  // solo el nombre que se publica. Las filas se unen con su jugador por la licencia (regla 5: los puntos van por el código interno, no por el nombre).
+  async function nombresDelRanking() {
+    E.rk.cambios = []; E.rk.ix = null;
+    try { const ix = indiceDe(E.orig.bytes); E.rk.ix = ix.errores.length ? null : ix; } catch (e) { E.rk.ix = null; }
+    await cargarNombres({ bytes: E.orig.bytes });
+    const n = E.nom;
+    if (n.estado !== 'ok' || !E.rk.ix) return;
+    const r = NM.aplicarARanking(E.rk.doc, E.rk.ix, n.datos);
+    E.rk.doc = r.doc; E.rk.cambios = r.cambios;
+  }
+  function nombresRankingUI() {
+    const n = E.nom, c = E.rk.cambios || [];
+    if (!n) return null;
+    if (n.estado !== 'ok') return el('p', { class: 'nota caja', id: 'nombres-ranking' }, `Los nombres del ranking salen como vienen en el Excel: no he podido mirar el archivo de nombres (${n.msg})`);
+    if (!E.rk.ix) return el('p', { class: 'nota caja', id: 'nombres-ranking' }, 'Los nombres del ranking salen como vienen en el Excel: no he podido leer sus hojas Jugadores y Licencias para saber quién es cada uno.');
+    const cab = ['Puesto', 'En el Excel', 'En el ranking'];
+    return [el('p', { class: 'nota sep-12', id: 'nombres-ranking' }, c.length ? `${c.length === 1 ? '1 jugador sale' : c.length + ' jugadores salen'} en el ranking con el nombre de su último registro (o el que fijaste) y no con el que trae el Excel.`
+        : 'Los nombres del ranking son los del archivo de nombres y coinciden con los del Excel: no cambia ninguno.'),
+      n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null,
+      c.length ? el('details', { class: 'sep-10' }, el('summary', null, 'Ver los nombres que cambian'), el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'cols-tabla', id: 'nombres-cambian' },
+        el('caption', { class: 'solo-lector' }, 'Nombres del ranking que cambian respecto al Excel'), el('thead', null, el('tr', null, cab.map(th))), el('tbody', null, c.map((x) => el('tr', null, [x.puesto, x.antes, x.despues].map((v) => el('td', null, String(v)))))))))
+        : null];
   }
   function valsRanking() {
     const id = E.rk.doc.torneo.id;
@@ -1041,9 +1066,11 @@
     const bloquea = E.valsRk.some((x) => x.gravedad === 'bloquea');
     poner($('#revision'), resumen, el('ul', { class: 'vals' }, vals),
       el('p', { class: 'nota sep-12' }, 'Este Excel es el del ranking. Lleva las licencias de los jugadores: a la web solo suben cifradas con la contraseña, y en borradores se quedan en el repositorio privado.'),
+      nombresRankingUI(),
       bloquea ? null : [el('p', { class: 'nota sep-12' }, 'Así empieza el ranking que verá la web:'), tabla]);
     $('#paso-revision').hidden = false;
     $('#paso-publicar').hidden = false;
+    pintarPlanNombres();
     actualizarBoton();
   }
   function actualizarBotonRanking() {
@@ -1059,13 +1086,14 @@
     const clave = E.dest, ahora = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const doc = { ...E.rk.doc, publicado: ahora }, id = doc.torneo.id;
     const msg = `${clave === 'web' ? 'Publicar' : 'Borrador'} ${id}`;
+    const plan = planNombres();
     boton.disabled = true;
     const pasos = [
       { txt: 'Escribir actual.json', fn: () => M.poner(clave, `datos/${id}/actual.json`, RK.aTexto(doc), msg) },
       { txt: 'Escribir indice.json', fn: async () => { const i = await M.leer(clave, 'datos/indice.json'); await M.poner(clave, 'datos/indice.json', C.aTexto(C.indiceCon(i && i.json, RK.entradaIndice(doc), ahora)), msg); } },
     ];
     const final = clave === 'web' ? 'Ranking publicado. La web lo mostrará en uno o dos minutos.' : 'Ranking guardado como borrador. Solo lo ves tú, con el token de este navegador.';
-    const ok = await correr([...pasos, ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(final), async () => {
+    const ok = await correr([...pasos, ...pasosNombres(plan), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
       refrescarArchivos();
       poner($('#resultado'), el('a', { href: clave === 'web' ? `ranking.html?r=${encodeURIComponent(id)}` : `ranking.html?r=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' },
         clave === 'web' ? 'Abrir el ranking en la web' : 'Ver el borrador'));
@@ -1100,6 +1128,7 @@
       if (E.acceso.borr.ok) { const b = await M.leer('borr', 'datos/indice.json'); E.indices.borr = b ? b.json : null; }
       E.dest = enWeb(RS.identificador(E.rs.datos)) ? 'web' : E.acceso.borr.ok ? 'borr' : null;
       await asegurarRanking();
+      await cargarNombres();
     } catch (e) {
       if (e.estado === 401) { pintarToken(e.message, true); $('#paso-revision').hidden = true; $('#paso-publicar').hidden = true; }
       if (!(e instanceof M.ErrorGH)) { await ofrecerGuardar('No he podido reconocerlo: no se ha podido leer el archivo del organizador. Comprueba que está guardado y que es el que rellenó o sacó él.'); return; }
@@ -1115,7 +1144,7 @@
   }
   function valsResumen() {
     const id = RS.identificador(E.rs.datos);
-    const v = RS.validar(E.rs, { indice: E.dest ? E.indices[E.dest] : E.indices.web });
+    const v = RS.validar(rsConNombres(), { indice: E.dest ? E.indices[E.dest] : E.indices.web });
     if (E.dest === 'borr' && enWeb(id)) v.push({ cod: 'M01', gravedad: 'avisa', msg: 'Este campeonato ya está en la web. El borrador es una copia aparte: la web no cambia hasta que lo publiques.' });
     if (E.dest === 'web' && !enWeb(id)) v.push({ cod: 'M02', gravedad: 'avisa', msg: 'Este campeonato todavía no está en la web: se publica ahora y lo ve todo el mundo.' });
     return v;
@@ -1132,6 +1161,200 @@
     };
     const mal = () => { aviso.textContent = 'No se ha podido copiar. Selecciona la tabla de abajo y cópiala a mano.'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(ok, mal); else mal();
+  }
+
+  /* ---------- los nombres de los jugadores (assets/nombres.js) ---------- */
+  // El archivo de nombres vive en programas-domino (privado) y nunca va a la web. Se lee al reconocer el archivo, el plan lo cuenta en el paso 7 y se guarda al confirmar, con todo lo demás.
+  // Lo que el árbitro escribe a mano se pinta siempre como texto (el() usa nodos de texto) y nunca se evalúa.
+  const isoDe = (f) => (/^\d{4}-\d{2}-\d{2}/.test(String(f == null ? '' : f)) ? String(f).slice(0, 10) : '');
+  const nombreCompleto = (n, a) => [n, a].filter(Boolean).join(' ');
+  const claveForma = (n, a) => NM.norm(nombreCompleto(n, a));
+  const jugadorDe = (cod) => (E.ix ? E.ix.jugadores.find((j) => j.codigo === cod) : null);
+  const rsParaBloque = () => (E.rs.origen ? E.rs : comoAccess(E.rs));
+  const MAX_NOM = 40;
+  const AVISO_NOMBRE_MAL = 'Falta el nombre, o lleva cifras o «@». Mientras esté así, esa elección no se usa y no se puede publicar.';
+  const escritoValido = (e) => !!e && String(e.n || '').trim() !== '' && String(e.n).length <= MAX_NOM && String(e.a || '').length <= MAX_NOM && !/\d|@/.test(`${e.n} ${e.a || ''}`);
+  const fechaCorta = (iso) => (iso ? aFechaEs(iso) : '');
+  const dondeForma = (x) => `«${x.c || 'otro campeonato'}»${x.f ? ' (' + fechaCorta(x.f) + ')' : ''}`;
+
+  // Lee el archivo de nombres. Si aún no existe, lo prepara a partir de los torneos ya cargados en el Excel del ranking (el que llega en `origen.bytes` o, si no, el del árbitro en «Archivos»);
+  // se crea al confirmar. Si algo falla, el panel sigue sin recordar nada y lo dice.
+  async function cargarNombres(origen) {
+    const n = E.nom = { estado: 'ok', msg: '', nota: '', datos: NM.vacio(), nuevo: false, ops0: [], creado: null, puedeGuardar: true, elegidos: {}, ranking: {}, vista: null };
+    if (!E.prog || !E.prog.ok) { Object.assign(n, { estado: 'sin', msg: 'el token no llega a programas-domino (hay que añadirlo en «Repository access»).' }); return; }
+    if (!E.prog.push) n.puedeGuardar = false;
+    try {
+      const f = await M.leerNombres();
+      if (f) { n.datos = f.datos; return; }
+      let bytes = origen && origen.bytes;
+      if (!bytes) { const r = await M.rankingDelArbitro(); bytes = r && r.bytes; }
+      let ops = [];
+      if (bytes) {
+        const r = NM.desdeExcel(XLSX.read(bytes, { type: 'array', sheets: ['Jugadores', 'Licencias', 'Torneos', 'Resultados'], ...LEER }), XLSX, LP);
+        ops = r.ops;
+        if (r.errores.length) n.nota = 'No he podido leer los torneos del Excel del ranking, así que el archivo de nombres empieza vacío.';
+      } else n.nota = 'No hay ningún Excel del ranking en entregables/del_arbitro/ranking-fvd/, así que el archivo de nombres empieza vacío.';
+      n.nuevo = true; n.ops0 = ops; n.datos = NM.aplicar(NM.vacio(), ops); n.creado = NM.contar(n.datos);
+    } catch (e) { if (e.estado === 401) throw e; Object.assign(n, { estado: 'error', msg: e.message }); }
+  }
+
+  // Regla 1: lo que el panel recuerda de una forma pendiente. No se da por buena: sale marcada y con el campeonato, y el árbitro la confirma o la cambia.
+  function propuestaPara(p) {
+    const n = E.nom;
+    if (!n || n.estado !== 'ok' || !E.ix || E.ix.errores.length) return null;
+    const codigos = new Set(E.ix.jugadores.map((j) => j.codigo)), cand = p.estado === 'doble' ? new Set(p.candidatos.map((j) => j.codigo)) : null;
+    return NM.proponer(n.datos, p.texto, (cod) => codigos.has(cod) && (!cand || cand.has(cod)));
+  }
+  function textoPropuesta(pr) {
+    const como = pr.e ? 'Así lo elegiste en' : 'Así salía en', donde = `«${pr.c || 'otro campeonato'}»`;
+    if (pr.que === 'nofed') return `${como} ${donde}: no federado.`;
+    const j = jugadorDe(pr.cod);
+    return `${como} ${donde}: ${j ? etiquetaJ(j) : pr.cod}.`;
+  }
+
+  // Las tarjetas de los jugadores con más de una forma conocida (o con un nombre fijado y una forma nueva), y las operaciones de esta subida. Todo sale de lo que hay en pantalla.
+  function vistaNombres(b) {
+    const n = E.nom;
+    if (!n || n.estado !== 'ok' || !E.ix || E.ix.errores.length || !b || E.rs.final === false) return null;
+    const ids = NM.identificar(rsParaBloque(), E.ix, E.dec, LP, new Set(b.pendientes.map((p) => p.clave)));
+    const cam = { c: String(E.rs.datos.nombre || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120), f: isoDe(E.rs.datos.fecha) };
+    const ops = NM.registros(ids, E.ix, cam), despues = NM.aplicar(n.datos, ops);
+    const base = RS.construir(E.rs, null), porId = new Map(base.participantes.map((p) => [p.id, p]));
+    const cards = [], vistos = new Set();
+    for (const s of ids) {
+      if (s.cod === null || vistos.has(s.cod)) continue;
+      vistos.add(s.cod);
+      const forms = [], claves = new Set();
+      for (const x of NM.formasDe(despues, s.cod)) { const k = claveForma(x.n, x.a); if (!claves.has(k)) { claves.add(k); forms.push({ ...x, k }); } }
+      const pregunta = NM.preguntaFijado(n.datos, s.cod, s.texto);
+      if (forms.length < 2 && !pregunta) continue;
+      const fijado = (n.datos.jugadores[s.cod] || {}).fijado || null, pj = porId.get(Number(s.num));
+      const pagina = pj ? (s.quien === 1 ? [pj.j1_nombre, pj.j1_apellido1] : [pj.j2_nombre, pj.j2_apellido1]) : [s.texto, ''];
+      const ult = NM.nombreRanking(NM.aplicar(despues, [{ op: 'soltar', cod: s.cod }]), s.cod), ultK = ult ? claveForma(ult.n, ult.a) : '';
+      const estaP = NM.partir(s.texto, jugadorDe(s.cod)), estaK = claveForma(estaP.n, estaP.a);
+      cards.push({ cod: s.cod, s, forms, pagina, pregunta, fijado, ultK, estaK, def: pregunta ? 'f:' + estaK : fijado ? 'fijado' : 'f:' + ultK });
+    }
+    return { ids, cam, ops, despues, cards };
+  }
+  // Regla 2: la página del campeonato lleva la forma del archivo, salvo que el árbitro elija otra (conocida o escrita). Solo vale si sigue siendo la misma persona.
+  function rsConNombres() {
+    const n = E.nom, v = n && n.vista, ele = n && n.elegidos;
+    if (!v || !ele) return E.rs;
+    const vale = (clave) => { const e = ele[clave]; return !!e && escritoValido(e) && v.ids.some((i) => i.clave === clave && i.cod === e.cod); };
+    if (!Object.keys(ele).some(vale)) return E.rs;
+    const grupos = { A: [], B: [] };
+    for (const g of ['A', 'B']) grupos[g] = E.rs.grupos[g].map((x) => {
+      const o = [1, 2].map((q) => { const k = `${g}:${x.num}:${q}`; return vale(k) ? ele[k] : null; });
+      if (!o[0] && !o[1]) return x;
+      const base = RS.parejaDe(x);
+      if (!base) return x;
+      return { ...x, jug: [0, 1].map((i) => (o[i] ? { nombre: o[i].n.trim(), apellido1: (o[i].a || '').trim() || null, completo: nombreCompleto(o[i].n.trim(), (o[i].a || '').trim()) } : base[i])) };
+    });
+    return { ...E.rs, grupos };
+  }
+  // Reglas 3 y 4: lo que el árbitro decide para el ranking de cada tarjeta, como operaciones. Sin tocar nada: el último registro, o el nombre que ya había fijado; con una forma nueva y un nombre fijado, la nueva.
+  function opsRanking(v) {
+    const n = E.nom, ops = [];
+    for (const c of (v && v.cards) || []) {
+      const sel = n.ranking[c.cod] || { v: c.def };
+      if (sel.v === 'fijado') continue;
+      if (sel.v === 'ultimo') { ops.push({ op: 'soltar', cod: c.cod }); continue; }
+      if (sel.v === 'otro') { if (escritoValido(sel)) ops.push({ op: 'fijar', cod: c.cod, n: sel.n.trim(), a: (sel.a || '').trim() }); continue; }
+      const f = c.forms.find((x) => 'f:' + x.k === sel.v);
+      if (f && !(!c.fijado && f.k === c.ultK)) ops.push({ op: 'fijar', cod: c.cod, n: f.n, a: f.a });
+    }
+    return ops;
+  }
+  const nombresEscritosMal = () => { const n = E.nom; return !!n && [...Object.values(n.elegidos), ...Object.values(n.ranking)].some((e) => e.v === 'otro' || e.otro ? !escritoValido(e) : false); };
+
+  // El plan del paso 7: qué se guarda en el archivo de nombres. { texto, guardar, ops }.
+  function planNombres() {
+    const n = E.nom;
+    if (!n || (E.modo === 'resumen' && E.rs && E.rs.final === false)) return null;
+    if (n.estado !== 'ok') return { texto: [`No se guardan nombres: ${n.msg}`], guardar: false, ops: [] };
+    if (!n.puedeGuardar) return { texto: ['No se guardan nombres: el token solo puede leer programas-domino (falta «Contents: Read and write»).'], guardar: false, ops: [] };
+    const nuevos = E.modo === 'resumen' && n.vista ? [...n.vista.ops, ...opsRanking(n.vista)] : [];
+    const antes = n.nuevo ? NM.aplicar(NM.vacio(), n.ops0) : n.datos, despues = NM.aplicar(antes, nuevos);
+    const c = NM.resumenCambios(antes, despues), hay = (n.nuevo && n.ops0.length > 0) || c.nuevos > 0 || c.registros > 0 || c.fijados > 0;
+    return { texto: hay ? NM.textoPlan(c, n.nuevo && n.ops0.length ? n.creado : null) : [n.nuevo ? 'Todavía no hay nada que guardar en el archivo de nombres.' : 'El archivo de nombres no cambia.'], guardar: hay, ops: [...(n.nuevo ? n.ops0 : []), ...nuevos] };
+  }
+  function pintarPlanNombres() {
+    const p = planNombres();
+    poner($('#nombres-plan'), p ? el('p', { class: 'nota sin-margen', id: 'nombres-plan-texto' }, el('b', null, 'Nombres de los jugadores. '), p.texto.join(' ')) : null);
+  }
+  const pasosNombres = (p) => (p && p.guardar ? [{ txt: 'Guardar los nombres de los jugadores en programas-domino (privado)', fn: async () => { const r = await M.guardarNombres(p.ops); Object.assign(E.nom, { datos: r.datos, nuevo: false, ops0: [] }); } }, { txt: 'Añadir su línea a DESCARGAS.md (nombres de los jugadores)', fn: () => M.anotarNombresEnDescargas(AR.fechaHoy()) }] : []);
+  const conNombres = (final, p) => (p && p.guardar ? `${final} Nombres de los jugadores guardados en programas-domino.` : final);
+
+  // Las tarjetas: una por jugador con más de un nombre conocido. Cambiar una opción repinta la revisión y devuelve el foco a esa opción.
+  const idDe = (t) => String(t).replace(/[^A-Za-z0-9:_-]+/g, '_');
+  function grupoOpciones(nombre, leyenda, opciones, sel, alElegir, extra) {
+    const hijos = opciones.map((o) => {
+      const id = `${nombre}-${idDe(o.v || 'archivo')}`, r = el('input', { type: 'radio', name: nombre, id, value: o.v, checked: o.v === sel });
+      r.addEventListener('change', () => { if (r.checked) { alElegir(o.v); repintarNombres(id); } });
+      return el('div', { class: 'nom-op' }, r, el('div', { class: 'nom-op-texto' }, el('label', { for: id }, o.t), o.v === 'otro' && o.v === sel ? o.campos : null));
+    });
+    return el('fieldset', { class: 'nom-grupo' }, el('legend', null, leyenda), extra || null, hijos);
+  }
+  function camposEscritos(nombre, e, alCambiar) {
+    const campo = (k, rot, ph) => {
+      const id = `${nombre}-${k}`, inp = el('input', { type: 'text', id, maxlength: MAX_NOM, autocomplete: 'off', value: e[k] || '', placeholder: ph, 'aria-label': rot });
+      inp.addEventListener('input', () => { e[k] = inp.value; alCambiar(); });
+      return inp;
+    };
+    return el('div', { class: 'nom-otro' }, campo('n', 'Nombre', 'Nombre'), campo('a', 'Primer apellido', 'Primer apellido'));
+  }
+  function repintarNombres(foco) {
+    pintarResumen();
+    const x = foco && document.getElementById(foco);
+    if (x) x.focus();
+  }
+  function tarjetaNombre(c) {
+    const n = E.nom, j = jugadorDe(c.cod), s = c.s;
+    const sinTexto = (x) => nombreCompleto(x.n, x.a);
+    // en la página de este campeonato
+    const ele = n.elegidos[s.clave], vale = ele && ele.cod === c.cod ? ele : null;
+    const selPag = !vale ? '' : vale.otro ? 'otro' : 'f:' + claveForma(vale.n, vale.a);
+    const paginaOps = [{ v: '', t: `${nombreCompleto(c.pagina[0], c.pagina[1])} · el que trae este archivo` },
+      ...c.forms.filter((x) => x.k !== claveForma(c.pagina[0], c.pagina[1])).map((x) => ({ v: 'f:' + x.k, t: `${sinTexto(x)} · ${dondeForma(x)}` })), { v: 'otro', t: 'Escribir otro', campos: vale && vale.otro ? camposEscritos(`nom-pag-${idDe(s.clave)}-otro`, vale, () => refrescarNombres()) : null }];
+    const alPag = (v) => {
+      if (v === '') delete n.elegidos[s.clave];
+      else if (v === 'otro') n.elegidos[s.clave] = { cod: c.cod, otro: true, n: c.pagina[0] || '', a: c.pagina[1] || '' };
+      else { const f = c.forms.find((x) => 'f:' + x.k === v); if (f) n.elegidos[s.clave] = { cod: c.cod, n: f.n, a: f.a }; }
+    };
+    // en el ranking
+    const rk = n.ranking[c.cod], selRk = rk ? rk.v : c.def;
+    const rkOps = [];
+    if (c.fijado) rkOps.push({ v: 'fijado', t: `${sinTexto({ n: c.fijado.n, a: c.fijado.a })} · el que fijaste` });
+    for (const x of c.forms) rkOps.push({ v: 'f:' + x.k, t: `${sinTexto(x)} · ${x.k === c.estaK && c.pregunta ? 'el nuevo, de este archivo · ' : ''}${dondeForma(x)}${!c.fijado && x.k === c.ultK ? ' · el último registro' : ''}` });
+    if (c.fijado) rkOps.push({ v: 'ultimo', t: 'El del último registro, que cambia solo con cada campeonato' });
+    rkOps.push({ v: 'otro', t: 'Escribir otro', campos: rk && rk.v === 'otro' ? camposEscritos(`nom-rk-${idDe(c.cod)}-otro`, rk, () => refrescarNombres()) : null });
+    const alRk = (v) => { if (v === 'otro') n.ranking[c.cod] = { v, n: (c.fijado ? c.fijado.n : c.forms[0].n) || '', a: (c.fijado ? c.fijado.a : c.forms[0].a) || '' }; else n.ranking[c.cod] = { v }; };
+    const pregunta = c.pregunta ? el('p', { class: 'nom-pregunta' }, `Fijaste «${nombreCompleto(c.fijado.n, c.fijado.a)}» para el ranking, y ahora se ha registrado como «${nombreCompleto(c.pagina[0], c.pagina[1])}». ¿Cuál sale en el ranking? Ya está marcado el nuevo.`) : null;
+    return el('div', { class: 'nom-tarjeta' + (c.pregunta ? ' con-pregunta' : ''), 'data-cod': c.cod },
+      el('h4', null, j ? etiquetaJ(j) : c.cod), el('p', { class: 'nota sin-margen' }, `Pareja ${s.num} (grupo ${s.grupo}), jugador ${s.quien}: en el archivo viene como «${s.texto}».`),
+      grupoOpciones(`nom-pag-${idDe(s.clave)}`, 'En la página de este campeonato', paginaOps, selPag, alPag),
+      grupoOpciones(`nom-rk-${idDe(c.cod)}`, 'En el ranking', rkOps, selRk, alRk, pregunta));
+  }
+  function refrescarNombres() {
+    const n = E.nom;
+    const aviso = $('#nombres-mal'), mal = nombresEscritosMal();
+    if (aviso) { aviso.hidden = !mal; aviso.textContent = mal ? AVISO_NOMBRE_MAL : ''; }
+    pintarPlanNombres();
+    if (n) actualizarBotonResumen();
+  }
+  function nombresUI(b) {
+    const n = E.nom;
+    if (!n) return [];
+    const t = el('h3', { class: 'subtitulo' }, 'Nombres de los jugadores');
+    if (n.estado !== 'ok') return [t, el('p', { class: 'nota caja', id: 'nombres-aviso' }, `No recuerdo ni guardo nombres esta vez: ${n.msg}`)];
+    if (!E.ix || E.ix.errores.length) return [t, el('p', { class: 'nota', id: 'nombres-aviso' }, 'Sin el Excel del ranking no sé quién es cada jugador, así que no propongo ni guardo nombres. Elígelo arriba, en «Para el ranking».')];
+    const v = n.vista;
+    const cards = v ? v.cards : [];
+    return [t, n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null,
+      cards.length ? el('p', { class: 'nota' }, 'En la página de este campeonato, cada persona sale como se registró en él. Si ya se había registrado con otro nombre, puedes elegir cuál sale. En el ranking sale el nombre de su último registro, salvo que fijes otro. Lo que cambies aquí se guarda al confirmar.')
+        : el('p', { class: 'nota', id: 'nombres-aviso' }, 'Nadie tiene todavía más de un nombre conocido: no hay nada que elegir. Lo de este campeonato se anota al confirmar.'),
+      el('p', { class: 'nota caja', id: 'nombres-mal', hidden: !nombresEscritosMal() }, nombresEscritosMal() ? AVISO_NOMBRE_MAL : ''),
+      cards.map(tarjetaNombre)];
   }
 
   /* ---------- el bloque para el ranking: lo mismo que leer_torneo.html (assets/leerpdf.js) ---------- */
@@ -1204,14 +1427,20 @@
     const sin = b.pendientes.filter((p) => p.estado === 'ninguno' && !p.sugerencias.length);
     if (sin.length) masivo.push(btn(sin.length === 1 ? 'Marcar como no federado el que no está en la lista ni se parece a nadie' : `Marcar como no federados los ${sin.length} que no están en la lista ni se parecen a nadie`,
       () => { for (const p of sin) E.dec[p.clave] = 'NO'; pintarResumen(); }));
+    const recordadas = b.pendientes.map((p) => [p, propuestaPara(p)]).filter(([, pr]) => pr);
+    if (recordadas.length) masivo.push(btn(recordadas.length === 1 ? 'Confirmar la propuesta recordada' : `Confirmar las ${recordadas.length} propuestas recordadas`,
+      () => { for (const [p, pr] of recordadas) E.dec[p.clave] = pr.que === 'nofed' ? 'NO' : pr.cod; pintarResumen(); }));
     const orden = E.ix.jugadores.slice().sort((a, z) => (a.ap1 + a.ap2 + a.nombre).localeCompare(z.ap1 + z.ap2 + z.nombre, 'es'));
     const grupo = (rotulo, js) => (js.length ? el('optgroup', { label: rotulo }, js.map((j) => el('option', { value: j.codigo }, etiquetaJ(j)))) : null);
     const filas = b.pendientes.slice().sort((a, z) => (z.candidatos.length + z.sugerencias.length > 0) - (a.candidatos.length + a.sugerencias.length > 0)).map((p) => {
       const sel = el('select', { 'aria-label': `Quién es «${p.texto}»` }, el('option', { value: '' }, 'Elige de la lista…'),
         grupo(['varios', 'repetido', 'revisar', 'doble'].includes(p.estado) ? 'Encajan' : 'Parecidos', p.candidatos.concat(p.sugerencias.filter((j) => !p.candidatos.includes(j)))), grupo('Toda la lista', orden));
       sel.addEventListener('change', () => { if (sel.value) decidir(p.clave, sel.value); });
-      return el('div', { class: 'pend' },
+      const pr = propuestaPara(p);
+      if (pr && pr.que === 'jugador') sel.value = pr.cod;                  // la propuesta recordada sale ya marcada, pero no vale hasta que el árbitro la confirma
+      return el('div', { class: 'pend', 'data-clave': p.clave },
         el('div', null, el('b', null, `Pareja ${p.num} (grupo ${p.grupo}, puesto ${p.puesto}), jugador ${p.quien}: `), `«${p.texto}». ${ESTADOS_PEND[p.estado]}${p.sugerencias.length ? ' Hay nombres parecidos.' : ''}`),
+        pr ? el('div', { class: 'recordada' }, el('p', { class: 'nota sin-margen' }, textoPropuesta(pr)), el('div', { class: 'acciones sin-margen' }, btn(pr.que === 'nofed' ? 'Confirmar: no federado' : 'Confirmar', () => decidir(p.clave, pr.que === 'nofed' ? 'NO' : pr.cod), true))) : null,
         el('div', { class: 'acciones sin-margen' }, sel, btn('No federado', () => decidir(p.clave, 'NO'))));
     });
     return [el('p', { class: 'nota sin-margen' }, el('b', null, n === 1 ? 'Falta identificar a 1 jugador.' : `Faltan por identificar ${n} jugadores.`),
@@ -1270,7 +1499,9 @@
     let vista = null;
     const pdf = E.rs.origen === 'pdf', deAccess = !!E.rs.origen;    // del informe de Access (PDF o Excel): el nombre sale como viene
     if (!bloquea) {
-      const j = RS.construir(E.rs, null), byId = new Map(j.participantes.map((p) => [p.id, p]));
+      const bl = E.rs.final === false ? null : calcularBloque();
+      if (E.nom) E.nom.vista = vistaNombres(bl);
+      const j = RS.construir(rsConNombres(), null), byId = new Map(j.participantes.map((p) => [p.id, p]));
       const textos = new Map([...E.rs.grupos.A, ...E.rs.grupos.B].map((x) => [Number(x.num), x.pareja]));      // del informe de Access, el nombre completo como viene (con «Apellidos, Nombre» ya puesto en «Nombre Apellidos»)
       E.json = j;
       const clas = el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'clasi clasi-previa' },
@@ -1279,8 +1510,8 @@
         el('tbody', null, j.clasificacion.filter((r) => r.grupo === 'A').slice(0, 8).map((r) => el('tr', null, el('td', null, r.puesto),
           el('td', { class: 'pareja' }, el('span', { class: 'nom' }, deAccess && textos.has(r.id) ? textos.get(r.id) : nombreVista(byId.get(r.id), r.id, deAccess))), el('td', { class: 'gan' }, r.gan), el('td', null, r.dt))))));
       const intro = el('p', { class: 'nota sep-12' }, 'Así empieza la clasificación que verá la web (sin licencias):');
-      vista = [intro, clas, ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : paraElRanking(calcularBloque()))];
-    } else E.json = null;
+      vista = [intro, clas, ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : [...paraElRanking(bl), ...nombresUI(bl)])];
+    } else { E.json = null; if (E.nom) E.nom.vista = null; }
     poner($('#revision'),
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
         cuadro(E.rs.grupos.A.length + E.rs.grupos.B.length, 'parejas'), cuadro(E.rs.grupos.B.length ? 'Con grupo B' : 'Sin grupo B', 'grupos')),
@@ -1288,6 +1519,7 @@
       el('p', { class: 'nota sep-12' }, (pdf ? 'Es el PDF de la clasificación de un organizador.' : deAccess ? 'Es el Excel exportado de Access por un organizador.' : 'Es la Hoja de resumen de un organizador.') + ' A la web sube un campeonato de parejas con solo la clasificación, sin licencias. El bloque para el ranking sale abajo.'), vista);
     $('#paso-revision').hidden = false;
     $('#paso-publicar').hidden = false;
+    pintarPlanNombres();
     actualizarBotonResumen();
   }
   function actualizarBotonResumen() {
@@ -1296,14 +1528,16 @@
     $('#publicar').textContent = E.dest === 'borr' ? 'Guardar como borrador' : 'Publicar en la web';
     $('#guardar-solo').hidden = !bloquea;
     const fc = faltaDeCopia();
-    $('#publicar').disabled = !E.dest || bloquea || falta || !!fc;
-    $('#pub-nota').textContent = !E.dest ? 'Elige dónde guardarlo.' : bloquea ? (E.rs && E.rs.origen ? 'Hay algo en rojo en el archivo del organizador. Pide que lo corrija o que lo exporte otra vez y vuelve a elegirlo, o guarda solo el archivo.' : 'Corrige lo que se marca en rojo en la Hoja de resumen, guárdala y elígela otra vez, o guarda solo el archivo.') : falta ? 'Marca las casillas para poder publicar.' : fc;
+    const mal = nombresEscritosMal();
+    $('#publicar').disabled = !E.dest || bloquea || falta || !!fc || mal;
+    $('#pub-nota').textContent = mal ? 'Corrige el nombre que has escrito en «Nombres de los jugadores».' : !E.dest ? 'Elige dónde guardarlo.' : bloquea ? (E.rs && E.rs.origen ? 'Hay algo en rojo en el archivo del organizador. Pide que lo corrija o que lo exporte otra vez y vuelve a elegirlo, o guarda solo el archivo.' : 'Corrige lo que se marca en rojo en la Hoja de resumen, guárdala y elígela otra vez, o guarda solo el archivo.') : falta ? 'Marca las casillas para poder publicar.' : fc;
   }
   async function publicarResumen() {
     const boton = $('#publicar');
     const clave = E.dest, ahora = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const j = { ...E.json, publicado: ahora }, id = j.torneo.id, nn = String(j.jornada.numero).padStart(2, '0');
+    const j = { ...RS.construir(rsConNombres(), null), publicado: ahora }, id = j.torneo.id, nn = String(j.jornada.numero).padStart(2, '0');
     const msg = `${clave === 'web' ? 'Publicar' : 'Borrador'} ${id}: clasificación ${E.rs && E.rs.final === false ? 'intermedia' : 'final'}`;
+    const plan = planNombres();
     boton.disabled = true;
     const pasos = [
       { txt: `Escribir jornada_${nn}.json`, fn: () => M.poner(clave, `datos/${id}/jornada_${nn}.json`, C.aTexto(j), msg) },
@@ -1311,7 +1545,7 @@
       { txt: 'Escribir indice.json', fn: async () => { const i = await M.leer(clave, 'datos/indice.json'); await M.poner(clave, 'datos/indice.json', C.aTexto(C.indiceNuevo(i && i.json, j)), msg); } },
     ];
     const final = clave === 'web' ? 'Publicado. La web lo mostrará en uno o dos minutos.' : 'Guardado como borrador. Solo lo ves tú, con el token de este navegador.';
-    const ok = await correr([...pasos, ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(final), async () => {
+    const ok = await correr([...pasos, ...pasosNombres(plan), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
       refrescarArchivos();
       poner($('#resultado'), el('a', { href: clave === 'web' ? `torneo.html?t=${encodeURIComponent(id)}` : `torneo.html?t=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' }, clave === 'web' ? 'Abrir el campeonato en la web' : 'Ver el borrador'));
       $('#resultado').hidden = false;
