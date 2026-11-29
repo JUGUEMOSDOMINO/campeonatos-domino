@@ -304,16 +304,6 @@
       return true;
     });
   }
-  /* El Excel más reciente de entregables/del_arbitro/ranking-fvd/ (Ranking_FVD_AAAA-AA.xlsx) → { nombre, bytes } o null. Solo lee. */
-  async function rankingDelArbitro() {
-    const arbol = await llamar('prog', ARBOL_OK);
-    const cand = ((arbol && arbol.tree) || []).filter((t) => t.type === 'blob').map((t) => ({ t, m: /^entregables\/del_arbitro\/ranking-fvd\/Ranking_FVD_(\d{4})-(\d{2})\.xlsx$/.exec(t.path) }))
-      .filter((x) => x.m).sort((a, b) => (b.m[1] + b.m[2]).localeCompare(a.m[1] + a.m[2]));
-    if (!cand.length) return null;
-    const r = await llamar('prog', `/git/blobs/${cand[0].t.sha}`);
-    return { nombre: cand[0].t.path.split('/').pop(), bytes: bytesDe((r && r.content) || '') };
-  }
-
   /* Plan para guardar el original en entregables/del_arbitro/<categoría>/ y añadir su línea a DESCARGAS.md, en su categoría. */
   function planCopia(bytes, nombre, categoria, descripcion) {
     const A = AR();
@@ -328,14 +318,25 @@
       paso('Añadir su línea a DESCARGAS.md', () => anotarLinea(linea)),
     ] };
   }
-  /* El Excel del ranking de la temporada más reciente que haya en entregables/ranking/ → { nombre, bytes } o null. */
-  async function rankingDeEntregables() {
-    const arbol = await llamar('prog', ARBOL_OK);
-    const cand = ((arbol && arbol.tree) || []).filter((t) => t.type === 'blob').map((t) => ({ t, m: /^entregables\/ranking\/Ranking_FVD_(\d{4})-(\d{2})\.xlsx$/.exec(t.path) }))
+  /* El Excel del ranking de la temporada más reciente que case con `re` en el árbol de entregables/ → { nombre, bytes } o null. Solo lee. */
+  async function excelMasReciente(arbol, re) {
+    const cand = ((arbol && arbol.tree) || []).filter((t) => t.type === 'blob').map((t) => ({ t, m: re.exec(t.path) }))
       .filter((x) => x.m).sort((a, b) => (b.m[1] + b.m[2]).localeCompare(a.m[1] + a.m[2]));
     if (!cand.length) return null;
     const r = await llamar('prog', `/git/blobs/${cand[0].t.sha}`);
     return { nombre: cand[0].t.path.split('/').pop(), bytes: bytesDe((r && r.content) || '') };
+  }
+  const RANKING_ARBITRO = /^entregables\/del_arbitro\/ranking-fvd\/Ranking_FVD_(\d{4})-(\d{2})\.xlsx$/, RANKING_COPIA = /^entregables\/ranking\/Ranking_FVD_(\d{4})-(\d{2})\.xlsx$/;
+  const rankingDelArbitro = async () => excelMasReciente(await llamar('prog', ARBOL_OK), RANKING_ARBITRO);       // el bueno: el que sube y mantiene el árbitro
+  const rankingDeEntregables = async () => excelMasReciente(await llamar('prog', ARBOL_OK), RANKING_COPIA);       // una copia antigua del programa
+  /* Un único sitio decide qué Excel del ranking usa el panel (buscar jugadores, primer relleno, formas de cada torneo): el del árbitro y, solo si no existe, la copia de entregables/ranking/,
+     marcada con copiaAntigua para avisar en pantalla de que puede no estar al día. → { nombre, bytes, copiaAntigua } o null. Una sola consulta del árbol. */
+  async function rankingExcel() {
+    const arbol = await llamar('prog', ARBOL_OK);
+    const a = await excelMasReciente(arbol, RANKING_ARBITRO);
+    if (a) return { ...a, copiaAntigua: false };
+    const b = await excelMasReciente(arbol, RANKING_COPIA);
+    return b ? { ...b, copiaAntigua: true } : null;
   }
 
   /* ---------- torneos ---------- */
@@ -527,7 +528,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);
