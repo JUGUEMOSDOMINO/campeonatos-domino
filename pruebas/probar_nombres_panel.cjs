@@ -204,7 +204,9 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   const rkj = (api.json('borr', 'datos/ranking-ejemplo/actual.json') || api.json('web', 'datos/ranking-ejemplo/actual.json'));
   assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => [f.nombre, f.apellido1, f.licencia]), [['Matilde', 'Ruiz', '46/ 0921'], ['Pau', 'Vidal', '46/ 0922'], ['Lola', 'Mora', '46/ 0923'], ['Eloy', 'Sanz', '46/ 0924']]);
   assert.strictEqual(rkj.version, '1.5', 'con otras formas del nombre el ranking sale en 1.5');
-  assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => f.otros_nombres || null), [[{ nombre: 'Mati Ruiz', campeonatos: ['Torneo D de Ejemplo'] }, { nombre: 'Maty Ruiz', campeonatos: ['Torneo C de Ejemplo', 'Torneo B de Ejemplo'] }], null, [{ nombre: 'Lolita Mora', campeonatos: ['Otra mesa'] }], null]);
+  const tres = ['Torneo D de Ejemplo', 'Torneo C de Ejemplo', 'Torneo B de Ejemplo'];
+  assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => f.otros_nombres || null), [[{ nombre: 'Mati Ruiz', campeonatos: ['Torneo D de Ejemplo'] }, { nombre: 'Maty Ruiz', campeonatos: ['Torneo C de Ejemplo', 'Torneo B de Ejemplo'] }],
+    [{ nombre: 'Pau Vidal Soler', campeonatos: tres }], [{ nombre: 'Lola Mora Pons', campeonatos: tres }, { nombre: 'Lolita Mora', campeonatos: ['Otra mesa'] }], null]);   // cada forma tal como se registró, con segundo apellido
   assert(api.putsProg.slice(antes).every((x) => !/nombres_jugadores/.test(x.ruta)), 'sin cambios, no se toca el archivo de nombres');
   bien('en el ranking, cada jugador sale con el nombre del archivo (el último registro, o el fijado: «Matilde»), unido por licencia, con sus otras formas (contrato 1.5); el archivo de nombres no se toca si no cambia');
 
@@ -262,9 +264,10 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
     assert(d2.jugadores.J0003.formas.some((x) => x.t === 'Lola Mora' && x.c === 'Otro torneo'), 'lo que ya había se queda');
     assert(web2(e.api).every((x) => !/nombres/i.test(x.ruta)), 'el archivo de nombres no va a la web');
     assert.strictEqual(rk.version, '1.5', 'con otras formas el ranking sale en 1.5');
-    assert.deepStrictEqual(rk.ranking[0].otros_nombres, fijado ? [{ nombre: 'Maty Ruiz', campeonatos: ['Propio de ejemplo'] }] : [{ nombre: 'Matilde Ruiz', campeonatos: ['Access de ejemplo'] }]);
-    assert(rk.ranking.slice(1).every((f) => !('otros_nombres' in f)), 'solo lleva el campo quien tiene otras formas (Pau Vidal Gil es «Pau Vidal»)');
-    const ot = JSON.stringify(rk.ranking.map((f) => f.otros_nombres || null)); assert(!ot.includes('Soler') && !ot.includes('Pepe'), 'ni segundo apellido ni «no federado» en las otras formas');
+    assert.deepStrictEqual(rk.ranking[0].otros_nombres, fijado ? [{ nombre: 'Maty Ruiz', campeonatos: ['Propio de ejemplo'] }, { nombre: 'Matilde Ruiz Soler', campeonatos: ['Access de ejemplo'] }] : [{ nombre: 'Matilde Ruiz Soler', campeonatos: ['Access de ejemplo'] }]);
+    assert(rk.ranking.slice(1).every((f) => !('otros_nombres' in f)), 'solo lleva el campo quien tiene otras formas ');
+    const ot = JSON.stringify(rk.ranking.map((f) => f.otros_nombres || null)); assert(!ot.includes('Pepe'), 'ningún «no federado» en las otras formas');
+    assert(rk.ranking.every((f) => !/Soler/.test(f.nombre) && !/Soler/.test(f.apellido1 || '') || f.apellido1 === 'Soler'), 'fuera de otros_nombres, el ranking sigue con nombre y primer apellido');
     const claro = JSON.stringify([...e.api.repos.web.values()].map((x) => x.texto.toString())); assert(!/Maty R|Matilde Ruiz/.test(claro), 'en la web, el JSON va cifrado');
     bien(fijado ? 'con un nombre fijado a mano, el ranking lo mantiene; las formas de los dos torneos se guardan igual (con su campeonato y fecha)'
       : 'torneo de Access del 1/10 («Matilde Ruiz Soler») y torneo de sus programas del 1/11 («Maty Ruiz»): el ranking sale «Maty Ruiz» y el archivo guarda las dos formas con su campeonato; el plan dice «Se guardan 3 formas nuevas»');

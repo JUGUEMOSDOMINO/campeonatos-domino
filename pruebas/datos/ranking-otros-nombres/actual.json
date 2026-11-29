@@ -105,7 +105,7 @@
    "abandonos": [],
    "otros_nombres": [
     {
-     "nombre": "Anabel Roig",
+     "nombre": "Anabel Roig Soler",
      "campeonatos": [
       "2º TORNEO DE PRUEBA",
       "1º EJEMPLO DE VERANO"
@@ -142,7 +142,15 @@
     1000,
     null
    ],
-   "abandonos": []
+   "abandonos": [],
+   "otros_nombres": [
+    {
+     "nombre": "Marta Puig Gil",
+     "campeonatos": [
+      "2º TORNEO DE PRUEBA"
+     ]
+    }
+   ]
   },
   {
    "puesto": 3,
@@ -195,7 +203,7 @@
    "abandonos": [],
    "otros_nombres": [
     {
-     "nombre": "María Ángeles Fernández-Villaverde",
+     "nombre": "María Ángeles Fernández-Villaverde Castelló",
      "campeonatos": [
       "4º NAVIDAD - CLUB SEGLE XXI"
      ]

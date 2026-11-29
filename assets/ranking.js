@@ -5,8 +5,7 @@
 (function (raiz) {
   'use strict';
 
-  // 1.5: cada jugador puede llevar `otros_nombres`: las otras formas en que se registró (distintas del nombre que sale en el ranking), [{ nombre, campeonatos: [...] }], solo nombre de pila y primer
-  // apellido, nunca «no federado». Es opcional: un ranking 1.4 (sin el campo) se ve igual. Lo añade el panel al publicar (assets/nombres.js); la hoja WEB del Excel no lo trae.
+  // 1.5: cada jugador puede llevar `otros_nombres`: las otras formas en que se registró (distintas del nombre que sale en el ranking), [{ nombre, campeonatos: [...] }], tal como se registró (con segundo apellido si lo puso), nunca «no federado». Es opcional: un ranking 1.4 (sin el campo) se ve igual. Lo añade el panel al publicar (assets/nombres.js); la hoja WEB del Excel no lo trae.
   // 1.4: cada jugador lleva `abandonos`: los torneos (posición en `torneos`, desde 0) en que no puntuó por abandono o expulsión (caso 9 del reglamento). Es opcional al leer: los rankings ya
   // publicados en 1.3 no lo traen y se ven igual. Su compañero, que no abandonó, puntúa con normalidad.
   // 1.3: las plazas para el Campeonato de España por parejas son tres: SP (4 jugadores de las 2 primeras parejas), Open (2 de la pareja ganadora) y ranking (6, individuales). plaza_sp y
@@ -108,7 +107,7 @@
         const o = f.otros_nombres, txt = (x, max) => typeof x === 'string' && x.length <= max;
         if (!Array.isArray(o) || o.length > MAX_OTROS || !o.every((x) => x && typeof x === 'object' && Object.keys(x).sort().join() === 'campeonatos,nombre' && txt(x.nombre, 400) && x.nombre !== '' && Array.isArray(x.campeonatos) && x.campeonatos.length <= MAX_OTROS && x.campeonatos.every((c) => txt(c, 120))))
           add('VR0', `Fila ${n}: las otras formas del nombre no tienen la forma esperada.`);
-        else if (o.some((x) => x.nombre.length > 60 || /\d|@/.test(x.nombre))) add('VR2', `Fila ${n}: una otra forma del nombre lleva cifras, «@» o más de 60 letras.`);
+        else if (o.some((x) => x.nombre.length > 80 || /\d|@/.test(x.nombre))) add('VR2', `Fila ${n}: una otra forma del nombre lleva cifras, «@» o más de 80 letras.`);
       }
       for (const k of f.abandonos || []) if (!(Number.isInteger(k) && k >= 0 && k < d.torneos.length && d.torneos[k].cargado && f.puntos[k] === 0)) add('VR7', `Fila ${n}: la marca de abandono no es de un torneo jugado en el que puntuó 0.`);
       const mejores = f.puntos.map((p) => p || 0).sort((a, b) => b - a).slice(0, t.n_mejores).reduce((a, b) => a + b, 0);

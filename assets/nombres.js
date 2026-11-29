@@ -180,11 +180,12 @@
   /* ---------- el ranking ---------- */
   const licNum = (l) => { const m = /(\d{1,4})\s*$/.exec(String(l == null ? '' : l)); return m ? +m[1] : null; };
   // Las otras formas del nombre de un jugador: las que se ven distintas del nombre que sale en el ranking, cada una con los campeonatos donde salió así, la más reciente primero.
-  // Se publican como la web enseña un nombre (nombre de pila y primer apellido): el segundo apellido no sale. Los «no federados» no están en `jugadores`, así que nunca entran.
+  // Cada forma se publica tal como se registró el jugador (con segundo apellido si lo puso: lo eligió él al inscribirse; excepción de Jeel, solo para este campo dentro del JSON cifrado del ranking).
+  // Las que solo difieren en tildes, mayúsculas o espacios son una. Los «no federados» no están en `jugadores`, así que nunca entran.
   function otrosNombres(d, cod, n, a) {
     const j = d.jugadores[cod], propio = norm(`${n} ${a || ''}`), por = new Map();
     for (const x of (j && j.formas) || []) {
-      const nombre = `${x.n} ${x.a || ''}`.trim(), k = norm(nombre);
+      const nombre = x.t.trim().replace(/\s+/g, ' '), k = norm(nombre);
       if (!k || k === propio) continue;
       const p = por.get(k) || por.set(k, { nombre, f: '', cs: [] }).get(k);
       p.cs.push({ c: x.c, f: x.f || '' }); if ((x.f || '') >= p.f) { p.f = x.f || ''; p.nombre = nombre; }

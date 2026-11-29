@@ -309,6 +309,8 @@ console.log('Ranking FVD (contrato 1.4, assets/ranking.js)');
     const x = JSON.parse(JSON.stringify(r)); x.doc.version = '1.5';
     x.doc.ranking[0].otros_nombres = [{ nombre: 'Maty R.', campeonatos: ['5º VENTA DEL MORO', '2º CULLERA'] }];
     assert.deepStrictEqual(R.validar(x, {}), []);
+    x.doc.ranking[0].otros_nombres = [{ nombre: 'Matilde Ruiz Soler', campeonatos: ['2º CULLERA'] }, { nombre: 'M'.repeat(80), campeonatos: [] }];   // con segundo apellido, hasta 80 letras
+    assert.deepStrictEqual(R.validar(x, {}), []);
     assert.strictEqual('otros_nombres' in r.doc.ranking[0], false);
     assert.deepStrictEqual(R.validar(r, {}), []);
   });
