@@ -3,7 +3,10 @@
    «Archivos», programas-domino (privado) en entregables/. En campeonatos-domino y borradores solo se escribe en datos/indice.json, datos/clave.json y
    datos/<id>/(jornada_NN|actual).json o normativa.pdf.cifrado, con id validado, y solo se borra en ellos lo de un campeonato (datos/<id>/jornada_NN.json, actual.json o la normativa):
    al ocultar (de la web), al eliminar y al publicar un borrador (de borradores, después de copiarlo a la web). En programas-domino solo se lee entregables/ y solo se escribe
-   entregables/del_arbitro/<archivo> y entregables/DESCARGAS.md; no se borra nada. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
+   entregables/del_arbitro/<archivo> y entregables/DESCARGAS.md; no se borra nada. Además, y solo con las funciones guardarNombres y anotarNombresEnDescargas, el archivo de nombres de los
+   jugadores (entregables/del_arbitro/ranking-fvd/nombres_jugadores.json, ruta exacta): solo en programas-domino, solo en main, con el sha de lo que se leyó (si otra mesa guardó mientras tanto,
+   se relee, se vuelven a aplicar las mismas operaciones y se reintenta una vez; si vuelve a chocar, se avisa), nunca a campeonatos-domino ni a borradores, ni entero ni a trozos ni dentro de un JSON
+   de campeonato, y «Subir archivo» no puede sustituirlo. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
    Todo lo que va a campeonatos-domino (público) sale cifrado con la contraseña de la web (assets/cifra.js); los borradores, en claro. */
 (function (raiz) {
   'use strict';
@@ -23,6 +26,9 @@
   // Las carpetas de categoría son las de Archivos.carpetaDe(CATEGORIAS_SUBIR) (assets/archivos.js); «mantenimiento» no está: no se sube ahí. probar_archivos.cjs vigila que coincidan.
   const PROG_ESCRIBIR = /^entregables\/(del_arbitro\/(programas-de-campeonato|ranking-fvd|rankings-publicados|torneos|manuales-y-guias|otros)\/(?!\.{1,2}$)[^/\\?#%]+|DESCARGAS\.md)$/;
   const ARBOL_OK = '/git/trees/main?recursive=1';
+  // El archivo de nombres de los jugadores (formato en assets/nombres.js): ruta exacta, solo en programas-domino. Lleva nombres reales y no sale nunca de ese repositorio privado.
+  const NOMBRES_RUTA = 'entregables/del_arbitro/ranking-fvd/nombres_jugadores.json';
+  const NOMBRES_DESCARGA = 'Nombres de los jugadores: cómo se registró cada uno en cada campeonato y qué nombre sale en el ranking. Lo escribe la mesa de control. Lleva nombres reales: no lo subas a ninguna web pública.';
   const GRAFQL = Symbol('graphql'); // marca privada (no sale de este archivo): la única consulta GraphQL permitida (fechas de los archivos de programas-domino), por POST a /graphql
   const POR_CONSULTA = 50;   // rutas por consulta GraphQL
   const BLOB_OK = /^\/git\/blobs\/[0-9a-f]{40}$/; // archivos de más de 1 MB: la API de contenidos no trae el contenido
@@ -261,12 +267,50 @@
       return llamar('prog', '/contents/entregables/DESCARGAS.md', { method: 'PUT', body: JSON.stringify(cuerpo) });
     });
   }
+  /* ---------- el archivo de nombres de los jugadores (programas-domino, privado) ---------- */
+  const NM = () => raiz.Nombres;
+  const dañado = () => new ErrorGH(0, 'El archivo de nombres de los jugadores de programas-domino está dañado o no es el que espero. No lo toco: avisa a quien mantiene la web.', 'prog');
+  /* → { sha, datos } o null si aún no existe. */
+  async function leerNombres() {
+    const f = await leerArchivo('prog', NOMBRES_RUTA);
+    if (!f) return null;
+    const l = NM().leer(f.texto);
+    if (l.error) throw dañado();
+    return { sha: f.sha, datos: l.datos };
+  }
+  /* Aplica `ops` (assets/nombres.js) sobre lo último que haya y lo escribe con el sha de lo que leyó. Si otra mesa guardó entre medias (409 o 422), relee, vuelve a aplicar las mismas operaciones
+     y lo intenta una vez más; si vuelve a chocar, lanza el error («Alguien ha cambiado el archivo a la vez…») y no deja nada a medias. → { datos, creado, reintentado }. */
+  async function guardarNombres(ops) {
+    for (let intento = 0; ; intento++) {
+      const f = await leerArchivo('prog', NOMBRES_RUTA);
+      let base = NM().vacio();
+      if (f) { const l = NM().leer(f.texto); if (l.error) throw dañado(); base = l.datos; }
+      const datos = NM().aplicar(base, ops);
+      const cuerpo = { message: 'Nombres de los jugadores', content: aBase64(NM().aTexto(datos)), branch: RAMA, author: AUTOR, committer: AUTOR };
+      if (f) cuerpo.sha = f.sha;
+      try { await llamar('prog', `/contents/${NOMBRES_RUTA}`, { method: 'PUT', body: JSON.stringify(cuerpo) }); return { datos, creado: !f, reintentado: intento > 0 }; }
+      catch (e) { if (!choque(e) || intento) throw e; }
+    }
+  }
+  /* Su línea en entregables/DESCARGAS.md, en «Ranking FVD», con la fecha de hoy. Si ya está con esa fecha, no escribe. */
+  async function anotarNombresEnDescargas(fecha) {
+    return conReintentos(async () => {
+      const d = await leerArchivo('prog', 'entregables/DESCARGAS.md');
+      const ruta = NOMBRES_RUTA.replace(/^entregables\//, '');
+      if (d && AR().leerDescargas(d.texto).some((x) => x.ruta === ruta && x.fecha === fecha)) return false;
+      const cuerpo = { message: `Descargas: línea de ${ruta}`, content: aBase64(AR().conLinea(d && d.texto, ruta, NOMBRES_DESCARGA, fecha, 'Ranking FVD')), branch: RAMA, author: AUTOR, committer: AUTOR };
+      if (d) cuerpo.sha = d.sha;
+      await llamar('prog', '/contents/entregables/DESCARGAS.md', { method: 'PUT', body: JSON.stringify(cuerpo) });
+      return true;
+    });
+  }
   /* Plan para guardar el original en entregables/del_arbitro/<categoría>/ y añadir su línea a DESCARGAS.md, en su categoría. */
   function planCopia(bytes, nombre, categoria, descripcion) {
     const A = AR();
     if (!A.nombreValido(nombre)) throw new ErrorGH(0, 'El nombre del archivo no vale: sin barras, dos puntos, comillas, «?», «#» ni «%», y sin empezar por un punto.', 'prog');
     if (!bytes.length || bytes.length > A.MAX_SUBIDA) throw new ErrorGH(0, 'Ese archivo está vacío o es demasiado grande.', 'prog');
     if (!A.CATEGORIAS_SUBIR.includes(categoria)) throw new ErrorGH(0, 'Elige la categoría del archivo: es obligatoria.', 'prog');
+    if (rutaCopia(categoria, nombre) === NOMBRES_RUTA.replace(/^entregables\//, '')) throw new ErrorGH(0, 'Ese nombre es el del archivo de nombres de los jugadores, que escribe la mesa de control sola. Cambia el nombre del archivo para guardarlo.', 'prog');
     if (!A.descripcionValida(descripcion)) throw new ErrorGH(0, 'Escribe qué es el archivo: la descripción es obligatoria.', 'prog');
     const ruta = rutaCopia(categoria, nombre), linea = { ruta, descripcion, fecha: A.fechaHoy(), categoria };
     return { ruta, pasos: [
@@ -274,14 +318,25 @@
       paso('Añadir su línea a DESCARGAS.md', () => anotarLinea(linea)),
     ] };
   }
-  /* El Excel del ranking de la temporada más reciente que haya en entregables/ranking/ → { nombre, bytes } o null. */
-  async function rankingDeEntregables() {
-    const arbol = await llamar('prog', ARBOL_OK);
-    const cand = ((arbol && arbol.tree) || []).filter((t) => t.type === 'blob').map((t) => ({ t, m: /^entregables\/ranking\/Ranking_FVD_(\d{4})-(\d{2})\.xlsx$/.exec(t.path) }))
+  /* El Excel del ranking de la temporada más reciente que case con `re` en el árbol de entregables/ → { nombre, bytes } o null. Solo lee. */
+  async function excelMasReciente(arbol, re) {
+    const cand = ((arbol && arbol.tree) || []).filter((t) => t.type === 'blob').map((t) => ({ t, m: re.exec(t.path) }))
       .filter((x) => x.m).sort((a, b) => (b.m[1] + b.m[2]).localeCompare(a.m[1] + a.m[2]));
     if (!cand.length) return null;
     const r = await llamar('prog', `/git/blobs/${cand[0].t.sha}`);
     return { nombre: cand[0].t.path.split('/').pop(), bytes: bytesDe((r && r.content) || '') };
+  }
+  const RANKING_ARBITRO = /^entregables\/del_arbitro\/ranking-fvd\/Ranking_FVD_(\d{4})-(\d{2})\.xlsx$/, RANKING_COPIA = /^entregables\/ranking\/Ranking_FVD_(\d{4})-(\d{2})\.xlsx$/;
+  const rankingDelArbitro = async () => excelMasReciente(await llamar('prog', ARBOL_OK), RANKING_ARBITRO);       // el bueno: el que sube y mantiene el árbitro
+  const rankingDeEntregables = async () => excelMasReciente(await llamar('prog', ARBOL_OK), RANKING_COPIA);       // una copia antigua del programa
+  /* Un único sitio decide qué Excel del ranking usa el panel (buscar jugadores, primer relleno, formas de cada torneo): el del árbitro y, solo si no existe, la copia de entregables/ranking/,
+     marcada con copiaAntigua para avisar en pantalla de que puede no estar al día. → { nombre, bytes, copiaAntigua } o null. Una sola consulta del árbol. */
+  async function rankingExcel() {
+    const arbol = await llamar('prog', ARBOL_OK);
+    const a = await excelMasReciente(arbol, RANKING_ARBITRO);
+    if (a) return { ...a, copiaAntigua: false };
+    const b = await excelMasReciente(arbol, RANKING_COPIA);
+    return b ? { ...b, copiaAntigua: true } : null;
   }
 
   /* ---------- torneos ---------- */
@@ -473,7 +528,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingDeEntregables, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -9,24 +9,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mesa de control · Campeonatos de dominó</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2018%2032%27%3E%3Crect%20x=%271%27%20y=%271%27%20width=%2716%27%20height=%2730%27%20rx=%274%27%20fill=%27%230c3a38%27/%3E%3Cpath%20d=%27M1%2016h16%27%20stroke=%27%23fff%27%20stroke-width=%271.6%27/%3E%3Ccircle%20cx=%279%27%20cy=%278.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%275.3%27%20cy=%2719.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%2712.7%27%20cy=%2719.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%279%27%20cy=%2723.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%275.3%27%20cy=%2727.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%2712.7%27%20cy=%2727.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/estilo.css?v=20261128b">
-<script src="assets/xlsx.mini.min.js?v=20261128b" defer></script>
-<script src="assets/contrato.js?v=20261128b" defer></script>
-<script src="assets/ranking.js?v=20261128b" defer></script>
-<script src="assets/resumen.js?v=20261128b" defer></script>
-<script src="assets/formato.js?v=20261128b" defer></script>
-<script src="assets/clasifpdf.js?v=20261128b" defer></script>
-<script src="assets/clasifaccess.js?v=20261128b" defer></script>
-<script src="assets/columnas.js?v=20261128b" defer></script>
-<script src="assets/leerpdf.js?v=20261128b" defer></script>
-<script src="assets/partidas.js?v=20261128b" defer></script>
-<script src="assets/palabras.js?v=20261128b" defer></script>
-<script src="assets/cifra.js?v=20261128b" defer></script>
-<script src="assets/mesa.js?v=20261128b" defer></script>
-<script src="assets/web.js?v=20261128b" defer></script>
-<script src="assets/espera.js?v=20261128b" defer></script>
-<script src="assets/archivos.js?v=20261128b" defer></script>
-<script src="assets/publicar.js?v=20261128b" defer></script>
+<link rel="stylesheet" href="assets/estilo.css?v=20261128c">
+<script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
+<script src="assets/contrato.js?v=20261128c" defer></script>
+<script src="assets/ranking.js?v=20261128c" defer></script>
+<script src="assets/resumen.js?v=20261128c" defer></script>
+<script src="assets/formato.js?v=20261128c" defer></script>
+<script src="assets/clasifpdf.js?v=20261128c" defer></script>
+<script src="assets/clasifaccess.js?v=20261128c" defer></script>
+<script src="assets/columnas.js?v=20261128c" defer></script>
+<script src="assets/leerpdf.js?v=20261128c" defer></script>
+<script src="assets/nombres.js?v=20261128c" defer></script>
+<script src="assets/partidas.js?v=20261128c" defer></script>
+<script src="assets/palabras.js?v=20261128c" defer></script>
+<script src="assets/cifra.js?v=20261128c" defer></script>
+<script src="assets/mesa.js?v=20261128c" defer></script>
+<script src="assets/web.js?v=20261128c" defer></script>
+<script src="assets/espera.js?v=20261128c" defer></script>
+<script src="assets/archivos.js?v=20261128c" defer></script>
+<script src="assets/publicar.js?v=20261128c" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -95,6 +96,7 @@
   <section class="paso" id="paso-publicar" aria-labelledby="t-pub" hidden>
     <h2 id="t-pub">7. Confirmar</h2>
     <div id="copia"></div>
+    <div id="nombres-plan" aria-live="polite"></div>
     <div class="acciones"><button class="boton" id="publicar" type="button" disabled>Publicar en la web</button><button class="boton sec" id="guardar-solo" type="button" hidden>Guardar solo el archivo</button><button class="boton sec" id="cancelar" type="button">Cancelar</button><span id="pub-nota" class="nota sin-margen"></span></div>
     <pre class="registro" id="registro" hidden></pre>
     <div class="acciones" id="reintento" hidden></div>
