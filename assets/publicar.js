@@ -1021,7 +1021,8 @@
     n.opsExcel = NM.desdeExcel(wb, XLSX, LP, { faltan: true }).ops;
     n.datosRanking = NM.aplicar(n.datos, n.opsExcel);
     const r = NM.aplicarARanking(E.rk.doc, E.rk.ix, n.datosRanking);
-    E.rk.doc = r.doc; E.rk.cambios = r.cambios;
+    // Con otras formas del nombre el JSON es del contrato 1.5; sin ninguna se queda como lo trae el Excel (1.4)
+    E.rk.doc = r.doc.ranking.some((f) => f.otros_nombres) ? { ...r.doc, version: '1.5' } : r.doc; E.rk.cambios = r.cambios;
   }
   function nombresRankingUI() {
     const n = E.nom, c = E.rk.cambios || [];

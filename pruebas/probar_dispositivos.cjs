@@ -85,7 +85,14 @@ function cabecerasEnteras() {
       const t = th.textContent.trim();
       const r = document.createRange(); r.selectNodeContents(th);
       const lineas = new Set([...r.getClientRects()].filter((q) => q.width).map((q) => Math.round(q.top / 4)));
-      if (lineas.size > 1) f.push(`(g) ${donde}: el título «${t}» se parte en ${lineas.size} líneas`);
+      // en el ranking, el título de un torneo puede ocupar dos líneas (decisión del árbitro, 29/11), partido entre palabras; los demás, una
+      const tope = tabla.classList.contains('rk') && th.classList.contains('tor') ? 2 : 1;
+      if (lineas.size > tope) f.push(`(g) ${donde}: el título «${t}» se parte en ${lineas.size} líneas (máximo ${tope})`);
+      if (tope === 2) for (const m of t.matchAll(/\S+/g)) {                       // ninguna palabra partida: cada palabra ocupa un solo rectángulo
+        const w = document.createRange(), nodo = th.firstChild; w.setStart(nodo, m.index); w.setEnd(nodo, m.index + m[0].length);
+        if (new Set([...w.getClientRects()].filter((q) => q.width).map((q) => Math.round(q.top))).size > 1) f.push(`(g) ${donde}: la palabra «${m[0]}» del título «${t}» se parte a mitad`);
+      }
+      if (/…|\.\.\./.test(t) || getComputedStyle(th).textOverflow === 'ellipsis') f.push(`(g) ${donde}: el título «${t}» lleva puntos suspensivos`);
       if (th.scrollWidth > th.clientWidth) f.push(`(g) ${donde}: el título «${t}» se corta (${th.scrollWidth} > ${th.clientWidth})`);
     }
     const fijas = (tr) => [...tr.children].slice(0, 3);
@@ -113,6 +120,27 @@ function cabecerasEnteras() {
     caja.scrollLeft = 0;
   });
   return [...new Set(f)];
+}
+
+// (E) ranking: el título de un torneo largo ocupa dos líneas (ni una ni tres), uno corto una, y Puesto, Jugador, Licencia, Total y Plaza, una
+function titulosTorneo() {
+  const f = [], tabla = document.querySelector('table.rk'); if (!tabla) return ['(E) no hay tabla del ranking'];
+  const lineas = (th) => { const r = document.createRange(); r.selectNodeContents(th); return new Set([...r.getClientRects()].filter((q) => q.width).map((q) => Math.round(q.top / 4))).size; };
+  for (const th of tabla.querySelectorAll('thead th')) {
+    const t = th.textContent.trim(), n = lineas(th);
+    if (th.classList.contains('tor') ? t === '4º NAVIDAD - CLUB SEGLE XXI' && n !== 2 || t === 'Open' && n !== 1 || n > 2 : n !== 1) f.push(`(E) el título «${t}» ocupa ${n} líneas`);
+  }
+  return f;
+}
+// (F) la ficha enseña «También aparece como: …» si hay otras formas del nombre, y no cambia nada si no las hay; con 320 px no se corta (lo comprueba revisar)
+function otrasFormas(esperado) {
+  const p = document.querySelector('#ficha .otros-nombres'), f = [];
+  if (esperado === null) { if (p) f.push(`(F) sale «${p.textContent}» y el jugador no tiene otras formas`); return f; }
+  if (!p) return ['(F) falta la línea «También aparece como»'];
+  if (p.textContent !== esperado) f.push(`(F) la línea dice «${p.textContent}» y tendría que decir «${esperado}»`);
+  if (p.scrollWidth > p.clientWidth + 1) f.push('(F) la línea se corta');
+  if (p.querySelector('[style], script')) f.push('(F) la línea lleva style o script');
+  return f;
 }
 
 // (d') en el ranking se llega desplazando hasta la última columna (CE) y puesto, jugador y licencia siguen fijos y a la vista
@@ -212,7 +240,7 @@ function llegaAPuntC() {
     const pg = await ctx.newPage();
     const mira = async (donde, extra) => {
       n++;
-      const f = [...await pg.evaluate(revisar), ...await pg.evaluate(cabecerasEnteras), ...(await Promise.all([].concat(extra || []).map((e) => pg.evaluate(e)))).flat()];
+      const f = [...await pg.evaluate(revisar), ...await pg.evaluate(cabecerasEnteras), ...(await Promise.all([].concat(extra || []).map((e) => (Array.isArray(e) ? pg.evaluate(e[0], e[1]) : pg.evaluate(e))))).flat()];
       for (const x of f) fallos.push(`${w}x${h} · ${donde} · ${x}`);
     };
 
@@ -237,7 +265,20 @@ function llegaAPuntC() {
     await pg.goto(`${base}/ranking.html?${D}&r=ranking-ejemplo`); await pg.waitForSelector('table.rk');
     await mira('ranking', [llegaACE, rankingAjustado]);
     await pg.click('.nombre-rk:text("Fernández-Villaverde")'); await pg.waitForSelector('#ficha:not([hidden])');
-    await mira('ranking · ficha');
+    await mira('ranking · ficha', [[otrasFormas, null]]);                          // un ranking publicado antes, sin el campo, se ve igual
+    // contrato 1.5: otras formas del nombre en la ficha, y un torneo de nombre largo en dos líneas
+    await pg.goto(`${base}/ranking.html?${D}&r=ranking-otros-nombres`); await pg.waitForSelector('table.rk');
+    await mira('ranking con títulos de torneo largos', [llegaACE, rankingAjustado, titulosTorneo]);
+    await pg.click('table.rk .nombre-rk:text-is("Ana Roig")'); await pg.waitForSelector('#ficha:not([hidden])');
+    await mira('ranking · ficha con otras formas', [[otrasFormas, 'También aparece como: Anabel Roig (2º TORNEO DE PRUEBA, 1º EJEMPLO DE VERANO), Ana R. (CAMPEONATO DE INVIERNO CON UN NOMBRE MUY LARGO PARA PANTALLAS ESTRECHAS)']]);
+    if (capt) { fs.mkdirSync(capt, { recursive: true }); await pg.locator('#ficha').screenshot({ path: `${capt}/ranking_ficha_otras_formas_${w}.png` }); }
+    await pg.click('table.rk .nombre-rk:text-is("María de los Ángeles Fernández-Villaverde")'); await pg.waitForSelector('#ficha:not([hidden])');
+    await mira('ranking · ficha de otra jugadora con otra forma', [[otrasFormas, 'También aparece como: María Ángeles Fernández-Villaverde (4º NAVIDAD - CLUB SEGLE XXI)']]);
+    await pg.click('table.rk .nombre-rk:text-is("Marta Puig")'); await pg.waitForSelector('#ficha:not([hidden])');
+    await mira('ranking · ficha sin otras formas', [[otrasFormas, null]]);
+    if (capt) { await pg.evaluate(() => { document.querySelector('#ficha').hidden = true; scrollTo(0, 0); }); await pg.screenshot({ path: `${capt}/ranking_titulos_dos_lineas_${w}.png` }); }
+    await pg.goto(`${base}/ranking.html?${D}&r=ranking-ejemplo`); await pg.waitForSelector('table.rk');
+    await mira('ranking · torneo de nombre larguísimo', [titulosTorneo]);
     // las tres plazas (SP, Open y ranking), el ranking provisional y el de las plazas vacías, con la ficha de quien tiene SP u Open
     await pg.click('table.rk .nombre-rk:text-is("Ana Roig")'); await pg.waitForSelector('#ficha:not([hidden])'); await mira('ranking · ficha con plaza SP');
     await pg.goto(`${base}/ranking.html?${D}&r=ranking-provisional`); await pg.waitForSelector('#plazas-provisionales'); await mira('ranking provisional · frase y plazas', llegaACE);

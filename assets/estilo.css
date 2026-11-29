@@ -431,7 +431,8 @@ table.rk { --f2: 7.4rem; }
   .rk th:nth-child(3), .rk td:nth-child(3) { font-size: .76rem; }
 }
 .rk td.jug { overflow-wrap: anywhere; }
-.rk th.tor { vertical-align: bottom; }
+.rk th.tor { vertical-align: bottom; white-space: normal; line-height: 1.25; max-width: 8.5rem; }
+.otros-nombres { margin: 0 0 10px; overflow-wrap: anywhere; }
 .rk td.cero { color: var(--tinta2); }
 .rk td.abandono { cursor: help; }
 .rk td.ce { text-align: center; }

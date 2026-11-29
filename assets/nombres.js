@@ -179,8 +179,21 @@
 
   /* ---------- el ranking ---------- */
   const licNum = (l) => { const m = /(\d{1,4})\s*$/.exec(String(l == null ? '' : l)); return m ? +m[1] : null; };
-  // El JSON del ranking con el nombre de cada jugador sacado del archivo de nombres. Cada fila se une con su jugador por la licencia (la fila lleva «46/ 0101»);
-  // si la licencia no está en la lista o es de dos personas, o el archivo no sabe nada de ese jugador, el nombre se queda como viene. No cambia ninguna otra cosa.
+  // Las otras formas del nombre de un jugador: las que se ven distintas del nombre que sale en el ranking, cada una con los campeonatos donde salió así, la más reciente primero.
+  // Se publican como la web enseña un nombre (nombre de pila y primer apellido): el segundo apellido no sale. Los «no federados» no están en `jugadores`, así que nunca entran.
+  function otrosNombres(d, cod, n, a) {
+    const j = d.jugadores[cod], propio = norm(`${n} ${a || ''}`), por = new Map();
+    for (const x of (j && j.formas) || []) {
+      const nombre = `${x.n} ${x.a || ''}`.trim(), k = norm(nombre);
+      if (!k || k === propio) continue;
+      const p = por.get(k) || por.set(k, { nombre, f: '', cs: [] }).get(k);
+      p.cs.push({ c: x.c, f: x.f || '' }); if ((x.f || '') >= p.f) { p.f = x.f || ''; p.nombre = nombre; }
+    }
+    return [...por.values()].sort((p, q) => q.f.localeCompare(p.f)).map((p) => ({ nombre: p.nombre,
+      campeonatos: [...new Set(p.cs.sort((u, v) => v.f.localeCompare(u.f)).map((u) => u.c))] }));
+  }
+  // El JSON del ranking con el nombre de cada jugador sacado del archivo de nombres, y sus otras formas (`otros_nombres`, opcional). Cada fila se une con su jugador por la licencia
+  // (la fila lleva «46/ 0101»); si la licencia no está en la lista o es de dos personas, o el archivo no sabe nada de ese jugador, la fila se queda como viene. No cambia ninguna otra cosa.
   function aplicarARanking(doc, ix, datos) {
     const porLic = new Map();
     for (const j of (ix && ix.jugadores) || []) for (const l of j.lics) if (typeof l.lic === 'number') (porLic.get(l.lic) || porLic.set(l.lic, []).get(l.lic)).push(j.codigo);
@@ -188,10 +201,12 @@
     const ranking = (doc.ranking || []).map((f) => {
       const cods = new Set([...(porLic.get(licNum(f.licencia)) || []), ...(f.licencia_ant == null ? [] : porLic.get(licNum(f.licencia_ant)) || [])]);
       if (cods.size !== 1) return f;
-      const nr = nombreRanking(datos, [...cods][0]);
-      if (!nr || (nr.n === f.nombre && (nr.a || null) === (f.apellido1 || null))) return f;
-      cambios.push({ puesto: f.puesto, antes: [f.nombre, f.apellido1].filter(Boolean).join(' '), despues: [nr.n, nr.a].filter(Boolean).join(' ') });
-      return { ...f, nombre: nr.n, apellido1: nr.a || null };
+      const cod = [...cods][0], nr = nombreRanking(datos, cod);
+      if (!nr) return f;
+      const g = nr.n === f.nombre && (nr.a || null) === (f.apellido1 || null) ? f : { ...f, nombre: nr.n, apellido1: nr.a || null };
+      if (g !== f) cambios.push({ puesto: f.puesto, antes: [f.nombre, f.apellido1].filter(Boolean).join(' '), despues: [nr.n, nr.a].filter(Boolean).join(' ') });
+      const otros = otrosNombres(datos, cod, nr.n, nr.a);
+      return otros.length ? { ...g, otros_nombres: otros } : g;
     });
     return { doc: { ...doc, ranking }, cambios };
   }
