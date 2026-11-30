@@ -1169,13 +1169,18 @@
   // El archivo de nombres vive en programas-domino (privado) y nunca va a la web. Se lee al reconocer el archivo, el plan lo cuenta en el paso 7 y se guarda al confirmar, con todo lo demás.
   // Lo que el árbitro escribe a mano se pinta siempre como texto (el() usa nodos de texto) y nunca se evalúa.
   const isoDe = (f) => (/^\d{4}-\d{2}-\d{2}/.test(String(f == null ? '' : f)) ? String(f).slice(0, 10) : '');
-  const nombreCompleto = (n, a) => [n, a].filter(Boolean).join(' ');
-  const claveForma = (n, a) => NM.norm(nombreCompleto(n, a));
+  const nombreCompleto = (n, a, a2) => [n, a, a2].filter(Boolean).join(' ');
+  const claveForma = (n, a) => NM.norm(nombreCompleto(n, a));      // dos formas con el mismo nombre y primer apellido son la misma (aunque una lleve segundo apellido y la otra no): no hay nada que elegir
+  // Lo que va detrás del nombre y el primer apellido de una forma registrada («Matilde Ruiz Soler», «Matilde», «Ruiz» → «Soler»): el segundo apellido (contrato 1.1). Vacío si no lo hay.
+  const segundoApellidoDe = (t, n, a) => {
+    const w = String(t == null ? '' : t).trim().split(/\s+/).filter(Boolean), base = nombreCompleto(n, a).split(/\s+/).filter(Boolean);
+    return base.length < w.length && NM.norm(w.slice(0, base.length).join(' ')) === NM.norm(base.join(' ')) ? w.slice(base.length).join(' ') : '';
+  };
   const jugadorDe = (cod) => (E.ix ? E.ix.jugadores.find((j) => j.codigo === cod) : null);
   const rsParaBloque = () => (E.rs.origen ? E.rs : comoAccess(E.rs));
   const MAX_NOM = 40;
   const AVISO_NOMBRE_MAL = 'Falta el nombre, o lleva cifras o «@». Mientras esté así, esa elección no se usa y no se puede publicar.';
-  const escritoValido = (e) => !!e && String(e.n || '').trim() !== '' && String(e.n).length <= MAX_NOM && String(e.a || '').length <= MAX_NOM && !/\d|@/.test(`${e.n} ${e.a || ''}`);
+  const escritoValido = (e) => !!e && String(e.n || '').trim() !== '' && String(e.n).length <= MAX_NOM && String(e.a || '').length <= MAX_NOM && String(e.a2 || '').length <= MAX_NOM && !/\d|@/.test(`${e.n} ${e.a || ''} ${e.a2 || ''}`);
   const fechaCorta = (iso) => (iso ? aFechaEs(iso) : '');
   const dondeForma = (x) => `«${x.c || 'otro campeonato'}»${x.f ? ' (' + fechaCorta(x.f) + ')' : ''}`;
 
@@ -1226,10 +1231,10 @@
       if (s.cod === null || vistos.has(s.cod)) continue;
       vistos.add(s.cod);
       const forms = [], claves = new Set();
-      for (const x of NM.formasDe(despues, s.cod)) { const k = claveForma(x.n, x.a); if (!claves.has(k)) { claves.add(k); forms.push({ ...x, k }); } }
+      for (const x of NM.formasDe(despues, s.cod)) { const a2 = segundoApellidoDe(x.t, x.n, x.a), k = claveForma(x.n, x.a); if (!claves.has(k)) { claves.add(k); forms.push({ ...x, a2, k }); } }
       if (forms.length < 2) continue;
       const pj = porId.get(Number(s.num));
-      const pagina = pj ? (s.quien === 1 ? [pj.j1_nombre, pj.j1_apellido1] : [pj.j2_nombre, pj.j2_apellido1]) : [s.texto, ''];
+      const pagina = pj ? (s.quien === 1 ? [pj.j1_nombre, pj.j1_apellido1, pj.j1_apellido2] : [pj.j2_nombre, pj.j2_apellido1, pj.j2_apellido2]) : [s.texto, '', ''];
       cards.push({ cod: s.cod, s, forms, pagina });
     }
     return { ids, cam, ops, despues, cards };
@@ -1246,7 +1251,7 @@
       if (!o[0] && !o[1]) return x;
       const base = RS.parejaDe(x);
       if (!base) return x;
-      return { ...x, jug: [0, 1].map((i) => (o[i] ? { nombre: o[i].n.trim(), apellido1: (o[i].a || '').trim() || null, completo: nombreCompleto(o[i].n.trim(), (o[i].a || '').trim()) } : base[i])) };
+      return { ...x, jug: [0, 1].map((i) => (o[i] ? { nombre: o[i].n.trim(), apellido1: (o[i].a || '').trim() || null, ...((o[i].a2 || '').trim() ? { apellido2: o[i].a2.trim() } : {}), completo: nombreCompleto(o[i].n.trim(), (o[i].a || '').trim(), (o[i].a2 || '').trim()) } : base[i])) };
     });
     return { ...E.rs, grupos };
   }
@@ -1286,7 +1291,7 @@
       inp.addEventListener('input', () => { e[k] = inp.value; alCambiar(); });
       return inp;
     };
-    return el('div', { class: 'nom-otro' }, campo('n', 'Nombre', 'Nombre'), campo('a', 'Primer apellido', 'Primer apellido'));
+    return el('div', { class: 'nom-otro' }, campo('n', 'Nombre', 'Nombre'), campo('a', 'Primer apellido', 'Primer apellido'), campo('a2', 'Segundo apellido', 'Segundo apellido (si lo tiene)'));
   }
   function repintarNombres(foco) {
     pintarResumen();
@@ -1295,16 +1300,16 @@
   }
   function tarjetaNombre(c) {
     const n = E.nom, j = jugadorDe(c.cod), s = c.s;
-    const sinTexto = (x) => nombreCompleto(x.n, x.a);
+    const sinTexto = (x) => nombreCompleto(x.n, x.a, x.a2);
     // en la página de este campeonato
     const ele = n.elegidos[s.clave], vale = ele && ele.cod === c.cod ? ele : null;
     const selPag = !vale ? '' : vale.otro ? 'otro' : 'f:' + claveForma(vale.n, vale.a);
-    const paginaOps = [{ v: '', t: `${nombreCompleto(c.pagina[0], c.pagina[1])} · el que trae este archivo` },
+    const paginaOps = [{ v: '', t: `${nombreCompleto(c.pagina[0], c.pagina[1], c.pagina[2])} · el que trae este archivo` },
       ...c.forms.filter((x) => x.k !== claveForma(c.pagina[0], c.pagina[1])).map((x) => ({ v: 'f:' + x.k, t: `${sinTexto(x)} · ${dondeForma(x)}` })), { v: 'otro', t: 'Escribir otro', campos: vale && vale.otro ? camposEscritos(`nom-pag-${idDe(s.clave)}-otro`, vale, () => refrescarNombres()) : null }];
     const alPag = (v) => {
       if (v === '') delete n.elegidos[s.clave];
-      else if (v === 'otro') n.elegidos[s.clave] = { cod: c.cod, otro: true, n: c.pagina[0] || '', a: c.pagina[1] || '' };
-      else { const f = c.forms.find((x) => 'f:' + x.k === v); if (f) n.elegidos[s.clave] = { cod: c.cod, n: f.n, a: f.a }; }
+      else if (v === 'otro') n.elegidos[s.clave] = { cod: c.cod, otro: true, n: c.pagina[0] || '', a: c.pagina[1] || '', a2: c.pagina[2] || '' };
+      else { const f = c.forms.find((x) => 'f:' + x.k === v); if (f) n.elegidos[s.clave] = { cod: c.cod, n: f.n, a: f.a, a2: f.a2 || '' }; }
     };
     return el('div', { class: 'nom-tarjeta', 'data-cod': c.cod },
       el('h4', null, j ? etiquetaJ(j) : c.cod), el('p', { class: 'nota sin-margen' }, `Pareja ${s.num} (grupo ${s.grupo}), jugador ${s.quien}: en el archivo viene como «${s.texto}».`),

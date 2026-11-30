@@ -53,7 +53,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert(!/style\s*=\s*\\?["']|setAttribute\(\s*['"]style/.test(t), f + ': estilo en línea desde JS (la CSP lo bloquea)');
   }
   bien('JS de las páginas sueltas: sin style="" en el HTML que generan');
-  for (const f of ['assets/web.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js']) {
+  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js']) {
     const s = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(s), f + ': HTML o código dinámico');
     assert(!/setAttribute\(\s*['"]style|style:\s*['"]/.test(s), f + ': estilo en línea desde JS');
