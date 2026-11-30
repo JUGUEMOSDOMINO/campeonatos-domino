@@ -4,6 +4,7 @@
 
   /* ---------- utilidades ---------- */
   const $ = (s, r) => (r || document).querySelector(s);
+  const Buscar = window.Buscar;
   // Un enlace con esquema (https://…) o de otro origen solo vale si es https; y entonces lleva rel="noopener noreferrer".
   const CON_ESQUEMA = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
   const enlaceSeguro = (v) => !CON_ESQUEMA.test(String(v)) || /^https:\/\/[^\s/]/i.test(String(v));
@@ -169,7 +170,9 @@
   }
 
   /* ---------- nombres ---------- */
-  const nombreLargo = (p) => (p.j2_nombre ? `${p.j1_nombre} ${p.j1_apellido1} y ${p.j2_nombre} ${p.j2_apellido1}` : `${p.j1_nombre} ${p.j1_apellido1}`);
+  // Cada persona sale entera, tal como se registró (contrato 1.1: con segundo apellido si lo puso). El nombre corto de la pareja («Pons-Mas») sigue con el primer apellido.
+  const completoDe = (p, n) => [p['j' + n + '_nombre'], p['j' + n + '_apellido1'], p['j' + n + '_apellido2']].filter(Boolean).join(' ');
+  const nombreLargo = (p) => (p.j2_nombre ? `${completoDe(p, 1)} y ${completoDe(p, 2)}` : completoDe(p, 1));
 
   /* =====================================================================
      PORTADA
@@ -217,7 +220,7 @@
         return g.length ? [el('h2', { class: 'seccion' }, tit), el('ul', { class: 'tarjetas' }, g.map(tarjeta))] : [];
       }));
     }
-    iniciarBuscador(ts);
+    iniciarBuscador(ts, rks);
     const TXT_VER_LIBRO = '+ Ver libro JUGUEMOS DOMINÓ';
     const libro = anuncioLibro();
     libro.hidden = true;
@@ -233,27 +236,34 @@
     lista.after(btnLibro, libro);
  }
   /* ---------- buscador de jugador ---------- */
-  function iniciarBuscador(torneos) {
+  // La búsqueda (nombres sin tildes, a medias, con erratas; licencias) es la de assets/buscar.js, la misma que usa el ranking.
+  const ESPERA_BUSCAR = 150;
+  const resaltado = (texto, consulta) => Buscar.partes(texto, consulta).map((x) => (x.marca ? el('mark', null, x.texto) : x.texto));
+  function iniciarBuscador(torneos, rankings) {
     const entrada = $('#buscar');
     const salida = $('#resultados');
     let cargado = null; // promesa con los actual.json
     const cargar = () => cargado || (cargado = Promise.all(torneos.map((t) =>
       leer(`${BASE}/${t.id}/actual.json`, true).catch(() => null))).then((x) => x.filter(Boolean)));
+    let cargadoRk = null; // promesa con los rankings: solo si alguien escribe algo que parece una licencia
+    const cargarRk = () => cargadoRk || (cargadoRk = Promise.all((rankings || []).map((t) =>
+      leer(`${BASE}/${t.id}/actual.json`, true).then((a) => ({ t, a })).catch(() => null))).then((x) => x.filter((r) => r && Array.isArray(r.a.ranking))));
 
     // quién jugó dónde: una entrada por persona y torneo
     function personasDe(a) {
       const out = [];
       const subs = a.sustituciones || [];
       for (const p of a.participantes) {
-        for (const lado of [['j1_nombre', 'j1_apellido1'], ['j2_nombre', 'j2_apellido1']]) {
-          if (!p[lado[0]]) continue;
-          const sub = subs.find((s) => s.id === p.id && s.entra_nombre === p[lado[0]] && s.entra_apellido1 === p[lado[1]]);
-          out.push({ nombre: p[lado[0]], ap: p[lado[1]], p, nota: sub ? { tipo: 'entra', s: sub } : null });
+        for (const n of [1, 2]) {
+          const nombre = p['j' + n + '_nombre'], ap = p['j' + n + '_apellido1'];
+          if (!nombre) continue;
+          const sub = subs.find((s) => s.id === p.id && s.entra_nombre === nombre && s.entra_apellido1 === ap);
+          out.push({ nombre, ap, completo: completoDe(p, n), p, nota: sub ? { tipo: 'entra', s: sub } : null });
         }
       }
       for (const s of subs) {
         const p = a.participantes.find((x) => x.id === s.id);
-        if (p) out.push({ nombre: s.sale_nombre, ap: s.sale_apellido1, p, nota: { tipo: 'sale', s } });
+        if (p) out.push({ nombre: s.sale_nombre, ap: s.sale_apellido1, completo: [s.sale_nombre, s.sale_apellido1].filter(Boolean).join(' '), p, nota: { tipo: 'sale', s } });
       }
       return out;
     }
@@ -270,58 +280,82 @@
       return fila ? { puesto: fila.puesto, grupo: fila.grupo, hay_b: jd.clasificacion.some((r) => r.grupo === 'B'), jornada: ult, n: jd.clasificacion.filter((r) => r.grupo === fila.grupo).length } : null;
     }
 
-    async function buscar() {
-      const q = norm(entrada.value).split(/\s+/).filter(Boolean);
-      if (entrada.value.trim().length < 2) { salida.replaceChildren(); return; }
-      salida.replaceChildren(el('p', { class: 'aviso' }, 'Buscando…'));
-      const todos = await cargar();
-      if (norm(entrada.value).split(/\s+/).filter(Boolean).join(' ') !== q.join(' ')) return; // el usuario ya escribió otra cosa
+    // Una persona por nombre entero (tal como se registró): sus campeonatos, y el índice del buscador (por orden alfabético, para que a igualdad salgan así).
+    let indice = null;
+    async function indiceDe() {
+      if (indice) return indice;
       const grupos = new Map();
-      for (const a of todos) {
+      for (const a of await cargar()) {
         for (const per of personasDe(a)) {
-          const clave = norm(per.nombre + ' ' + per.ap);
-          if (!q.every((w) => clave.includes(w))) continue;
-          if (!grupos.has(clave)) grupos.set(clave, { nombre: `${per.nombre} ${per.ap}`, items: [] });
+          const clave = norm(per.completo);
+          if (!grupos.has(clave)) grupos.set(clave, { nombre: per.completo, nombres: [per.completo], items: [] });
           grupos.get(clave).items.push({ a, per });
         }
       }
-      if (!grupos.size) {
-        salida.replaceChildren(el('p', { class: 'aviso' }, 'No hay nadie con ese nombre en los campeonatos publicados.'));
-        return;
-      }
-      const tarjetas = [...grupos.values()].sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')).map((g) => {
-        const ul = el('ul');
-        g.items.sort((x, y) => (y.a.torneo.fecha || '').localeCompare(x.a.torneo.fecha || ''));
-        for (const { a, per } of g.items) {
-          const t = a.torneo, tp = tipoDe(t.tipo);
-          const compa = a.participantes.length && per.p.j2_nombre
-            ? [[per.p.j1_nombre, per.p.j1_apellido1], [per.p.j2_nombre, per.p.j2_apellido1]].filter((x) => !(x[0] === per.nombre && x[1] === per.ap)).map((x) => x.join(' ')).join('') : '';
-          const detalle = el('span', null);
-          const linea = [`${tp.unidad[0].toUpperCase() + tp.unidad.slice(1)} ${per.p.id}`];
-          if (per.p.corto && t.tipo !== 'individual') linea.push(per.p.corto);
-          if (compa && !per.nota) linea.push(`con ${compa}`);
-          detalle.append(linea.join(' · '));
-          if (per.nota) {
-            const s = per.nota.s;
-            detalle.append(el('span', null, per.nota.tipo === 'sale'
-              ? `Jugó hasta la ${tp.jornada.toLowerCase()} ${s.desde - 1}; le sustituyó ${s.entra_nombre} ${s.entra_apellido1}.`
-              : `Entró en la ${tp.jornada.toLowerCase()} ${s.desde} en lugar de ${s.sale_nombre} ${s.sale_apellido1}.`));
-          }
-          const pu = el('span', { class: 'puesto' }, '…');
-          detalle.append(pu);
-          puestoDe(a, per.p.id).then((r) => {
-            const campeon = r && r.puesto === 1 && r.grupo === 'A' && t.estado === 'terminado';
-            pu.textContent = !r ? 'Aún sin clasificación' : (campeon ? 'Campeones · ' : '') + `${r.puesto}.º${r.hay_b ? ' del grupo ' + r.grupo : ''} de ${r.n} tras la ${tp.jornada.toLowerCase()} ${r.jornada}`;
-          });
-          ul.append(el('li', null, el('a', { href: url('torneo.html', { t: t.id, ver: 'clasificacion', p: per.p.id }) },
-            el('b', null, t.nombre + (t.temporada ? ' · ' + t.temporada : '')), detalle)));
+      return (indice = Buscar.indexar([...grupos.values()].sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'))));
+    }
+    function tarjetaGrupo(g, texto) {
+      const ul = el('ul');
+      g.items.sort((x, y) => (y.a.torneo.fecha || '').localeCompare(x.a.torneo.fecha || ''));
+      for (const { a, per } of g.items) {
+        const t = a.torneo, tp = tipoDe(t.tipo);
+        const compa = a.participantes.length && per.p.j2_nombre
+          ? [1, 2].filter((n) => completoDe(per.p, n) !== per.completo).map((n) => completoDe(per.p, n)).join('') : '';
+        const detalle = el('span', null);
+        const linea = [`${tp.unidad[0].toUpperCase() + tp.unidad.slice(1)} ${per.p.id}`];
+        if (per.p.corto && t.tipo !== 'individual') linea.push(per.p.corto);
+        if (compa && !per.nota) linea.push(`con ${compa}`);
+        detalle.append(linea.join(' · '));
+        if (per.nota) {
+          const s = per.nota.s;
+          detalle.append(el('span', null, per.nota.tipo === 'sale'
+            ? `Jugó hasta la ${tp.jornada.toLowerCase()} ${s.desde - 1}; le sustituyó ${s.entra_nombre} ${s.entra_apellido1}.`
+            : `Entró en la ${tp.jornada.toLowerCase()} ${s.desde} en lugar de ${s.sale_nombre} ${s.sale_apellido1}.`));
         }
-        return el('div', { class: 'persona' }, el('h3', null, g.nombre), ul);
-      });
-      salida.replaceChildren(...tarjetas);
+        const pu = el('span', { class: 'puesto' }, '…');
+        detalle.append(pu);
+        puestoDe(a, per.p.id).then((r) => {
+          const campeon = r && r.puesto === 1 && r.grupo === 'A' && t.estado === 'terminado';
+          pu.textContent = !r ? 'Aún sin clasificación' : (campeon ? 'Campeones · ' : '') + `${r.puesto}.º${r.hay_b ? ' del grupo ' + r.grupo : ''} de ${r.n} tras la ${tp.jornada.toLowerCase()} ${r.jornada}`;
+        });
+        ul.append(el('li', null, el('a', { href: url('torneo.html', { t: t.id, ver: 'clasificacion', p: per.p.id }) },
+          el('b', null, t.nombre + (t.temporada ? ' · ' + t.temporada : '')), detalle)));
+      }
+      return el('div', { class: 'persona' }, el('h3', null, resaltado(g.nombre, texto)), ul);
+    }
+    const masQue = (n) => (n > 0 ? el('p', { class: 'buscar-mas' }, `y ${n} más`) : null);
+
+    // B2: algo que parece una licencia se busca en el ranking; cada resultado lleva a su ficha (por su fila, no por la licencia: la dirección no la lleva)
+    async function porLicencia(texto) {
+      const rks = await cargarRk();
+      const filas = rks.flatMap(({ t, a }) => a.ranking.map((f, i) => ({ t, a, f, n: i + 1, nombres: [nombreRk(f)], licencias: [{ texto: f.licencia, tipo: 'actual' }, { texto: f.licencia_ant, tipo: 'anterior' }] })));
+      const r = Buscar.buscar(filas, texto);
+      if (!r.total) return [el('p', { class: 'aviso' }, rks.length ? 'No hay nadie con eso en el ranking.' : 'No hay nadie con ese nombre en los campeonatos publicados.')];
+      return [...r.resultados.map((x) => el('div', { class: 'persona' }, el('h3', null, x.item.nombres[0]),
+        el('ul', null, el('li', null, el('a', { href: url('ranking.html', { r: x.item.t.id, j: x.item.n }) },
+          el('b', null, `Ranking: puesto ${x.item.f.puesto}`), el('span', null, x.item.t.nombre + (x.item.t.temporada ? ' · ' + x.item.t.temporada : '') + ' · ' + (x.licencia.tipo === 'anterior' ? 'licencia anterior ' : 'licencia ') + x.licencia.texto)))))), masQue(r.mas)];
+    }
+
+    async function buscar() {
+      const texto = entrada.value;
+      if (!Buscar.suficiente(texto)) { salida.replaceChildren(); return; }
+      salida.replaceChildren(el('p', { class: 'aviso' }, 'Buscando…'));
+      const dePrisa = norm(texto);
+      const hechos = Buscar.esNumerica(texto.trim()) ? await porLicencia(texto) : await (async () => {
+        const ix = await indiceDe();
+        const r = Buscar.consultar(ix, texto);
+        if (!r.total) {
+          const sug = r.sugerencia;
+          return [el('p', { class: 'aviso' }, 'No hay nadie con ese nombre en los campeonatos publicados.',
+            sug ? [' ', el('button', { type: 'button', class: 'quizas', onclick: () => { entrada.value = sug.item.nombre; buscar(); } }, `¿Quizás ${sug.item.nombre}?`)] : null)];
+        }
+        return [...r.resultados.map((x) => tarjetaGrupo(x.item, texto)), masQue(r.mas)];
+      })();
+      if (norm(entrada.value) !== dePrisa) return; // el usuario ya escribió otra cosa
+      salida.replaceChildren(...hechos.filter(Boolean));
     }
     let espera;
-    entrada.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(buscar, 180); });
+    entrada.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(buscar, ESPERA_BUSCAR); });
     entrada.addEventListener('focus', cargar, { once: true });
   }
 
@@ -411,7 +445,7 @@
 
   /* ----- resumen: podio y «¿Quién eres?» ----- */
   const ORD = (n) => n + '.º';
-  const nombresDe = (p) => [[p.j1_nombre, p.j1_apellido1], [p.j2_nombre, p.j2_apellido1]].filter((x) => x[0]).map((x) => x.join(' '));
+  const nombresDe = (p) => [1, 2].filter((n) => p['j' + n + '_nombre']).map((n) => completoDe(p, n));
   // La misma jornada que enseña Clasificación: la que está en juego con algún resultado, o la última cerrada.
   const jornadaClasif = (a) => (conResultado(a) ? a.jornada.numero : ultimaCompleta(a));
   // De la clasificación final de un organizador no consta cuántas partidas jugó cada pareja (jug es null): se dicen las ganadas.
@@ -734,7 +768,7 @@
       el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Nº'), el('th', { scope: 'col' }, tp.unidades === 'jugadores' ? 'Jugador' : 'Jugadores'), hayZona ? el('th', { scope: 'col' }, 'Zona') : null)),
       el('tbody', null, ps.map((p) => el('tr', { class: p.ret ? 'ret' : null },
         el('td', { class: 'n' }, p.id),
-        el('td', null, [[p.j1_nombre, p.j1_apellido1], [p.j2_nombre, p.j2_apellido1]].filter((x) => x[0]).map((x) => el('span', { class: 'nom' }, x.join(' '))),
+        el('td', null, nombresDe(p).map((x) => el('span', { class: 'nom' }, x)),
           p.ret ? el('span', { class: 'etq alerta' }, 'Retirada') : null, hayB ? el('span', { class: 'etq' }, 'Grupo ' + p.grupo) : null),
         hayZona ? el('td', { class: 'zona' }, p.zona) : null))))));
   }
@@ -1014,11 +1048,83 @@
           el('span', null, nombreEl, seFue(f, k) ? el('span', { class: 'sub' }, TEXTO_ABANDONO) : null),
           el('b', null, p == null ? '—' : p));
       })),
-      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', onclick: () => { caja.hidden = true; poner(caja); } }, 'Cerrar la ficha')));
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', onclick: () => { caja.hidden = true; poner(caja); document.dispatchEvent(new CustomEvent('ficha-cerrada')); } }, 'Cerrar la ficha')));
     caja.hidden = false;
     caja.scrollIntoView({ block: 'start' });
   }
      
+  /* Buscador del ranking (encima de la tabla): nombre, otros nombres y licencias, con assets/buscar.js. Tocar un resultado lleva a su fila, la resalta y abre su ficha.
+     La búsqueda y la ficha abierta (?q=…&j=<fila>) quedan en la dirección: «atrás» y compartir funcionan. No se guarda nada en el navegador. */
+  function buscadorRanking(a, tabla) {
+    const filas = [...tabla.tBodies[0].rows];
+    const otros = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.filter((x) => x && typeof x.nombre === 'string' && x.nombre).map((x) => x.nombre) : []);
+    const indice = Buscar.indexar(a.ranking.map((f, i) => ({ i, f, nombres: [nombreRk(f), ...otros(f)], licencias: [{ texto: f.licencia, tipo: 'actual' }, { texto: f.licencia_ant, tipo: 'anterior' }] })));
+    const entrada = el('input', { id: 'buscar-rk', type: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search',
+      placeholder: 'Nombre, apellido o licencia', 'aria-describedby': 'buscar-estado' });
+    const borrar = el('button', { type: 'button', id: 'buscar-borrar', class: 'buscar-borrar', 'aria-label': 'Borrar la búsqueda', hidden: true }, '×');
+    const estado = el('p', { id: 'buscar-estado', class: 'buscar-estado', role: 'status', 'aria-live': 'polite' });
+    const lista = el('ul', { id: 'buscar-resultados', class: 'buscar-lista' });
+    const extra = el('div', { class: 'buscar-extra' });
+    const caja = el('section', { class: 'buscador-rk', role: 'search', 'aria-label': 'Buscar en el ranking' },
+      el('label', { for: 'buscar-rk' }, 'Busca a un jugador'), el('div', { class: 'buscar-caja' }, entrada, borrar), estado, lista, extra);
+    let ultimo = [];
+
+    const ponerUrl = (cambios, empujar) => {
+      const u = new URL(location.href);
+      for (const [k, v] of Object.entries(cambios)) { if (v === '' || v == null) u.searchParams.delete(k); else u.searchParams.set(k, v); }
+      if (u.href !== location.href) history[empujar ? 'pushState' : 'replaceState'](null, '', u);
+    };
+    const quitarMarca = () => filas.forEach((x) => x.classList.remove('encontrada'));
+    function abrir(i, empujar) {
+      quitarMarca();
+      filas[i].classList.add('encontrada');
+      filas[i].scrollIntoView({ block: 'center' });
+      if (empujar) ponerUrl({ j: i + 1 }, true);
+      fichaJugador(a.ranking[i]);
+    }
+    function cerrar() { const c = $('#ficha'); c.hidden = true; poner(c); quitarMarca(); }
+    function pintar(r, texto) {
+      ultimo = r.resultados;
+      estado.textContent = r.tipo === 'corto' ? '' : r.total ? `${r.total} ${r.total === 1 ? 'resultado' : 'resultados'}` : 'Sin resultados.';
+      lista.replaceChildren(...r.resultados.map((x) => {
+        const motivo = x.via === 'licencia' ? `Licencia${x.licencia.tipo === 'anterior' ? ' anterior' : ''} ${x.licencia.texto}`
+          : x.via === 'otro' ? ['También aparece como ', ...resaltado(x.nombre, texto)] : null;
+        return el('li', null, el('button', { type: 'button', class: 'resultado-rk', onclick: () => abrir(x.item.i, true) },
+          el('span', { class: 'rk-puesto' }, `${x.item.f.puesto}.º`),
+          el('span', { class: 'rk-datos' }, el('span', { class: 'rk-nombre' }, resaltado(nombreRk(x.item.f), texto)), motivo ? el('span', { class: 'rk-motivo' }, motivo) : null)));
+      }));
+      const sug = r.sugerencia;
+      extra.replaceChildren(...[
+        r.tipo !== 'corto' && !r.total ? el('div', { class: 'buscar-vacio' }, el('p', null, 'No hay nadie con eso en el ranking.'),
+          sug ? el('p', null, el('button', { type: 'button', class: 'quizas', onclick: () => { entrada.value = nombreRk(sug.item.f); mostrar(true); entrada.focus(); } }, `¿Quizás ${nombreRk(sug.item.f)}?`)) : null) : null,
+        r.mas ? el('p', { class: 'buscar-mas' }, `y ${r.mas} más`) : null].filter(Boolean));
+    }
+    // enUrl: apuntar la búsqueda en la dirección (sin añadir una entrada al historial: «atrás» no pasa por cada tecla)
+    function mostrar(enUrl) {
+      const texto = entrada.value;
+      borrar.hidden = texto === '';
+      pintar(Buscar.consultar(indice, texto), texto);
+      if (enUrl) ponerUrl({ q: texto.trim() }, false);
+    }
+    const vaciar = () => { entrada.value = ''; clearTimeout(espera); mostrar(true); };
+    let espera;
+    entrada.addEventListener('input', () => { clearTimeout(espera); borrar.hidden = entrada.value === ''; espera = setTimeout(() => mostrar(true), ESPERA_BUSCAR); });
+    entrada.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); vaciar(); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(espera); mostrar(true); if (ultimo.length) abrir(ultimo[0].item.i, true); }
+    });
+    borrar.addEventListener('click', () => { vaciar(); entrada.focus(); });
+    // «atrás» y «adelante»: la búsqueda y la ficha son las de la dirección
+    const deLaDireccion = () => {
+      const u = new URLSearchParams(location.search), j = Number(u.get('j'));
+      entrada.value = u.get('q') || ''; mostrar(false);
+      if (Number.isInteger(j) && j >= 1 && j <= filas.length) abrir(j - 1, false); else cerrar();
+    };
+    addEventListener('popstate', deLaDireccion);
+    document.addEventListener('ficha-cerrada', () => { const e = $('tr.encontrada'); ponerUrl({ j: '' }, false); if (e) e.scrollIntoView({ block: 'center' }); });
+    return { caja, iniciar: () => { if (new URLSearchParams(location.search).has('q') || new URLSearchParams(location.search).has('j')) deLaDireccion(); } };
+  }
+
   function pintarRanking() {
     const a = RKE.a, t = a.torneo;
     document.title = t.nombre + (t.temporada ? ' ' + t.temporada : '');
@@ -1048,7 +1154,9 @@
     const fijas = () => { const [c1, c2] = tabla.rows[0].cells, x = c1.getBoundingClientRect().width; tabla.style.setProperty('--o1', x + 'px'); tabla.style.setProperty('--o2', (x + c2.getBoundingClientRect().width) + 'px'); };
     const medida = new ResizeObserver(fijas); medida.observe(tabla); [...tabla.rows[0].cells].slice(0, 3).forEach((c) => medida.observe(c));
         const pendientes = porJugar.filter((x) => !/cullera/i.test(x.nombre));
+    const buscador = a.ranking.length ? buscadorRanking(a, tabla) : null;
     poner($('#contenido'),
+      buscador && buscador.caja,
       el('p', { class: 'nota' }, `Suman las ${t.n_mejores} mejores puntuaciones de cada jugador. Pulsa un nombre para ver su ficha.`),
       a.ranking.length ? marco(tabla) : el('p', { class: 'vacio' }, 'El ranking aparecerá cuando haya resultados del primer torneo.'),
       pendientes.length ? el('p', { class: 'leyenda' }, 'Por jugar: ' + pendientes.map((x) => x.nombre + (x.fecha ? ` (${corta(x.fecha)})` : '')).join(' · ')) : null,
@@ -1056,6 +1164,7 @@
       notaPlazas(t));
     titulosEnDosLineas(tabla);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => titulosEnDosLineas(tabla));
+    if (buscador) buscador.iniciar();
   }
 
   async function paginaRanking() {

@@ -59,7 +59,7 @@
   }
 
   // Los dos jugadores de una fila: si el paso «Comprobar el formato» ya los separó (nombre y primer apellido de verdad), esos; si no, se parte el texto.
-  const parejaDe = (x) => (x.jug && x.jug.length === 2 ? x.jug.map((j) => ({ nombre: j.nombre, apellido1: j.apellido1, completo: j.completo })) : pareja(x.pareja));
+  const parejaDe = (x) => (x.jug && x.jug.length === 2 ? x.jug.map((j) => ({ nombre: j.nombre, apellido1: j.apellido1, ...(j.apellido2 ? { apellido2: j.apellido2 } : {}), completo: j.completo })) : pareja(x.pareja));
   const CASOS_PAREJA = ['10', '9', '9J1', '9J2'];                  // 9J1 y 9J2: abandona o es expulsado uno solo (decisión del 23/11); la pareja sigue, no hay partida de retirada
   const casoTxt = (c) => (/^(E|9J1|9J2)$/i.test(String(c)) ? String(c).toUpperCase() : entero(c));
 
@@ -210,7 +210,7 @@
     if (dup.length) add('R08', 'bloquea', rango(dup) + '.');
     // datos personales: nombres sin cifras ni arroba, y nada que parezca un teléfono
     const per = [];
-    for (const [x, j] of jug) for (const t of j) for (const s of [t.nombre, t.apellido1]) if (s && (/\d|@/.test(s) || s.length > MAX_NOMBRE)) per.push(donde(x));
+    for (const [x, j] of jug) for (const t of j) for (const s of [t.nombre, t.apellido1, t.apellido2]) if (s && (/\d|@/.test(s) || s.length > MAX_NOMBRE)) per.push(donde(x));
     for (const x of todas) if (x.zona != null && (/\d|@/.test(String(x.zona)) || String(x.zona).length > MAX_NOMBRE)) per.push(donde(x) + ' (zona)');
     for (const x of r.sust) if (x.nombre != null && (/\d|@/.test(String(x.nombre)) || String(x.nombre).length > MAX_NOMBRE)) per.push(donde(x));
     for (const k of ['nombre', 'lugar', 'organizador']) if (d[k] != null && RE_TEL.test(String(d[k]))) per.push('Campeonato, ' + k);
@@ -243,7 +243,7 @@
     if (!ID.test(id)) add('R12', 'bloquea', 'El identificador del campeonato no vale: cambia el nombre (de 3 a 60 letras, cifras o guiones).');
     else {
       const palabras = new Set();
-      for (const j of jug.values()) for (const t of j) for (const s of [t.nombre, t.apellido1]) for (const w of sinTilde(s).split(/[^a-zñ]+/)) if (w.length >= 3 && !PARTICULAS.has(w)) palabras.add(w);
+      for (const j of jug.values()) for (const t of j) for (const s of [t.nombre, t.apellido1, t.apellido2]) for (const w of sinTilde(s).split(/[^a-zñ]+/)) if (w.length >= 3 && !PARTICULAS.has(w)) palabras.add(w);
       for (const x of r.sust) for (const w of sinTilde(x.nombre).split(/[^a-zñ]+/)) if (w.length >= 3 && !PARTICULAS.has(w)) palabras.add(w);
       const delata = id.split('-').filter((w) => palabras.has(w));
       if (delata.length) add('R12', 'bloquea', `El identificador del campeonato (${id}) lleva «${delata[0]}», que es el nombre o el apellido de un jugador. Las carpetas de la web no se cifran: cambia el nombre del campeonato.`);
@@ -254,7 +254,7 @@
     return v;
   }
 
-  /* ---------- JSON de la web (contrato 1.0: parejas, solo Clasificación, sin licencias). «terminado», o «en_juego» si la mesa dijo que no es la clasificación final (r.final === false): sin ganador ---------- */
+  /* ---------- JSON de la web (contrato 1.0, o 1.1 si algún jugador lleva segundo apellido: parejas, solo Clasificación, sin licencias). «terminado», o «en_juego» si la mesa dijo que no es la clasificación final (r.final === false): sin ganador ---------- */
   function construir(r, publicado) {
     const d = r.datos, np = entero(d.partidas);
     const A = r.grupos.A, B = r.grupos.B;
@@ -263,13 +263,14 @@
       for (const x of fs.slice().sort((a, b) => entero(a.puesto) - entero(b.puesto))) {
         const [j1, j2] = parejaDe(x), ret = x.ret != null;
         participantes.push({ id: entero(x.num), j1_nombre: j1.nombre, j1_apellido1: j1.apellido1, j2_nombre: j2.nombre, j2_apellido1: j2.apellido1,
+          ...(j1.apellido2 ? { j1_apellido2: j1.apellido2 } : {}), ...(j2.apellido2 ? { j2_apellido2: j2.apellido2 } : {}),
           corto: `${j1.apellido1 || j1.nombre}-${j2.apellido1 || j2.nombre}`, zona: x.zona == null ? null : String(x.zona), grupo: g, ret, ret_desde: ret ? entero(x.ret) : null });
         clasificacion.push({ grupo: g, puesto: entero(x.puesto), id: entero(x.num), jug: null, gan: entero(x.pg), pg: null, pp: null, dp: null, tf: entero(x.pf), tc: entero(x.pc), dt: entero(x.dif), pendiente: false, desempate: null });
       }
     }
     participantes.sort((a, b) => a.id - b.id);
     return {
-      version: '1.0', publicado,
+      version: participantes.some((p) => p.j1_apellido2 || p.j2_apellido2) ? '1.1' : '1.0', publicado,
       torneo: { id: identificador(d), nombre: d.nombre, organizador: d.organizador, tipo: 'parejas', temporada: null, fecha: d.fecha, lugar: d.lugar, n_jornadas: np, tantos_meta: null,
         puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: r.final === false ? 'en_juego' : 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
       jornada: { numero: np, completa: true, mesas_pendientes: 0, sorteo: null, sin_sortear: false, emparejamiento: null, plazo_desde: null, plazo_hasta: null },
