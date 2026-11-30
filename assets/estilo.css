@@ -74,6 +74,8 @@ h2.seccion { font-size: 1.05rem; text-transform: uppercase; letter-spacing: .08e
 .persona li a:hover { border-color: var(--marca); }
 .persona li b { display: block; font-size: .95rem; }
 .persona li span { display: block; font-size: .88rem; color: var(--tinta2); }
+.persona li b, .persona li span { overflow-wrap: anywhere; }
+.persona .inscrito { font-size: .8rem; }
 .persona .puesto { color: var(--marca); font-weight: 700; }
 
 /* torneo: cabecera y pestañas */

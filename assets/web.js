@@ -245,9 +245,10 @@
     let cargado = null; // promesa con los actual.json
     const cargar = () => cargado || (cargado = Promise.all(torneos.map((t) =>
       leer(`${BASE}/${t.id}/actual.json`, true).catch(() => null))).then((x) => x.filter(Boolean)));
-    let cargadoRk = null; // promesa con los rankings: solo si alguien escribe algo que parece una licencia
-    const cargarRk = () => cargadoRk || (cargadoRk = Promise.all((rankings || []).map((t) =>
-      leer(`${BASE}/${t.id}/actual.json`, true).then((a) => ({ t, a })).catch(() => null))).then((x) => x.filter((r) => r && Array.isArray(r.a.ranking))));
+    // Los rankings se cargan en segundo plano al abrir la portada (para unir personas y para buscar por licencia). Si alguno falla, simplemente no está.
+    const cargarRk = () => cargadoRk;
+    const cargadoRk = Promise.all((rankings || []).map((t) =>
+      leer(`${BASE}/${t.id}/actual.json`, true).then((a) => ({ t, a })).catch(() => null))).then((x) => x.filter((r) => r && Array.isArray(r.a.ranking)));
 
     // quién jugó dónde: una entrada por persona y torneo
     function personasDe(a) {
@@ -280,22 +281,29 @@
       return fila ? { puesto: fila.puesto, grupo: fila.grupo, hay_b: jd.clasificacion.some((r) => r.grupo === 'B'), jornada: ult, n: jd.clasificacion.filter((r) => r.grupo === fila.grupo).length } : null;
     }
 
-    // Una persona por nombre entero (tal como se registró): sus campeonatos, y el índice del buscador (por orden alfabético, para que a igualdad salgan así).
+    // Una persona por tarjeta: la del ranking (si el ranking la identifica) con todos sus campeonatos, o el nombre entero tal como se registró. El índice va por orden alfabético, para que a igualdad salgan así.
     let indice = null;
     async function indiceDe() {
       if (indice) return indice;
-      const grupos = new Map();
-      for (const a of await cargar()) {
-        for (const per of personasDe(a)) {
-          const clave = norm(per.completo);
-          if (!grupos.has(clave)) grupos.set(clave, { nombre: per.completo, nombres: [per.completo], items: [] });
-          grupos.get(clave).items.push({ a, per });
-        }
-      }
-      return (indice = Buscar.indexar([...grupos.values()].sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'))));
+      const [as, rks] = await Promise.all([cargar(), cargarRk()]);
+      const rk = rks[0] || null;                                                         // sin ranking publicado o si no carga: [] y todo sigue como antes
+      const registros = as.flatMap((a) => personasDe(a).map((per) => ({ nombre: per.completo, a, per })));
+      const otros = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.map((x) => x && x.nombre).filter((n) => typeof n === 'string' && n) : []);
+      const filas = rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, nombres: [nombreRk(f), ...otros(f)] })) : [];
+      const personas = Buscar.unirPersonas(filas, registros).map((x) => {
+        const formas = [...new Set(x.registros.map((r) => r.nombre))];
+        const nombres = [x.nombre, ...(x.fila ? x.fila.nombres.slice(1) : []), ...formas.filter((n) => norm(n) !== norm(x.nombre))];
+        return { nombre: x.nombre, nombres, items: x.registros, rk: x.fila ? { t: rk.t, f: x.fila.f, n: x.fila.n } : null };
+      });
+      return (indice = Buscar.indexar(personas.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'))));
     }
     function tarjetaGrupo(g, texto) {
       const ul = el('ul');
+      if (g.rk) {
+        const { t, f, n } = g.rk;
+        ul.append(el('li', null, el('a', { href: url('ranking.html', { r: t.id, j: n }) },
+          el('b', null, [`Ranking FVD${t.temporada ? ' ' + t.temporada : ''}`, `puesto ${f.puesto}`, typeof f.total === 'number' ? `${f.total} puntos` : null].filter(Boolean).join(' · ')))));
+      }
       g.items.sort((x, y) => (y.a.torneo.fecha || '').localeCompare(x.a.torneo.fecha || ''));
       for (const { a, per } of g.items) {
         const t = a.torneo, tp = tipoDe(t.tipo);
@@ -306,6 +314,7 @@
         if (per.p.corto && t.tipo !== 'individual') linea.push(per.p.corto);
         if (compa && !per.nota) linea.push(`con ${compa}`);
         detalle.append(linea.join(' · '));
+        if (norm(per.completo) !== norm(g.nombre)) detalle.append(el('span', { class: 'inscrito' }, `inscrito como «${per.completo}»`));
         if (per.nota) {
           const s = per.nota.s;
           detalle.append(el('span', null, per.nota.tipo === 'sale'
