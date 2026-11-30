@@ -294,6 +294,36 @@ function leerResumen(filas) {
   return { origen: 'hoja', estructura: [], celdasError: [], largas: [], datos: { nombre: 'Campeonato de Ejemplo', fecha: '2027-03-12', lugar: 'Sala', organizador: 'Club', partidas: 2 }, grupos: { A: g, B: [] }, sust: [] };
 }
 
+console.log('A12 · unir personas: el ranking identifica, no se adivina');
+const reg = (nombre, c) => ({ nombre, c });
+const FILAS = [
+  { nombres: ['Matilde Ruiz Soler', 'Maty Ruiz', 'Matilde Ruiz'] },
+  { nombres: ['Berta Gil'] },
+  { nombres: ['Lola Mora', 'Lola Mora'] },
+  { nombres: ['Pau Roca', 'P. Roca'] }, { nombres: ['Pau Soto', 'P. Roca'] },
+];
+const un = (regs) => B.unirPersonas(FILAS, regs);
+ok('cada forma del ranking (licencia u otros nombres) cae en la misma persona, sin tildes ni mayúsculas ni espacios de más', () => {
+  const r = un([reg('Maty Ruiz', 'Segle'), reg('  MATILDE   ruiz ', 'Torrent'), reg('Matilde Ruiz Soler', 'Alboraya'), reg('Matilde Ruiz Vidal', 'Alboraya')]);
+  const m = r.find((x) => x.fila === FILAS[0]);
+  assert.deepStrictEqual(m.registros.map((x) => x.c), ['Segle', 'Torrent', 'Alboraya']);
+  assert.strictEqual(r.find((x) => x.nombre === 'Matilde Ruiz Vidal').fila, null);               // misma persona solo en apariencia: otro segundo apellido
+});
+ok('quien solo está en el ranking sale; quien solo juega sale; nadie sale dos veces', () => {
+  const r = un([reg('Pau Nadal Mas', 'Segle'), reg('pau nadal mas', 'Torrent')]);
+  assert.strictEqual(r.length, FILAS.length + 1);
+  assert.deepStrictEqual(r.find((x) => x.fila === FILAS[1]).registros, []);
+  assert.strictEqual(r.filter((x) => x.fila === null).length, 1); assert.strictEqual(r.find((x) => x.fila === null).registros.length, 2);
+});
+ok('una forma que identifica a dos personas del ranking no se une a ninguna', () => {
+  const r = un([reg('P. Roca', 'Segle')]);
+  assert.deepStrictEqual(r.filter((x) => x.fila && x.registros.length).length, 0); assert.strictEqual(r.filter((x) => !x.fila).length, 1);
+});
+ok('sin ranking (lista vacía) todo queda como estaba', () => {
+  const r = B.unirPersonas([], [reg('Ana Sol', 'a'), reg('Ana  Sol', 'b')]);
+  assert.strictEqual(r.length, 1); assert.strictEqual(r[0].registros.length, 2);
+});
+
 /* =============================== A y B · en el navegador =============================== */
 const sobre = (obj) => JSON.stringify(K.cifrar(K.clavePrueba(), JSON.stringify(obj)));
 const leerDato = (t, f) => JSON.parse(fs.readFileSync(path.join(__dirname, 'datos', t, f), 'utf8'));
@@ -318,8 +348,32 @@ function datosWeb() {
     { id: 'parejas-apellidos', nombre: par.torneo.nombre, tipo: 'parejas', temporada: null, fecha: '2026-11-14', estado: 'en_juego', jornada_actual: 2, n_jornadas: 7, n_participantes: par.participantes.length, ganador: null }] };
   return { rkDoc, par, j1, indice };
 }
+// Escenario «une personas»: ranking con Matilde Ruiz Soler (otros nombres «Maty Ruiz» y «Matilde Ruiz») y tres campeonatos donde consta con cada forma. Todo inventado.
+function datosUne({ conRanking = true, rankingCae = false } = {}) {
+  const rk0 = leerDato('ranking-otros-nombres', 'actual.json');
+  const J = [
+    ['Matilde', 'Ruiz Soler', '46/ 7001', [{ nombre: 'Maty Ruiz', campeonatos: ['TORNEO SEGLE'] }, { nombre: 'Matilde Ruiz', campeonatos: ['TORNEO TORRENT'] }]],
+    ['Berta', 'Gil', '46/ 7002'], ['Rosa', 'Pons', '46/ 7003'],
+  ];
+  const ranking = J.map(([nombre, apellido1, licencia, otros], i) => ({ ...rk0.ranking[0], puesto: i + 1, empate: false, nombre, apellido1, licencia, licencia_ant: null, total: 900 - i * 100, puntos: [900 - i * 100, 0, 0, 0, 0, 0], abandonos: [], otros_nombres: otros }));
+  const rkDoc = { ...rk0, torneo: { ...rk0.torneo, id: 'ranking-une', n_jugadores: ranking.length }, ranking };
+  const base0 = leerDato('parejas-ejemplo-2026-11-14', 'actual.json'), j10 = leerDato('parejas-ejemplo-2026-11-14', 'jornada_01.json');
+  const mapa = {}, torneos = [];
+  if (conRanking) torneos.push({ id: 'ranking-une', nombre: 'Ranking FVD Jaume I', tipo: 'ranking', temporada: '2026-27', fecha: '2027-01-16', estado: 'en_juego', jornada_actual: 3, n_jornadas: 5, n_participantes: ranking.length, ganador: null });
+  if (conRanking && !rankingCae) mapa['ranking-une/actual.json'] = rkDoc;
+  [['c-segle', 'TORNEO SEGLE', '2026-10-03', ['Maty', 'Ruiz', '']], ['c-torrent', 'TORNEO TORRENT', '2026-10-17', ['Matilde', 'Ruiz', '']], ['c-alboraya', 'TORNEO ALBORAYA', '2026-11-07', ['Matilde', 'Ruiz', 'Soler']],
+   ['c-vidal', 'TORNEO DE LA OTRA MATILDE', '2026-11-14', ['Matilde', 'Ruiz', 'Vidal']], ['c-nadal', 'TORNEO NADAL', '2026-11-21', ['Pau', 'Nadal', 'Mas']]].forEach(([id, nombre, fecha, [n, a1, a2]]) => {
+    const par = JSON.parse(JSON.stringify(base0)); par.version = '1.1';
+    par.torneo = { ...par.torneo, id, nombre, fecha }; par.participantes = par.participantes.map((p) => (p.id === 1 ? { ...p, j1_nombre: n, j1_apellido1: a1, j1_apellido2: a2, corto: a1 } : p));
+    const j1 = JSON.parse(JSON.stringify(j10)); j1.torneo = par.torneo; j1.participantes = par.participantes; j1.version = '1.1';
+    mapa[id + '/actual.json'] = par; mapa[id + '/jornada_01.json'] = j1; mapa[id + '/jornada_02.json'] = par;
+    torneos.push({ id, nombre, tipo: 'parejas', temporada: null, fecha, estado: 'en_juego', jornada_actual: 2, n_jornadas: 7, n_participantes: par.participantes.length, ganador: null });
+  });
+  mapa['indice.json'] = { version: '1.0', publicado: '2026-11-21T18:30:00Z', torneos };
+  return { mapa };
+}
 async function servir(ctx, d) {
-  const mapa = { 'indice.json': d.indice, 'ranking-buscador/actual.json': d.rkDoc, 'parejas-apellidos/actual.json': d.par, 'parejas-apellidos/jornada_01.json': d.j1, 'parejas-apellidos/jornada_02.json': d.par };
+  const mapa = d.mapa || { 'indice.json': d.indice, 'ranking-buscador/actual.json': d.rkDoc, 'parejas-apellidos/actual.json': d.par, 'parejas-apellidos/jornada_01.json': d.j1, 'parejas-apellidos/jornada_02.json': d.par };
   await ctx.route('**/datos/_prueba/**', (route) => {
     const u = new URL(route.request().url()), rel = u.pathname.replace(/^.*\/datos\/_prueba\//, '');
     if (mapa[rel]) route.fulfill({ status: 200, contentType: 'application/json', body: sobre(mapa[rel]) }); else route.continue();
@@ -529,6 +583,62 @@ async function navegador() {
     await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&ver=parejas&${D}`); await pg.waitForSelector('table, .vacio');
     assert.ok(/Gemma Orts/.test(await pg.locator('main').innerText())); assert.ok(!/undefined|null/.test(await pg.locator('main').innerText()));
     bien('campeonato: nombre completo en Parejas, el corto con el primer apellido; los de antes (1.0) se ven igual');
+    assert.deepStrictEqual(errs, [], errs.join(' | '));
+    await ctx.close();
+  }
+  // La portada une a la persona del ranking con sus campeonatos
+  for (const [w, h] of [[320, 640], [1280, 900]]) {
+    const ctx = await b.newContext({ viewport: { width: w, height: h } });
+    await K.recordarPrueba(ctx); await servir(ctx, datosUne());
+    const pg = await ctx.newPage(), errs = [];
+    pg.on('pageerror', (e) => errs.push(e.message));
+    const esc = async (t) => { await pg.fill('#buscar', t); await pg.waitForTimeout(450); await pg.waitForSelector('.persona h3, .aviso', { timeout: 4000 }); };
+    const tarjetas = () => pg.locator('#resultados .persona');
+    const de = async (titulo) => { const hs = await pg.locator('#resultados .persona h3').allInnerTexts(); const i = hs.findIndex((x) => x.trim() === titulo); assert.ok(i >= 0, titulo + ' en ' + JSON.stringify(hs)); return tarjetas().nth(i); };
+    console.log(`C ${w} px (une personas)`);
+    await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta');
+    await esc('matilde ruiz');
+    const hs = (await pg.locator('#resultados .persona h3').allInnerTexts()).map((x) => x.trim()).sort();
+    assert.deepStrictEqual(hs, ['Matilde Ruiz Soler', 'Matilde Ruiz Vidal'], JSON.stringify(hs));
+    const m = await de('Matilde Ruiz Soler'), tm = await m.innerText();
+    assert.strictEqual(await m.locator('li').count(), 4, tm);
+    assert.ok(/Ranking FVD 2026-27 · puesto 1 · 900 puntos/.test(tm), tm);
+    assert.ok(/inscrito como «Maty Ruiz»/.test(tm) && /inscrito como «Matilde Ruiz»/.test(tm), tm);
+    assert.ok(!/inscrito como «Matilde Ruiz Soler»/.test(tm), 'con su nombre de licencia no hace falta decirlo: ' + tm);
+    assert.ok(/TORNEO SEGLE/.test(tm) && /TORNEO TORRENT/.test(tm) && /TORNEO ALBORAYA/.test(tm) && !/OTRA MATILDE/.test(tm), tm);
+    assert.ok(!/\b46\s*\/|7001/.test(tm), 'sin licencias en la portada');
+    bien('portada une: una tarjeta con 3 campeonatos, la línea de ranking y «inscrito como»');
+    const v = await de('Matilde Ruiz Vidal'); assert.ok(!/Ranking FVD|inscrito como/.test(await v.innerText()), 'la homónima no se une');
+    bien('portada une: la homónima con otro segundo apellido sale aparte, sin ranking');
+    await esc('maty'); assert.strictEqual((await pg.locator('#resultados .persona h3').first().innerText()).trim(), 'Matilde Ruiz Soler');   // exacto con «Maty Ruiz»; la homónima solo entra por errata y va detrás
+    bien('portada une: «maty» encuentra a Matilde por su otro nombre (y va la primera)');
+    await esc('berta'); const be = await de('Berta Gil'); assert.strictEqual(await be.locator('li').count(), 1); assert.ok(/puesto 2 · 800 puntos/.test(await be.innerText()));
+    bien('portada une: quien solo está en el ranking sale con su línea de ranking');
+    await esc('nadal'); const na = await de('Pau Nadal Mas'); assert.strictEqual(await na.locator('li').count(), 1); assert.ok(!/Ranking FVD/.test(await na.innerText()));
+    bien('portada une: quien solo juega sale como antes');
+    await esc('matilde'); await pg.click('#resultados .persona:has-text("TORNEO SEGLE") a:has-text("Ranking FVD 2026-27")'); await pg.waitForSelector('#ficha:not([hidden])');
+    assert.ok(/ranking\.html/.test(pg.url()) && /j=1/.test(pg.url()) && !/7001/.test(pg.url()), pg.url());
+    assert.ok(/Matilde Ruiz Soler/.test(await pg.locator('#ficha h2').innerText()));
+    bien('portada une: la línea de ranking abre la ficha resaltada en ranking.html');
+    await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('ruiz');
+    assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'desborda');
+    assert.strictEqual(await pg.evaluate(() => [...document.querySelectorAll('#resultados .persona *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 1)), true, 'algo se sale de la pantalla');
+    bien('portada une: nada se corta ni desborda');
+    assert.deepStrictEqual(errs, [], errs.join(' | '));
+    await ctx.close();
+  }
+  for (const [nombre, op] of [['el ranking no carga', { rankingCae: true }], ['no hay ranking publicado', { conRanking: false }]]) {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 800 } });
+    await K.recordarPrueba(ctx); await servir(ctx, datosUne(op));
+    const pg = await ctx.newPage(), errs = [];
+    pg.on('pageerror', (e) => errs.push(e.message));
+    await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta');
+    await pg.fill('#buscar', 'matilde ruiz'); await pg.waitForTimeout(500); await pg.waitForSelector('.persona h3');
+    const t = await pg.locator('#resultados').innerText();
+    assert.deepStrictEqual((await pg.locator('#resultados .persona h3').allInnerTexts()).map((x) => x.trim()).sort(), ['Matilde Ruiz', 'Matilde Ruiz Soler', 'Matilde Ruiz Vidal'], t);
+    assert.ok(!/Ranking FVD|inscrito como|error|no se ha podido/i.test(t), t);
+    assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0);
+    bien(`portada une: si ${nombre}, busca como hasta ahora y sin avisos`);
     assert.deepStrictEqual(errs, [], errs.join(' | '));
     await ctx.close();
   }
