@@ -2,10 +2,10 @@
  "version": 1,
  "kdf": "PBKDF2-SHA-256",
  "iteraciones": 600000,
- "sal": "t4xXEIFQsirf8FgDrji+mQ==",
+ "sal": "De7TtVuyvZY7gmzdk4gd9g==",
  "verificador": {
   "v": 1,
-  "iv": "JOyF7MGFachGRjpx",
-  "ct": "c99pjhdc8vdGVljTJpRSnfqEYV9bdPD6cN6duvQouF6TncAyA538kW4z/JGA"
+  "iv": "Yw7BDIG8L478Qw9C",
+  "ct": "q+CwMT6GD2GVL93ZcOSZoF7K5G2qU82dB/z20aMLZpYyzrgAPoVD1+mS3y7y"
  }
 }
