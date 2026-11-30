@@ -96,7 +96,7 @@
     const prov = sinCeros(grupos[0]), d = sinCeros(grupos.slice(1).join(''));
     if (!d || (l.prov && l.prov !== prov)) return null;
     if (l.num === d) return { g: 0, d: 0 };
-    return d.length >= 2 && l.num.startsWith(d) ? { g: 1, d: 0 } : null;
+    return l.num.startsWith(d) ? { g: 1, d: 0 } : null;                                              // con la provincia delante («46/15»), vale desde la primera cifra
   }
 
   /* ---------- índice y búsqueda ---------- */

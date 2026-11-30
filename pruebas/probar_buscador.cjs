@@ -124,6 +124,7 @@ ok('un número a medias (3 cifras o más) saca los que empiezan así; el exacto 
   const m = [it('A A', { id: 1, licencias: [lic('46/ 1537')] }), it('B B', { id: 2, licencias: [lic('46/ 0153')] }), it('C C', { id: 3, licencias: [lic('46/ 1530')] })];
   assert.deepStrictEqual(ids('153', m), [2, 1, 3]);
   assert.deepStrictEqual(ids('46/153', m), [2, 1, 3]);
+  assert.deepStrictEqual(ids('46/1', m).sort(), [1, 2, 3]);        // con la provincia delante vale desde la primera cifra (los ceros de delante no cuentan: 0153 es 153)
 });
 ok('una licencia que no existe no saca a nadie', () => { assert.deepStrictEqual(ids('9999'), []); assert.deepStrictEqual(ids('46/9999'), []); });
 
@@ -142,7 +143,7 @@ ok('resaltar: lo escrito en una palabra a medias, la palabra entera si es igual 
   const j = (t, c) => B.partes(t, c).map((p) => (p.marca ? '[' + p.texto + ']' : p.texto)).join('');
   assert.strictEqual(j('Matilde Ruiz Soler', 'rui mati'), '[Mati]lde [Rui]z Soler');
   assert.strictEqual(j('Núria Pons', 'nuria'), '[Núria] Pons');
-  assert.strictEqual(j('Núria Pons', 'nur'), '[Nú]ria Pons'.replace('[Nú]ria', '[Núr]ia'));
+  assert.strictEqual(j('Núria Pons', 'nur'), '[Núr]ia Pons');
   assert.strictEqual(j('Joan Ferrer', 'fexrer'), 'Joan [Ferrer]');
   assert.strictEqual(j('Pau Mel·lado', 'mellado'), 'Pau [Mel·lado]');
   assert.strictEqual(j('Ana', 'zzz'), 'Ana');
@@ -251,10 +252,19 @@ ok('Hoja de resumen: la pareja con segundo apellido sale entera en la web y su n
   assert.ok(!p.j2_apellido2);
   assert.strictEqual(R.construir(r, 'x').version, '1.1');
 });
-ok('Hoja de resumen sin saber el primer apellido: el nombre entero se conserva igual que antes', () => {
-  const r = leerResumen([{ num: 1, puesto: 1, pareja: 'Ana Roig Mas - Pau Vidal Soler' }]);
-  const p = R.construir(r, 'x').participantes[0];
-  assert.strictEqual(completo(p, 1), 'Ana Roig Mas'); assert.strictEqual(completo(p, 2), 'Pau Vidal Soler');
+ok('Hoja de resumen de verdad (.xlsx inventado): la pareja con segundo apellido sale entera; si el paso «Comprobar el formato» separó los apellidos, también en su campo', () => {
+  const f = path.join(tmp, 'hoja-resumen.xlsx');
+  execFileSync('python3', [path.join(__dirname, 'hacer_xlsx_organizador.py'), f]);
+  const wb = XLSX.read(fs.readFileSync(f), { type: 'buffer' });
+  wb.Sheets['Grupo A'].C6 = { t: 's', v: 'Matilde Ruiz Soler - Pau Vidal Gil' };
+  const l = R.leer(wb);
+  assert.deepStrictEqual(R.validar(l, {}), []);
+  const p = R.construir(l, 'x').participantes.find((x) => x.id === 7);
+  assert.strictEqual(completo(p, 1), 'Matilde Ruiz Soler'); assert.strictEqual(completo(p, 2), 'Pau Vidal Gil');   // sin saber dónde acaba el apellido: todo se conserva
+  const x = l.grupos.A.find((y) => y.num === 7);
+  x.jug = [{ nombre: 'Matilde', apellido1: 'Ruiz', apellido2: 'Soler', completo: 'Matilde Ruiz Soler' }, { nombre: 'Pau', apellido1: 'Vidal', apellido2: 'Gil', completo: 'Pau Vidal Gil' }];
+  const q2 = R.construir(l, 'x').participantes.find((y) => y.id === 7);
+  assert.deepStrictEqual([q2.j1_apellido1, q2.j1_apellido2, q2.j2_apellido1, q2.j2_apellido2, q2.corto], ['Ruiz', 'Soler', 'Vidal', 'Gil', 'Ruiz-Vidal']);
 });
 ok('Hoja de resumen: un segundo apellido con cifras o «@» bloquea (R-datos personales)', () => {
   const jug = [{ nombre: 'Matilde', apellido1: 'Ruiz', apellido2: 'So1er', completo: 'Matilde Ruiz So1er' }, { nombre: 'Pau', apellido1: 'Vidal', completo: 'Pau Vidal' }];
