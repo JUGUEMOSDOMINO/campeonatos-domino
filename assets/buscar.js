@@ -207,6 +207,25 @@
     return out;
   }
 
-  const API = { MAX_RESULTADOS, normalizar, palabrasDeNombre, palabrasDeConsulta, maxErrores, distancia, esNumerica, suficiente, indexar, consultar, buscar, partes, sugerir };
+  /* Unir a cada persona del ranking con los resultados de campeonato cuyo nombre es uno de los suyos (el de las licencias o cualquiera de sus otros nombres),
+     comparando sin tildes, mayúsculas ni espacios de más y con el nombre entero (el segundo apellido cuenta: «Ruiz Vidal» no es «Ruiz Soler»). Solo une lo que el ranking identifica; nunca por parecido.
+     filas: [{ nombres: [principal, otros…], … }]. registros: [{ nombre, … }] (un resultado de campeonato por elemento).
+     Devuelve [{ fila (la de filas, o null si no está en el ranking), nombre (el principal, o el registrado), registros }]: todas las filas del ranking, aunque no jueguen en ningún campeonato,
+     y luego una por cada nombre registrado que el ranking no identifica. Una forma que sirve a dos personas del ranking no se une a ninguna (no se adivina). */
+  function unirPersonas(filas, registros) {
+    const dueno = new Map();
+    (filas || []).forEach((f, i) => { for (const k of new Set((f.nombres || []).map(normalizar).filter(Boolean))) dueno.set(k, dueno.has(k) && dueno.get(k) !== i ? -1 : i); });
+    const personas = (filas || []).map((fila) => ({ fila, nombre: (fila.nombres || [])[0] || '', registros: [] }));
+    const sueltos = new Map();
+    for (const r of registros || []) {
+      const k = normalizar(r.nombre), i = dueno.has(k) ? dueno.get(k) : -1;
+      if (i >= 0) { personas[i].registros.push(r); continue; }
+      if (!sueltos.has(k)) sueltos.set(k, { fila: null, nombre: r.nombre, registros: [] });
+      sueltos.get(k).registros.push(r);
+    }
+    return [...personas, ...sueltos.values()];
+  }
+
+  const API = { MAX_RESULTADOS, unirPersonas, normalizar, palabrasDeNombre, palabrasDeConsulta, maxErrores, distancia, esNumerica, suficiente, indexar, consultar, buscar, partes, sugerir };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Buscar = API;
 })(typeof window !== 'undefined' ? window : globalThis);
