@@ -109,6 +109,8 @@
     while (PARTICULAS.has(r.toLowerCase()) && w.length) r += ' ' + w.shift();
     return r;
   };
+  // Lo que va detrás del primer apellido es el segundo (contrato 1.1): «Ruiz Soler» → «Soler»; «del Prado Gil» → «Gil». Vacío si no hay.
+  const segundoApellido = (ap) => limpia(ap).slice(primerApellido(ap).length).trim();
   const MAYUS = (w) => /\p{L}/u.test(w) && w === w.toUpperCase() && w !== w.toLowerCase();
   // Cómo se ha entendido un nombre escrito de otra manera, con un ejemplo: «PÉREZ GARCÍA Ana», «Ana PÉREZ» o «Pérez García, Ana».
   function ordenOtro(ejemplo) {
@@ -151,7 +153,7 @@
   }
   const esLegado = (f) => { const j = completar(f).jugadores; return j.sep === 'guion' && j.orden === 'nap'; };
   /* Los dos jugadores de una pareja. texto: «Jugador 1 - Jugador 2» (o con otro separador) o, si vienen en dos columnas, [jugador1, jugador2].
-     Devuelve { nombres: [«Nombre Apellidos», …], jug } (jug: nombre y primer apellido de cada uno, solo si el orden no es el de siempre) o { error }. */
+     Devuelve { nombres: [«Nombre Apellidos», …], jug } (jug: nombre, primer apellido y, si lo hay, segundo apellido de cada uno, solo si el orden no es el de siempre) o { error }. */
   function pareja(texto, f) {
     const c = completar(f), j = c.jugadores;
     let partes;
@@ -165,7 +167,7 @@
     if (j.orden === 'nap') return { nombres: partes };
     const ns = partes.map((p) => nombreSegun(p, j.orden, j.ordenTxt));
     if (ns.some((x) => !x)) return { error: `no encuentro el apellido y el nombre en «${partes[ns.findIndex((x) => !x)]}»` };
-    return { nombres: ns.map((x) => x.completo), jug: ns.map((x) => ({ nombre: x.nombre, apellido1: primerApellido(x.apellidos), completo: x.completo })) };
+    return { nombres: ns.map((x) => x.completo), jug: ns.map((x) => ({ nombre: x.nombre, apellido1: primerApellido(x.apellidos), ...(segundoApellido(x.apellidos) ? { apellido2: segundoApellido(x.apellidos) } : {}), completo: x.completo })) };
   }
 
   /* ---------- licencias ---------- */
@@ -415,6 +417,6 @@
   }
 
   const API = { analizar, finalizar, resumen, avisoPartidas, marcadasDe, MESES, RELLENO, RELLENO_TXT, MAX_OTRO, limpia, esc, sinTilde, defecto, completar, sepMiles, milesSrc, entero, patronFecha, fecha, coincideFecha, pareceFecha, detectar, detectarMiles, fechaAuto, fechaLetra, valoresGrupo, grupo,
-    primerApellido, ordenOtro, nombreSegun, reSeparador, esLegado, pareja, licenciaOtro, licencia, esDescanso, marcaDe, quitarMarca, problema };
+    primerApellido, segundoApellido, ordenOtro, nombreSegun, reSeparador, esLegado, pareja, licenciaOtro, licencia, esDescanso, marcaDe, quitarMarca, problema };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Formato = API;
 })(typeof window !== 'undefined' ? window : globalThis);

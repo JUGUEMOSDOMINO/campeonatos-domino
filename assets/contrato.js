@@ -1,9 +1,12 @@
-/* Contrato de datos 1.0: lee la hoja WEB, valida y construye los JSON.
+/* Contrato de datos 1.1: lee la hoja WEB, valida y construye los JSON.
    Sin dependencias del navegador: lo usa publicar.html y las pruebas en Node. */
 (function (raiz) {
   'use strict';
 
-  const VERSION = { mayor: 1, menor: 0 };
+  // 1.1: cada participante puede llevar j1_apellido2 y j2_apellido2 (texto; vacío o ausente si no hay), el segundo apellido tal como se registró en ese campeonato. Son opcionales: los datos 1.0 se siguen aceptando y viéndose igual.
+  const VERSION = { mayor: 1, menor: 1 };
+  const APELLIDO2 = ['j1_apellido2', 'j2_apellido2'];   // columnas opcionales de PARTICIPANTES, a la derecha de las de siempre: se buscan por su cabecera (fila 3)
+  const MAX_APELLIDO = 60;                              // tope de cada nombre o apellido
   const CLAVES_META = ['id', 'nombre', 'organizador', 'tipo', 'temporada', 'fecha', 'lugar', 'n_jornadas', 'tantos_meta', 'puntos_ausencia', 'n_participantes',
     'hay_b', 'jornada_b', 'n_b', 'estado', 'jornada', 'jornada_completa', 'mesas_pendientes', 'sorteo', 'sin_sortear', 'emparejamiento', 'plazo_desde', 'plazo_hasta',
     'errores', 'avisos', 'contacto', 'normativa_url', 'criterio1', 'criterio2', 'criterio3', 'criterio4', 'criterio5'];
@@ -28,7 +31,7 @@
   const CAL = { titulo: 'CALENDARIO', col: 49, filas: [4, 17], cab: ['jornada', 'jornada_b', 'desde', 'hasta'], tipo: ['i', 'i', 't', 't'] };
   const ESTADOS_MESA = ['pendiente', 'jugada', 'incomparecencia', 'retirada', 'descanso', 'nd', 'ausencia', 'no_cuenta'];
   const TIPOS = ['sp', 'parejas', 'individual'];
-  const NOMBRES_PERSONA = { participantes: ['j1_nombre', 'j1_apellido1', 'j2_nombre', 'j2_apellido1', 'corto', 'zona'], sustituciones: ['sale_nombre', 'sale_apellido1', 'entra_nombre', 'entra_apellido1'] };
+  const NOMBRES_PERSONA = { participantes: ['j1_nombre', 'j1_apellido1', 'j2_nombre', 'j2_apellido1', ...APELLIDO2, 'corto', 'zona'], sustituciones: ['sale_nombre', 'sale_apellido1', 'entra_nombre', 'entra_apellido1'] };
   const TEXTOS_LIBRES = { meta: ['nombre', 'organizador', 'lugar', 'temporada', 'criterio1', 'criterio2', 'criterio3', 'criterio4', 'criterio5'], clasificacion: ['desempate'] };
   const MAX_TEXTO = 300; // ninguna celda de la hoja WEB necesita más
   const RE_TEL = /[6-9](?:[\s.\-]?\d){8}|\+\s?\d{2}/;
@@ -70,6 +73,9 @@
       if (TIPO_META[k] === 'i' && v != null) r.tipos.push([ref(1, 4 + i), v]);
     });
     // bloques
+    const colAp2 = {};
+    for (let c = B.participantes.col + B.participantes.cab.length; c < 120; c++) { const h = valor(c, 3); if (APELLIDO2.includes(h) && !(h in colAp2)) colAp2[h] = c; }
+    r.colAp2 = colAp2;
     const opc = valor(CAL.col, 2) === CAL.titulo ? { calendario: CAL } : {};
     if (opc.calendario) { r.calendario = []; CAL.cab.forEach((k, i) => esp(CAL.col + i, 3, k)); }
     for (const [nombre, b] of Object.entries({ ...B, ...opc })) {
@@ -83,6 +89,7 @@
           if (b.tipo[i] === 'i' && v != null) r.tipos.push([ref(b.col + i, f), v]);
         });
         if (vacia) continue;
+        if (nombre === 'participantes') for (const [k, c] of Object.entries(colAp2)) fila[k] = texto(valor(c, f));
         fila._ref = f;
         r[nombre].push(fila);
       }
@@ -104,7 +111,8 @@
     };
     const jornada = { numero: m.jornada, completa: m.jornada_completa === 1, mesas_pendientes: m.mesas_pendientes, sorteo: m.sorteo, sin_sortear: m.sin_sortear === 1,
       emparejamiento: m.emparejamiento, plazo_desde: m.plazo_desde, plazo_hasta: m.plazo_hasta };
-    const participantes = r.participantes.map((f) => ({ ...ordenClaves(f, B.participantes.cab), ret: f.ret === 1 })).sort((x, y) => x.id - y.id);
+    const ap2 = APELLIDO2.filter((k) => k in (r.colAp2 || {}));
+    const participantes = r.participantes.map((f) => ({ ...ordenClaves(f, B.participantes.cab), ret: f.ret === 1, ...Object.fromEntries(ap2.map((k) => [k, f[k] == null ? null : f[k]])) })).sort((x, y) => x.id - y.id);
     const sustituciones = r.sustituciones.map((f) => ordenClaves(f, B.sustituciones.cab));
     const clasificacion = r.clasificacion.map((f) => ({ ...ordenClaves(f, B.clasificacion.cab), pendiente: f.pendiente === 1 }));
     const emparejamientos = r.emparejamientos.map((f) => ({
@@ -154,7 +162,7 @@
     // V20 el id va sin cifrar en la ruta (datos/<id>/): no puede llevar el nombre ni el apellido de nadie
     const sinTilde = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const palabras = new Set();
-    for (const p of [...j.participantes, ...j.sustituciones]) for (const [k, x] of Object.entries(p)) if (/(nombre|apellido1)$/.test(k)) for (const w of sinTilde(x).split(/[^a-zñ]+/)) if (w.length >= 3) palabras.add(w);
+    for (const p of [...j.participantes, ...j.sustituciones]) for (const [k, x] of Object.entries(p)) if (/(nombre|apellido[12])$/.test(k)) for (const w of sinTilde(x).split(/[^a-zñ]+/)) if (w.length >= 3) palabras.add(w);
     const delata = String(t.id || '').split('-').filter((x) => palabras.has(x));
     if (delata.length) add('V20', 'bloquea', `El identificador del torneo (${t.id}) lleva «${delata[0]}», que es el nombre o el apellido de un participante. Las carpetas de la web no se cifran: cambia el identificador en la hoja INICIO.`);
     // V05 errores de celda
@@ -166,7 +174,7 @@
     for (const [nom, campos] of Object.entries(NOMBRES_PERSONA)) {
       for (const f of r[nom]) for (const c of campos) {
         const x = f[c];
-        if (x != null && (/\d|@/.test(x) || x.length > 60)) malos.push(`${letra(B[nom].col + B[nom].cab.indexOf(c))}${f._ref}`);
+        if (x != null && (/\d|@/.test(x) || x.length > MAX_APELLIDO)) malos.push(`${letra(B[nom].cab.includes(c) ? B[nom].col + B[nom].cab.indexOf(c) : (r.colAp2 || {})[c])}${f._ref}`);
       }
     }
     for (const c of TEXTOS_LIBRES.meta) { const x = m[c]; if (x != null && RE_TEL.test(x)) malos.push(r.celdas['META.' + c]); }
