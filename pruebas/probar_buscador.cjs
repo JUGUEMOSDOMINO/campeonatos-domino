@@ -411,6 +411,34 @@ async function navegador() {
     await pg.goBack(); await pg.waitForTimeout(300);
     assert.strictEqual(await pg.locator('#ficha').isHidden(), true); assert.strictEqual(await pg.inputValue('#buscar-rk'), 'rui mati');
     bien('«atrás» después de abrir una ficha vuelve a la búsqueda');
+    // una fila resaltada en la tabla de columnas fijas (Puesto, Jugador y Licencia): ni desborda la página ni corta texto, también con la tabla desplazada
+    await abrirRanking(pg); await escribe('fernandez');
+    await pg.click('#buscar-resultados li button'); await pg.waitForSelector('#ficha:not([hidden])');
+    await pg.click('#ficha button:has-text("Cerrar la ficha")'); await pg.waitForSelector('tr.encontrada'); await pg.waitForTimeout(300);
+    const fila = async (desplazada) => pg.evaluate((desp) => {
+      const tr = document.querySelector('tr.encontrada'), caja = tr.closest('.tabla-caja'), mal = [];
+      if (desp) caja.scrollLeft = caja.scrollWidth;
+      if (document.documentElement.scrollWidth > innerWidth) mal.push('la página desborda en horizontal');
+      const r = tr.getBoundingClientRect();
+      if (!desp && (r.top < 0 || r.bottom > innerHeight)) mal.push('la fila resaltada no se ve entera en pantalla');
+      tr.querySelectorAll('td').forEach((td, i) => {
+        if (td.scrollWidth > td.clientWidth + 1) mal.push(`la celda ${i + 1} corta su contenido (${td.scrollWidth} > ${td.clientWidth})`);
+        for (const h of td.querySelectorAll('button, span, abbr')) { const a = h.getBoundingClientRect(), b = td.getBoundingClientRect(); if (a.width && (a.right > b.right + 1 || a.left < b.left - 1)) mal.push(`un texto sale de la celda ${i + 1}`); }
+      });
+      const fijas = [...tr.querySelectorAll('td')].slice(0, 3), cr = caja.getBoundingClientRect();
+      fijas.forEach((td, i) => {
+        const c = getComputedStyle(td).backgroundColor, alfa = /rgba\(([^)]*)\)/.exec(c);
+        if (!c || c === 'transparent' || (alfa && +alfa[1].split(',')[3] < 1)) mal.push(`la celda fija ${i + 1} es transparente: se vería lo que pasa por debajo`);
+        const q = td.getBoundingClientRect();
+        if (q.left < cr.left - 1 || q.right > cr.right + 1) mal.push(`la celda fija ${i + 1} se sale de la tabla`);
+        const x = Math.min(q.right - 2, Math.max(q.left + 2, q.left + q.width / 2)), y = q.top + q.height / 2, e = document.elementFromPoint(x, y);
+        if (!td.contains(e)) mal.push(`algo tapa la celda fija ${i + 1}`);
+      });
+      return mal;
+    }, desplazada);
+    assert.deepStrictEqual(await fila(false), [], 'fila resaltada, sin desplazar');
+    assert.deepStrictEqual(await fila(true), [], 'fila resaltada, con la tabla desplazada a la derecha');
+    bien('fila resaltada en la tabla de columnas fijas: sin desbordar, sin texto cortado, con las celdas fijas opacas y sin nada que las tape, también desplazada');
     assert.deepStrictEqual(errs, [], errs.join(' | '));
     if (w === 390) { // sin localStorage ni sessionStorage de la búsqueda
       const guardado = await pg.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));

@@ -7,6 +7,7 @@
 (function (raiz) {
   'use strict';
   const C = typeof module !== 'undefined' && module.exports ? require('./contrato.js') : raiz.Contrato;
+  const APELLIDO2 = ['j1_apellido2', 'j2_apellido2'];   // cabeceras exactas (contrato 1.1)
   const MAX_N = 16, FILAS = 201; // _WEBC y _R van de la fila 2 a la 201 (200 participantes)
 
   const valor = (ws, ref) => {
@@ -121,6 +122,9 @@
       const e = busca(primera);
       return e ? { v: e.sale_nombre } : { falta: true };
     };
+    // Contrato 1.1: el segundo apellido de cada jugador, si _WEBC trae las columnas j1_apellido2 y j2_apellido2 (se buscan por su cabecera exacta en la fila 1, estén donde estén).
+    const colAp2 = {};
+    for (let c = 1; c <= 120; c++) { const h = valor(webc, colL(c) + '1'); if (APELLIDO2.includes(h) && !(h in colAp2)) colAp2[h] = colL(c); }
     const participantes = [];
     for (let s = 1; s <= 200; s++) {
       if (real[s] !== 1) continue;
@@ -132,7 +136,12 @@
         n1 = x.v; n2 = y.v; a1 = txt(lee('ap1', f)); a2 = txt(lee('ap2', f)); zona = txt(lee('zone', f));
       } else { n1 = W('U'); a1 = W('V'); n2 = W('W'); a2 = W('X'); zona = W('Y'); }
       const corto = ind ? ((n1 || '') + ' ' + (a1 || '')).trim() : (a1 || '') + '-' + (a2 || '');
-      participantes.push({ id: s, j1_nombre: n1 || null, j1_apellido1: a1 || null, j2_nombre: ind ? null : n2 || null, j2_apellido1: ind ? null : a2 || null,
+      // En el SP el nombre cambia con las sustituciones y _WEBC solo trae el de la partida de WEB: el segundo apellido vale solo si el jugador sigue siendo ese (las sustituciones no lo traen).
+      const fw = raw.participantes.find((x) => x.id === s) || {};
+      const sigue = (q) => !sp || ((q === 1 ? n1 : n2) === (q === 1 ? fw.j1_nombre : fw.j2_nombre) && (q === 1 ? a1 : a2) === (q === 1 ? fw.j1_apellido1 : fw.j2_apellido1));
+      const ap2 = {};
+      for (const [h, col] of Object.entries(colAp2)) { const q = h === 'j1_apellido2' ? 1 : 2; ap2[h] = (ind && q === 2) || !sigue(q) ? null : W(col); }
+      participantes.push({ ...ap2, id: s, j1_nombre: n1 || null, j1_apellido1: a1 || null, j2_nombre: ind ? null : n2 || null, j2_apellido1: ind ? null : a2 || null,
         corto: corto || null, zona: zona || null, grupo: txt(grp[s]), ret: ret[s] === 1 ? 1 : 0, ret_desde: ret[s] === 1 ? num(retd[s]) : null, _ref: s + 3 });
     }
 

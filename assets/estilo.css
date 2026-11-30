@@ -643,6 +643,6 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .rk-motivo { font-size: .88rem; color: var(--tinta2); }
 .buscar-vacio p, .buscar-mas { margin: 8px 0 0; color: var(--tinta2); }
 .quizas { min-height: 44px; padding: 8px 14px; border-radius: 8px; border: 1.5px solid var(--tinta); background: var(--papel); font-weight: 700; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
-.rk tr.encontrada td { background: var(--marca-suave); box-shadow: inset 0 3px 0 var(--marca), inset 0 -3px 0 var(--marca); }
+.rk tr.encontrada td { background-color: var(--papel); background-image: linear-gradient(var(--marca-suave), var(--marca-suave)); box-shadow: inset 0 3px 0 var(--marca), inset 0 -3px 0 var(--marca); }
 .persona h3 mark, .persona .quizas { overflow-wrap: anywhere; }
 .personas .aviso .quizas, .personas .buscar-mas { margin-top: 8px; }
