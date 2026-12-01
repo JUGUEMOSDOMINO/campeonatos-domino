@@ -239,16 +239,30 @@
   // La búsqueda (nombres sin tildes, a medias, con erratas; licencias) es la de assets/buscar.js, la misma que usa el ranking.
   const ESPERA_BUSCAR = 150;
   const resaltado = (texto, consulta) => Buscar.partes(texto, consulta).map((x) => (x.marca ? el('mark', null, x.texto) : x.texto));
+  // Lo que comparten la portada y el torneo. El ranking publicado: se carga en segundo plano y, si no carga, es null (se busca como si no hubiera ranking, sin avisos).
+  const leerRanking = (t) => leer(`${BASE}/${t.id}/actual.json`, true).then((a) => (a && Array.isArray(a.ranking) ? { t, a } : null)).catch(() => null);
+  const rankingPublicado = () => leer(`${BASE}/indice.json`, true).then((ix) => { const t = ((ix && ix.torneos) || []).find((x) => x.tipo === 'ranking'); return t ? leerRanking(t) : null; }).catch(() => null);
+  const otrosNombres = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.map((x) => x && x.nombre).filter((n) => typeof n === 'string' && n) : []);
+  // Las filas del ranking para unir personas y buscar: el nombre de licencia, sus otros nombres y sus licencias (esas solo sirven para buscar: no se enseñan nunca).
+  const filasDeRanking = (rk) => (rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, nombres: [nombreRk(f), ...otrosNombres(f)],
+    licencias: [{ texto: f.licencia, tipo: 'actual' }, { texto: f.licencia_ant, tipo: 'anterior' }] })) : []);
+  // Los apartados 1 y 2 de la tarjeta de persona: «Ver ficha completa» (la misma ficha que sale al tocar su nombre en ranking.html: ranking.html?r=<id>&j=<fila>) y su línea de ranking.
+  const apartadosRanking = ({ t, f, n }) => [
+    el('a', { class: 'boton ver-ficha', href: url('ranking.html', { r: t.id, j: n }) }, 'Ver ficha completa'),
+    el('div', { class: 'apartado apartado-ranking' }, el('h4', null, 'Ranking'),
+      el('a', { class: 'caja-enlace', href: url('ranking.html', { r: t.id }) },        // un recuadro que lleva al ranking, como cada campeonato lleva a su torneo
+        el('b', null, `Ranking FVD${t.temporada ? ' ' + t.temporada : ''}`.toUpperCase()),
+        el('span', { class: 'puesto' }, [`Puesto ${f.puesto}`, typeof f.total === 'number' ? `${f.total} puntos` : null].filter(Boolean).join(' · '))))];
   function iniciarBuscador(torneos, rankings) {
     const entrada = $('#buscar');
     const salida = $('#resultados');
+    entrada.placeholder = Buscar.TEXTOS.ejemplo; $('.buscador .pista').textContent = Buscar.TEXTOS.ayuda;
     let cargado = null; // promesa con los actual.json
     const cargar = () => cargado || (cargado = Promise.all(torneos.map((t) =>
       leer(`${BASE}/${t.id}/actual.json`, true).catch(() => null))).then((x) => x.filter(Boolean)));
     // Los rankings se cargan en segundo plano al abrir la portada (para unir personas y para buscar por licencia). Si alguno falla, simplemente no está.
     const cargarRk = () => cargadoRk;
-    const cargadoRk = Promise.all((rankings || []).map((t) =>
-      leer(`${BASE}/${t.id}/actual.json`, true).then((a) => ({ t, a })).catch(() => null))).then((x) => x.filter((r) => r && Array.isArray(r.a.ranking)));
+    const cargadoRk = Promise.all((rankings || []).slice(0, 1).map(leerRanking)).then((x) => x.filter(Boolean));
 
     // quién jugó dónde: una entrada por persona y torneo
     function personasDe(a) {
@@ -288,22 +302,16 @@
       const [as, rks] = await Promise.all([cargar(), cargarRk()]);
       const rk = rks[0] || null;                                                         // sin ranking publicado o si no carga: [] y todo sigue como antes
       const registros = as.flatMap((a) => personasDe(a).map((per) => ({ nombre: per.completo, a, per })));
-      const otros = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.map((x) => x && x.nombre).filter((n) => typeof n === 'string' && n) : []);
-      const filas = rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, nombres: [nombreRk(f), ...otros(f)] })) : [];
-      const personas = Buscar.unirPersonas(filas, registros).map((x) => {
+      const personas = Buscar.unirPersonas(filasDeRanking(rk), registros).map((x) => {
         const formas = [...new Set(x.registros.map((r) => r.nombre))];
         const nombres = [x.nombre, ...(x.fila ? x.fila.nombres.slice(1) : []), ...formas.filter((n) => norm(n) !== norm(x.nombre))];
-        return { nombre: x.nombre, nombres, items: x.registros, rk: x.fila ? { t: rk.t, f: x.fila.f, n: x.fila.n } : null };
+        // la licencia solo sirve para encontrar a la persona; la tarjeta no la enseña. Quien está en el ranking va antes que quien solo está en campeonatos.
+        return { nombre: x.nombre, nombres, items: x.registros, rk: x.fila ? { t: rk.t, f: x.fila.f, n: x.fila.n } : null, licencias: x.fila ? x.fila.licencias : [], prioridad: !!x.fila };
       });
       return (indice = Buscar.indexar(personas.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'))));
     }
     function tarjetaGrupo(g, texto) {
       const ul = el('ul');
-      if (g.rk) {
-        const { t, f, n } = g.rk;
-        ul.append(el('li', null, el('a', { href: url('ranking.html', { r: t.id, j: n }) },
-          el('b', null, [`Ranking FVD${t.temporada ? ' ' + t.temporada : ''}`, `puesto ${f.puesto}`, typeof f.total === 'number' ? `${f.total} puntos` : null].filter(Boolean).join(' · ')))));
-      }
       g.items.sort((x, y) => (y.a.torneo.fecha || '').localeCompare(x.a.torneo.fecha || ''));
       for (const { a, per } of g.items) {
         const t = a.torneo, tp = tipoDe(t.tipo);
@@ -330,32 +338,24 @@
         ul.append(el('li', null, el('a', { href: url('torneo.html', { t: t.id, ver: 'clasificacion', p: per.p.id }) },
           el('b', null, t.nombre + (t.temporada ? ' · ' + t.temporada : '')), detalle)));
       }
-      return el('div', { class: 'persona' }, el('h3', null, resaltado(g.nombre, texto)), ul);
+      // tres apartados, siempre en este orden: 1 Ver ficha completa, 2 Ranking, 3 Campeonatos (cada uno solo si la persona lo tiene)
+      return el('div', { class: 'persona' }, el('h3', null, resaltado(g.nombre, texto)), g.rk ? apartadosRanking(g.rk) : null,
+        g.items.length ? el('div', { class: 'apartado apartado-campeonatos' }, el('h4', null, 'Campeonatos'), ul) : null);
     }
     const masQue = (n) => (n > 0 ? el('p', { class: 'buscar-mas' }, `y ${n} más`) : null);
-
-    // B2: algo que parece una licencia se busca en el ranking; cada resultado lleva a su ficha (por su fila, no por la licencia: la dirección no la lleva)
-    async function porLicencia(texto) {
-      const rks = await cargarRk();
-      const filas = rks.flatMap(({ t, a }) => a.ranking.map((f, i) => ({ t, a, f, n: i + 1, nombres: [nombreRk(f)], licencias: [{ texto: f.licencia, tipo: 'actual' }, { texto: f.licencia_ant, tipo: 'anterior' }] })));
-      const r = Buscar.buscar(filas, texto);
-      if (!r.total) return [el('p', { class: 'aviso' }, rks.length ? 'No hay nadie con eso en el ranking.' : 'No hay nadie con ese nombre en los campeonatos publicados.')];
-      return [...r.resultados.map((x) => el('div', { class: 'persona' }, el('h3', null, x.item.nombres[0]),
-        el('ul', null, el('li', null, el('a', { href: url('ranking.html', { r: x.item.t.id, j: x.item.n }) },
-          el('b', null, `Ranking: puesto ${x.item.f.puesto}`), el('span', null, x.item.t.nombre + (x.item.t.temporada ? ' · ' + x.item.t.temporada : '') + ' · ' + (x.licencia.tipo === 'anterior' ? 'licencia anterior ' : 'licencia ') + x.licencia.texto)))))), masQue(r.mas)];
-    }
 
     async function buscar() {
       const texto = entrada.value;
       if (!Buscar.suficiente(texto)) { salida.replaceChildren(); return; }
       salida.replaceChildren(el('p', { class: 'aviso' }, 'Buscando…'));
       const dePrisa = norm(texto);
-      const hechos = Buscar.esNumerica(texto.trim()) ? await porLicencia(texto) : await (async () => {
+      // el nombre y la licencia se buscan igual: por el mismo índice, que ya une a cada persona del ranking con sus campeonatos
+      const hechos = await (async () => {
         const ix = await indiceDe();
         const r = Buscar.consultar(ix, texto);
         if (!r.total) {
           const sug = r.sugerencia;
-          return [el('p', { class: 'aviso' }, 'No hay nadie con ese nombre en los campeonatos publicados.',
+          return [el('p', { class: 'aviso' }, r.tipo === 'licencia' ? 'No hay nadie con esa licencia.' : 'No hay nadie con ese nombre en los campeonatos publicados.',
             sug ? [' ', el('button', { type: 'button', class: 'quizas', onclick: () => { entrada.value = sug.item.nombre; buscar(); } }, `¿Quizás ${sug.item.nombre}?`)] : null)];
         }
         return [...r.resultados.map((x) => tarjetaGrupo(x.item, texto)), masQue(r.mas)];
@@ -523,7 +523,7 @@
     cont.replaceChildren(...(filas.length ? [el('h3', { class: 'hist-tit' }, `${tp.jornada} a ${tp.jornada.toLowerCase()}`), el('ol', { class: 'historial' }, filas)] : []));
   }
 
-  function fichaPersona(a, p, fila, jn, byIdActual, mia, alElegir, alOlvidar) {
+  function fichaPersona(a, p, fila, jn, byIdActual, mia, alElegir, alOlvidar, rk) {
     const tp = tipoDe(a.torneo.tipo), sp = a.torneo.tipo === 'sp';
     const subs = (a.sustituciones || []).filter((s) => s.id === p.id), solo = soloClasificacion(a);
     const delGrupo = a.clasificacion.some((r) => r.grupo === 'B') && fila ? ' del grupo ' + fila.grupo : '';
@@ -539,6 +539,8 @@
         el('span', { class: 'ficha-num' }, el('i', null, cap(tp.unidad)), el('b', null, p.id)),
         el('span', { class: 'ficha-quien' }, nombresDe(p).map((x) => el('span', { class: 'nom' }, x)),
           p.ret ? el('span', { class: 'etq alerta' }, 'Retirada') : null)),
+      // si la búsqueda llegó a una persona del ranking: su nombre de licencia y los apartados 1 y 2 de la tarjeta de persona (los campeonatos son esta ficha)
+      rk ? el('div', { class: 'persona-rk' }, el('p', { class: 'persona-rk-nombre' }, nombreRk(rk.f)), apartadosRanking(rk)) : null,
       el('p', null, puesto),
       mesa ? el('p', null, mesa) : null,
       hist,
@@ -553,7 +555,7 @@
     const tp = tipoDe(a.torneo.tipo);
     const byId = new Map(a.participantes.map((p) => [p.id, p]));
     const filas = new Map((jd ? jd.clasificacion : []).map((r) => [r.id, r]));
-    const campo = el('input', { type: 'search', id: 'quien', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'Tu nombre o tu número', value: E.quien });
+    const campo = el('input', { type: 'search', id: 'quien', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: Buscar.TEXTOS.ejemplo, value: E.quien });
     const salida = el('ul', { id: 'quien-res', class: 'fichas', 'aria-live': 'polite' });
     const mio = el('ul', { id: 'quien-mia', class: 'fichas' });
     const guardado = () => { const id = window.Cifra.quienGuardado(E.id); return a.participantes.find((x) => x.id === id) || null; };
@@ -563,26 +565,42 @@
     }
     const elegir = (id) => { window.Cifra.guardarQuien(E.id, id); campo.value = ''; E.quien = ''; pintarMia(); buscar(); mio.scrollIntoView({ block: 'nearest' }); };
     const aviso = el('p', { class: 'nota', 'aria-live': 'polite' });
-    // Un número es el de la pareja o jugador, exacto. Lo demás se busca como trozo del nombre, sin tildes ni mayúsculas.
-    const claves = a.participantes.map((p) => ({ p, t: norm(nombresDe(p).join(' ')) }));
-    function buscar() {
+    // El nombre, el apellido y la licencia se buscan con assets/buscar.js, igual que en la portada y en el ranking. La licencia se busca en el ranking publicado
+    // (nombre de licencia y otros nombres), porque en el campeonato no consta. Un número corto es el de la pareja o jugador, exacto.
+    let indice = null;
+    async function indiceDe() {
+      if (indice) return indice;
+      const rk = await (E.rk || null);                                                   // sin ranking, o si no carga: null y se busca solo por el nombre del campeonato
+      const registros = a.participantes.flatMap((p) => [1, 2].filter((k) => p['j' + k + '_nombre']).map((k) => ({ nombre: completoDe(p, k), p })));
+      const fila = new Map();
+      for (const x of Buscar.unirPersonas(filasDeRanking(rk), registros)) for (const r of x.registros) fila.set(r, x.fila);
+      return (indice = Buscar.indexar(registros.map((r) => { const f = fila.get(r); return { p: r.p, nombres: [r.nombre, ...(f ? f.nombres : [])], licencias: f ? f.licencias : [],
+        rk: f ? { t: rk.t, f: f.f, n: f.n } : null, prioridad: !!f }; })));
+    }
+    let ultima = 0;
+    async function buscar() {
       E.quien = campo.value;
-      const q = norm(campo.value).split(/\s+/).filter(Boolean);
+      const texto = campo.value, turno = ++ultima, q = norm(texto).split(/\s+/).filter(Boolean);
       aviso.textContent = '';
       if (!q.length) { salida.replaceChildren(); return; }
-      const num = q.length === 1 && /^\d+$/.test(q[0]);
-      if (!num && q.join('').length < 2) { salida.replaceChildren(); aviso.textContent = 'Escribe al menos dos letras.'; return; }
-      const hay = claves.filter(({ p, t }) => (num ? p.id === +q[0] : q.every((w) => t.includes(w)))).map((x) => x.p).sort((x, y) => x.id - y.id);
-      if (!hay.length) { salida.replaceChildren(); aviso.textContent = num ? `No encuentro ${tp.unidad === 'jugador' ? 'al jugador' : 'a la pareja'} ${q[0]}.` : 'No encuentro a nadie con ese nombre. Prueba con menos letras o con tu número.'; return; }
+      const num = q.length === 1 && /^\d+$/.test(q[0]), conSignos = !num && Buscar.esNumerica(texto.trim());
+      if (!num && !Buscar.suficiente(texto)) { salida.replaceChildren(); aviso.textContent = conSignos ? 'Escribe al menos tres cifras de la licencia.' : 'Escribe al menos dos letras.'; return; }
+      const hay = num ? a.participantes.filter((p) => p.id === +q[0]).map((p) => ({ p, rk: null })) : [];
+      if (!num || Buscar.suficiente(texto)) {
+        const r = Buscar.consultar(await indiceDe(), texto, { max: 100 });
+        if (turno !== ultima) return;                                                      // ya escribió otra cosa
+        for (const x of r.resultados) if (!hay.some((h) => h.p.id === x.item.p.id)) hay.push({ p: x.item.p, rk: x.item.rk });
+      }
+      if (!hay.length) { salida.replaceChildren(); aviso.textContent = num ? `No encuentro ${tp.unidad === 'jugador' ? 'al jugador' : 'a la pareja'} ${q[0]}.` : conSignos ? 'No encuentro a nadie con esa licencia.' : 'No encuentro a nadie con ese nombre. Prueba con menos letras o con tu número.'; return; }
       const yo = guardado();
-      salida.replaceChildren(...hay.slice(0, MAX_FICHAS).filter((p) => !yo || p.id !== yo.id).map((p) => fichaPersona(a, p, filas.get(p.id), n, byId, false, elegir)));
-      if (yo && hay.length === 1 && hay[0].id === yo.id) aviso.textContent = 'Esa es tu ficha, la de arriba.';
+      salida.replaceChildren(...hay.slice(0, MAX_FICHAS).filter(({ p }) => !yo || p.id !== yo.id).map(({ p, rk }) => fichaPersona(a, p, filas.get(p.id), n, byId, false, elegir, null, rk)));
+      if (yo && hay.length === 1 && hay[0].p.id === yo.id) aviso.textContent = 'Esa es tu ficha, la de arriba.';
       if (hay.length > MAX_FICHAS) aviso.textContent = `Hay ${hay.length} coincidencias y se enseñan ${MAX_FICHAS}. Escribe más letras para afinar.`;
     }
     campo.addEventListener('input', buscar);
     const bloque = el('section', { class: 'quien', 'aria-labelledby': 't-quien' },
       el('label', { for: 'quien', id: 't-quien' }, '¿Quién eres?'),
-      el('p', { class: 'nota sin-margen' }, 'Escribe tu nombre o tu número y mira cómo vas.'),
+      el('p', { class: 'pista' }, Buscar.TEXTOS.ayuda),
       mio, campo, aviso, salida);
     pintarMia();
     return { bloque, buscar };
@@ -906,6 +924,7 @@
     try { E.actual = await leer(`${BASE}/${E.id}/actual.json`, true); }
     catch (e) { if (BORRADOR) borradorPrivado(); else $('#contenido').replaceChildren(el('p', { class: 'aviso alerta' }, 'No se ha encontrado este campeonato. Puede que todavía no esté publicado.')); return; }
     if (E.actual.torneo && E.actual.torneo.tipo === 'ranking') { location.replace(url('ranking.html', { r: E.id })); return; }
+    E.rk = BORRADOR ? null : rankingPublicado();                                         // en segundo plano: el buscador lo espera solo cuando se busca
     await pintar();
     window.addEventListener('popstate', () => { leerUrl(); pintar(); });
     if (E.actual.torneo.estado === 'en_juego' && !BORRADOR) {
@@ -1069,13 +1088,13 @@
     const otros = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.filter((x) => x && typeof x.nombre === 'string' && x.nombre).map((x) => x.nombre) : []);
     const indice = Buscar.indexar(a.ranking.map((f, i) => ({ i, f, nombres: [nombreRk(f), ...otros(f)], licencias: [{ texto: f.licencia, tipo: 'actual' }, { texto: f.licencia_ant, tipo: 'anterior' }] })));
     const entrada = el('input', { id: 'buscar-rk', type: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search',
-      placeholder: 'Nombre, apellido o licencia', 'aria-describedby': 'buscar-estado' });
+      placeholder: Buscar.TEXTOS.ejemplo, 'aria-describedby': 'buscar-ayuda buscar-estado' });
     const borrar = el('button', { type: 'button', id: 'buscar-borrar', class: 'buscar-borrar', 'aria-label': 'Borrar la búsqueda', hidden: true }, '×');
     const estado = el('p', { id: 'buscar-estado', class: 'buscar-estado', role: 'status', 'aria-live': 'polite' });
     const lista = el('ul', { id: 'buscar-resultados', class: 'buscar-lista' });
     const extra = el('div', { class: 'buscar-extra' });
     const caja = el('section', { class: 'buscador-rk', role: 'search', 'aria-label': 'Buscar en el ranking' },
-      el('label', { for: 'buscar-rk' }, 'Busca a un jugador'), el('div', { class: 'buscar-caja' }, entrada, borrar), estado, lista, extra);
+      el('label', { for: 'buscar-rk' }, 'Busca a un jugador'), el('div', { class: 'buscar-caja' }, entrada, borrar), el('p', { class: 'pista', id: 'buscar-ayuda' }, Buscar.TEXTOS.ayuda), estado, lista, extra);
     let ultimo = [];
 
     const ponerUrl = (cambios, empujar) => {
