@@ -251,7 +251,8 @@
     el('a', { class: 'boton ver-ficha', href: url('ranking.html', { r: t.id, j: n }) }, 'Ver ficha completa'),
     el('div', { class: 'apartado apartado-ranking' }, el('h4', null, 'Ranking'),
       el('a', { class: 'caja-enlace', href: url('ranking.html', { r: t.id }) },        // un recuadro que lleva al ranking, como cada campeonato lleva a su torneo
-        el('b', null, [`Ranking FVD${t.temporada ? ' ' + t.temporada : ''}`, `puesto ${f.puesto}`, typeof f.total === 'number' ? `${f.total} puntos` : null].filter(Boolean).join(' · '))))];
+        el('b', null, `Ranking FVD${t.temporada ? ' ' + t.temporada : ''}`.toUpperCase()),
+        el('span', { class: 'puesto' }, [`Puesto ${f.puesto}`, typeof f.total === 'number' ? `${f.total} puntos` : null].filter(Boolean).join(' · '))))];
   function iniciarBuscador(torneos, rankings) {
     const entrada = $('#buscar');
     const salida = $('#resultados');

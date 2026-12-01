@@ -124,7 +124,7 @@ async function navegador() {
     for (const t of ['TORNEO SEGLE', 'TORNEO TORRENT', 'TORNEO ALBORAYA']) assert.ok(tm.includes(t), tm);
     assert.ok(!/OTRA MATILDE|TERCERA MATILDE/.test(tm), 'la homónima no se une: ' + tm);
     assert.ok(/inscrito como «Maty Ruiz»/.test(tm) && /inscrito como «Matilde Ruiz»/.test(tm), tm);
-    assert.ok(/Ranking FVD 2026-27 · puesto 1 · 900 puntos/.test(tm), tm);
+    assert.ok(/RANKING FVD 2026-27\s+Puesto 1 · 900 puntos/.test(tm), tm);
     bien('portada: por licencia sale la tarjeta unida con todos sus campeonatos y «inscrito como»');
     assert.ok(!/7001|\b46\s*\//.test(await pg.locator('#resultados').innerText()) && !/7001/.test(await pg.locator('#resultados').innerHTML()), 'la licencia no se enseña');
     bien('portada: la licencia no se ve nunca');
@@ -136,13 +136,17 @@ async function navegador() {
       return { ver: ver && ver.textContent.trim(), rk: rk && rk.innerText, ca: ca && ca.innerText, verRk: antes(ver, rk), rkCa: antes(rk, ca), href: ver && ver.getAttribute('href'), alto: ver && ver.getBoundingClientRect().height };
     });
     assert.strictEqual(orden.ver, 'Ver ficha completa'); assert.ok(orden.verRk && orden.rkCa, JSON.stringify(orden));
-    assert.ok(/Ranking FVD 2026-27 · puesto 1 · 900 puntos/.test(orden.rk) && /Campeonatos/.test(orden.ca) && /TORNEO SEGLE/.test(orden.ca) && !/Ranking FVD/.test(orden.ca), JSON.stringify(orden));
+    assert.ok(/RANKING FVD 2026-27\s+Puesto 1 · 900 puntos/.test(orden.rk) && /Campeonatos/.test(orden.ca) && /TORNEO SEGLE/.test(orden.ca) && !/Ranking FVD/.test(orden.ca), JSON.stringify(orden));
     assert.ok(orden.alto >= 44, 'el botón mide ' + orden.alto);
     // el apartado Ranking es un recuadro que enlaza al ranking, como cada campeonato enlaza a su torneo
     const caja = m.locator('.apartado-ranking a.caja-enlace');
-    assert.strictEqual(await caja.count(), 1); assert.ok(/Ranking FVD 2026-27 · puesto 1 · 900 puntos/.test(await caja.innerText()));
+    assert.strictEqual(await caja.count(), 1); assert.ok(/RANKING FVD 2026-27\s+Puesto 1 · 900 puntos/.test(await caja.innerText()));
     assert.ok(/ranking\.html\?r=ranking-une/.test(await caja.getAttribute('href')) && !/7001/.test(await caja.getAttribute('href')));
     assert.ok((await caja.evaluate((e) => getComputedStyle(e).borderTopWidth)) !== '0px', 'con recuadro');
+    // como el recuadro de un torneo: el título en mayúsculas y, debajo y dentro, el puesto y los puntos en el color de acento (rojo)
+    assert.strictEqual((await caja.locator('b').innerText()).trim(), 'RANKING FVD 2026-27'); assert.strictEqual((await caja.locator('.puesto').innerText()).trim(), 'Puesto 1 · 900 puntos');
+    const rojo = await caja.locator('.puesto').evaluate((e) => getComputedStyle(e).color), rojoRef = await m.locator('.apartado-campeonatos .puesto').first().evaluate((e) => getComputedStyle(e).color);
+    assert.strictEqual(rojo, rojoRef, 'el puesto sale del mismo rojo que en los campeonatos');
     assert.ok(/ranking\.html\?/.test(orden.href) && /r=ranking-une/.test(orden.href) && /j=1\b/.test(orden.href) && !/7001/.test(orden.href), orden.href);
     bien('tarjeta: 1 Ver ficha completa (≥ 44 px), 2 Ranking, 3 Campeonatos, en ese orden');
     await sinDesborde(pg, 'tarjeta con ranking y campeonatos');
@@ -156,7 +160,7 @@ async function navegador() {
     /* ---- solo en el ranking ---- */
     await portada(pg); await escribe(pg, 'berta');
     const be = await tarjetaDe(pg, 'Berta Gil'), tb = await be.innerText();
-    assert.strictEqual(await be.locator('a.ver-ficha').count(), 1); assert.ok(/Ranking FVD 2026-27 · puesto 2 · 800 puntos/.test(tb), tb);
+    assert.strictEqual(await be.locator('a.ver-ficha').count(), 1); assert.ok(/RANKING FVD 2026-27\s+Puesto 2 · 800 puntos/.test(tb), tb);
     assert.strictEqual(await be.locator('.apartado-campeonatos').count(), 0); assert.ok(!/Campeonatos/.test(tb), tb);
     assert.ok((await be.locator('a.ver-ficha').evaluate((e) => e.getBoundingClientRect().height)) >= 44);
     if (CAPTURAS) await be.screenshot({ path: path.join(CAPTURAS, `2-solo-ranking-${w}.png`) });
@@ -167,7 +171,7 @@ async function navegador() {
     await escribe(pg, 'pau nadal');
     const na = await tarjetaDe(pg, 'Pau Nadal Mas'), tn = await na.innerText();
     assert.strictEqual(await na.locator('a.ver-ficha').count(), 0); assert.strictEqual(await na.locator('.apartado-ranking').count(), 0);
-    assert.ok(/Campeonatos/.test(tn) && /TORNEO NADAL/.test(tn) && !/Ranking FVD|Ver ficha/.test(tn), tn);
+    assert.ok(/Campeonatos/.test(tn) && /TORNEO NADAL/.test(tn) && !/ranking fvd|Ver ficha/i.test(tn), tn);
     if (CAPTURAS) await na.screenshot({ path: path.join(CAPTURAS, `3-solo-campeonatos-${w}.png`) });
     bien('tarjeta solo en campeonatos: solo el apartado Campeonatos, sin «Ver ficha completa» ni Ranking');
 
@@ -177,7 +181,7 @@ async function navegador() {
     bien('portada: por nombre, la persona del ranking sale antes que las que solo están en campeonatos');
 
     /* ---- el nombre sigue dando la misma tarjeta; la homónima no se une ---- */
-    const v = await tarjetaDe(pg, 'Matilde Ruiz Vidal'); assert.ok(!/Ranking FVD|inscrito como|Ver ficha/.test(await v.innerText()));
+    const v = await tarjetaDe(pg, 'Matilde Ruiz Vidal'); assert.ok(!/ranking fvd|inscrito como|Ver ficha/i.test(await v.innerText()));
     await escribe(pg, 'maty'); assert.strictEqual((await titulos(pg))[0], 'Matilde Ruiz Soler');
     bien('portada: la homónima con otro segundo apellido sale aparte y sin ranking');
     await escribe(pg, '9999'); assert.ok(/No hay nadie con esa licencia/.test(await pg.locator('#resultados').innerText())); assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0);
@@ -204,7 +208,7 @@ async function navegador() {
     assert.strictEqual(await ver.count(), 1); assert.strictEqual((await ver.innerText()).trim(), 'Ver ficha completa');
     assert.ok((await ver.evaluate((e) => e.getBoundingClientRect().height)) >= 44);
     assert.ok(/ranking\.html\?/.test(await ver.getAttribute('href')) && /j=1\b/.test(await ver.getAttribute('href')));
-    assert.ok(/Ranking FVD 2026-27 · puesto 1 · 900 puntos/.test((await fichas())[0]), (await fichas())[0]);
+    assert.ok(/RANKING FVD 2026-27\s+Puesto 1 · 900 puntos/.test((await fichas())[0]), (await fichas())[0]);
     await sinDesborde(pg, 'torneo con la persona del ranking');
     if (CAPTURAS) await pg.locator('#quien-res > li.ficha').first().screenshot({ path: path.join(CAPTURAS, `4-torneo-${w}.png`) });
     bien('torneo: la ficha de quien está en el ranking lleva «Ver ficha completa» y su línea de ranking');
@@ -234,7 +238,7 @@ async function navegador() {
     assert.strictEqual(await pg.locator('#quien-res > li.ficha').count(), 0);
     assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0); assert.ok(!/error|no se ha podido/i.test(await pg.locator('main').innerText()));
     await portada(pg); await escribe(pg, 'matilde ruiz');
-    assert.ok((await titulos(pg)).length >= 3 && !/Ranking FVD|Ver ficha/.test(await pg.locator('#resultados').innerText())); assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0);
+    assert.ok((await titulos(pg)).length >= 3 && !/ranking fvd|Ver ficha/i.test(await pg.locator('#resultados').innerText())); assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0);
     await escribe(pg, '46/7001'); assert.deepStrictEqual(await titulos(pg), []); assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0);
     bien(`si ${nombre}: torneo y portada buscan como hasta ahora, sin avisos`);
     assert.deepStrictEqual(errs, [], errs.join(' | '));

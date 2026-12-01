@@ -85,6 +85,7 @@ h2.seccion { font-size: 1.05rem; text-transform: uppercase; letter-spacing: .08e
 .caja-enlace { display: block; box-sizing: border-box; min-height: 44px; padding: 10px; border-radius: 8px; border: 1px solid var(--linea); color: var(--tinta); text-decoration: none; overflow-wrap: anywhere; }
 .caja-enlace:hover, .caja-enlace:focus-visible { border-color: var(--marca); }
 .caja-enlace b { display: block; font-size: .95rem; }
+.caja-enlace .puesto { display: block; margin-top: 2px; font-size: .88rem; color: var(--marca); font-weight: 700; }
 .persona-rk { margin: 8px 0 4px; padding: 8px 0 2px; border-top: 1px solid var(--linea); }
 .persona-rk-nombre { margin: 0 0 4px; font-weight: 800; color: var(--tinta); overflow-wrap: anywhere; }
 .pista { margin: 6px 0 0; font-size: .9rem; color: var(--tinta2); overflow-wrap: anywhere; }
