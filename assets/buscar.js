@@ -1,9 +1,10 @@
-/* Buscador de nombres y licencias. Un solo módulo, sin librerías de fuera, para el ranking (ranking.html) y la portada (index.html).
+/* Buscador de nombres y licencias. Un solo módulo, sin librerías de fuera, para el ranking (ranking.html), la portada (index.html) y dentro de un torneo (torneo.html).
    Sin dependencias del navegador: lo usan las páginas y las pruebas en Node (pruebas/probar_buscador.cjs).
    No guarda nada en el navegador ni lee ningún archivo: recibe una lista de elementos y devuelve resultados.
 
    UN ELEMENTO: { nombres: ['Matilde Ruiz', 'Maty Ruiz'], licencias: [{ texto: '46/ 1537', tipo: 'actual' }, …], … lo que quiera el que llama }
    El primer nombre es el principal; los demás son otras formas con las que aparece. Las licencias son opcionales (los campeonatos no las tienen).
+   `prioridad: true` (opcional) pone al elemento delante de los demás cuando empatan, si coincide por su nombre principal o por su licencia.
 
    NOMBRES (sin distinguir mayúsculas, tildes, diéresis, ñ/n, ç/c, «l·l»/«ll», apóstrofos, guiones ni espacios de más):
    - Las palabras van en cualquier orden y pueden estar a medias: «rui mati» encuentra «Matilde Ruiz Soler».
@@ -15,6 +16,8 @@
   'use strict';
 
   const MAX_RESULTADOS = 10, MIN_LETRAS = 2, MIN_CIFRAS = 3;
+  // Los textos de los tres buscadores (portada, ranking y dentro de un torneo): se definen aquí y solo aquí, para que no vuelvan a diferir.
+  const TEXTOS = { ayuda: 'Puedes buscar por nombre, apellido o número de licencia.', ejemplo: 'Nombre, apellido o licencia' };
   const APOSTROFOS = /[’‘`´ʼ′ʹ]/g, PUNTO_VOLADO = /(?<=l)[·•⋅∙.](?=l)/g;
 
   // Minúsculas, sin tildes ni diéresis (ñ→n, ç→c), «l·l» como «ll» y todos los apóstrofos como «'».
@@ -147,7 +150,9 @@
     }
     return out;
   }
-  const ordenar = (r) => r.sort((a, b) => a.nivel - b.nivel || a.d - b.d || a.orden - b.orden);
+  // A igualdad de coincidencia, va antes el elemento marcado con `prioridad` (la persona del ranking) si coincide por su nombre principal o su licencia, no por otro nombre. No toca la tolerancia.
+  const rango = (r) => (r.item.prioridad && r.via !== 'otro' ? 0 : 1);
+  const ordenar = (r) => r.sort((a, b) => a.nivel - b.nivel || a.d - b.d || rango(a) - rango(b) || a.orden - b.orden);
 
   // La sugerencia de «¿Quizás …?»: el nombre que más se parece (hasta 2 errores en total entre todas las palabras, de 3 letras o más), o null.
   function sugerir(indice, texto) {
@@ -226,6 +231,6 @@
     return [...personas, ...sueltos.values()];
   }
 
-  const API = { MAX_RESULTADOS, unirPersonas, normalizar, palabrasDeNombre, palabrasDeConsulta, maxErrores, distancia, esNumerica, suficiente, indexar, consultar, buscar, partes, sugerir };
+  const API = { MAX_RESULTADOS, TEXTOS, unirPersonas, normalizar, palabrasDeNombre, palabrasDeConsulta, maxErrores, distancia, esNumerica, suficiente, indexar, consultar, buscar, partes, sugerir };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Buscar = API;
 })(typeof window !== 'undefined' ? window : globalThis);

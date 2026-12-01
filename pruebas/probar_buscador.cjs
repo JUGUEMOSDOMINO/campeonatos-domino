@@ -557,13 +557,13 @@ async function navegador() {
     // B2: algo que parece una licencia se busca en el ranking
     await esc('46/1537'); await pg.waitForSelector('#resultados a');
     const txt = await pg.locator('#resultados').innerText();
-    assert.ok(/Matilde Ruiz/.test(txt) && /Ranking: puesto 1/.test(txt), txt);
-    await pg.click('#resultados a:has-text("Ranking: puesto 1")'); await pg.waitForSelector('#ficha:not([hidden])');
+    assert.ok(/Matilde Ruiz/.test(txt) && /puesto 1/.test(txt), txt);
+    await pg.click('#resultados a.ver-ficha'); await pg.waitForSelector('#ficha:not([hidden])');
     assert.ok(/Matilde Ruiz/.test(await pg.locator('#ficha h2').innerText())); assert.ok(/ranking\.html/.test(pg.url()));
     assert.ok(!/1537/.test(pg.url()), 'la dirección no lleva la licencia');
-    bien('portada: una licencia se busca en el ranking y sale «Ranking: puesto N», que abre su ficha');
-    await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('9999'); assert.ok(/No hay nadie con eso en el ranking\./.test(await pg.locator('#resultados').innerText()));
-    await esc('46/ 0101'); await pg.waitForSelector('#resultados a'); assert.ok(/Ranking: puesto 2/.test(await pg.locator('#resultados').innerText()));
+    bien('portada: una licencia se busca en el ranking y sale la tarjeta con «Ver ficha completa», que abre su ficha');
+    await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('9999'); assert.ok(/No hay nadie con esa licencia\./.test(await pg.locator('#resultados').innerText()));
+    await esc('46/ 0101'); await pg.waitForSelector('#resultados a'); assert.ok(/puesto 2/.test(await pg.locator('#resultados').innerText()));
     // los campeonatos no tienen licencias: nada de licencias entre los resultados de nombres
     await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('ruiz'); await pg.waitForSelector('.persona h3'); assert.ok(!/\b46\s*\//.test(await pg.locator('#resultados').innerText()));
     await sinDesborde('portada con resultados');
@@ -601,7 +601,7 @@ async function navegador() {
     const hs = (await pg.locator('#resultados .persona h3').allInnerTexts()).map((x) => x.trim()).sort();
     assert.deepStrictEqual(hs, ['Matilde Ruiz Soler', 'Matilde Ruiz Vidal'], JSON.stringify(hs));
     const m = await de('Matilde Ruiz Soler'), tm = await m.innerText();
-    assert.strictEqual(await m.locator('li').count(), 4, tm);
+    assert.strictEqual(await m.locator('.apartado-campeonatos li').count(), 3, tm);
     assert.ok(/Ranking FVD 2026-27 · puesto 1 · 900 puntos/.test(tm), tm);
     assert.ok(/inscrito como «Maty Ruiz»/.test(tm) && /inscrito como «Matilde Ruiz»/.test(tm), tm);
     assert.ok(!/inscrito como «Matilde Ruiz Soler»/.test(tm), 'con su nombre de licencia no hace falta decirlo: ' + tm);
@@ -612,14 +612,14 @@ async function navegador() {
     bien('portada une: la homónima con otro segundo apellido sale aparte, sin ranking');
     await esc('maty'); assert.strictEqual((await pg.locator('#resultados .persona h3').first().innerText()).trim(), 'Matilde Ruiz Soler');   // exacto con «Maty Ruiz»; la homónima solo entra por errata y va detrás
     bien('portada une: «maty» encuentra a Matilde por su otro nombre (y va la primera)');
-    await esc('berta'); const be = await de('Berta Gil'); assert.strictEqual(await be.locator('li').count(), 1); assert.ok(/puesto 2 · 800 puntos/.test(await be.innerText()));
+    await esc('berta'); const be = await de('Berta Gil'); assert.strictEqual(await be.locator('.apartado-campeonatos').count(), 0); assert.ok(/puesto 2 · 800 puntos/.test(await be.innerText()));
     bien('portada une: quien solo está en el ranking sale con su línea de ranking');
     await esc('nadal'); const na = await de('Pau Nadal Mas'); assert.strictEqual(await na.locator('li').count(), 1); assert.ok(!/Ranking FVD/.test(await na.innerText()));
     bien('portada une: quien solo juega sale como antes');
-    await esc('matilde'); await pg.click('#resultados .persona:has-text("TORNEO SEGLE") a:has-text("Ranking FVD 2026-27")'); await pg.waitForSelector('#ficha:not([hidden])');
+    await esc('matilde'); await pg.click('#resultados .persona:has-text("TORNEO SEGLE") a.ver-ficha'); await pg.waitForSelector('#ficha:not([hidden])');
     assert.ok(/ranking\.html/.test(pg.url()) && /j=1/.test(pg.url()) && !/7001/.test(pg.url()), pg.url());
     assert.ok(/Matilde Ruiz Soler/.test(await pg.locator('#ficha h2').innerText()));
-    bien('portada une: la línea de ranking abre la ficha resaltada en ranking.html');
+    bien('portada une: «Ver ficha completa» abre la ficha resaltada en ranking.html');
     await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('ruiz');
     assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'desborda');
     assert.strictEqual(await pg.evaluate(() => [...document.querySelectorAll('#resultados .persona *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 1)), true, 'algo se sale de la pantalla');
