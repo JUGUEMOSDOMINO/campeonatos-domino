@@ -292,11 +292,14 @@ function llegaAPuntC() {
     await pg.click('table.rk .nombre-rk:text-is("Marta Puig")'); await pg.waitForSelector('#ficha:not([hidden])'); await mira('ranking · ficha de quien abandonó');
 
     // páginas sueltas del árbitro: federación, casos del libro, retos y plataforma de juego
-    for (const f of ['federacion-jaume-i', 'ejemplos-libro', 'retos', 'jugar']) {
-      await pg.goto(`${base}/${f}.html`); await pg.waitForTimeout(400);
+    // (retos, casos y federación son cáscaras: su contenido va cifrado y aquí se ve el inventado de datos/_prueba; con los datos reales y sin su clave, la pantalla de contraseña)
+    for (const f of ['federacion-jaume-i', 'ejemplos-libro', 'retos']) {
+      await pg.goto(`${base}/${f}.html?${D}`); await pg.waitForSelector('#extra > *:not(.vacio), #selector-anexos button');
       await mira(f);
+      await pg.goto(`${base}/${f}.html`); await pg.waitForSelector('#candado #clave'); await mira(f + ' · contraseña');
     }
-    await pg.goto(`${base}/retos.html`); await pg.click('#btn-siguiente'); await pg.click('#btn-siguiente'); await pg.waitForSelector('.carro-continuo .ficha'); await mira('retos · paso 3');
+    await pg.goto(`${base}/jugar.html`); await pg.waitForTimeout(400); await mira('jugar');
+    await pg.goto(`${base}/retos.html?${D}`); await pg.waitForSelector('#selector-anexos button'); await pg.click('#btn-siguiente'); await pg.click('#btn-siguiente'); await pg.waitForSelector('.carro-continuo .ficha'); await mira('retos · paso 3');
     await pg.goto(`${base}/jugar.html`); await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game'); await pg.waitForTimeout(800); await mira('jugar · mesa');
 
     for (const [t, q] of [['sp-grande', D + '&'], ['nombres-largos', D + '&'], ['sp-ejemplo', D + '&'], ['parejas-ejemplo-2026-11-14', D + '&'], ['individual-ejemplo-2026-11-14', D + '&'], ['parejas-largos', D + '&'], ['parejas-sin-fecha', D + '&']]) {

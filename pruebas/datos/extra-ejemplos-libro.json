@@ -1,0 +1,5 @@
+{
+ "tipo": "extra",
+ "pagina": "ejemplos-libro",
+ "html": "<header class=\"portada\"><div class=\"portada-in\"><h1>Casos inventados de prueba</h1><p>Página de prueba: nada de esto sale de ningún libro.</p></div></header><div class=\"ev3\"><section class=\"casos-fed-container ev4\"><h2 class=\"ev5\">Dos casos inventados</h2><article class=\"caso-item ev7\"><p class=\"ev8\">1) A una jugadora inventada se le cae una ficha de prueba.</p><textarea class=\"ev9\" rows=\"2\" placeholder=\"Escribe aquí tu respuesta...\"></textarea><div class=\"aviso-escribir ev10\">Escribe primero tu razonamiento.</div><details><summary class=\"ev11\">Respuesta</summary><div class=\"ev12\">Respuesta inventada para la prueba: se recoge la ficha y se sigue.</div></details></article><article class=\"caso-item ev13\"><p class=\"ev8\">2) Un jugador inventado pregunta la hora.</p><textarea class=\"ev9\" rows=\"2\" placeholder=\"Escribe aquí tu respuesta...\"></textarea><div class=\"aviso-escribir ev10\">Escribe primero tu razonamiento.</div><details><summary class=\"ev11\">Respuesta</summary><div class=\"ev12\">Otra respuesta inventada.</div></details></article></section></div>"
+}

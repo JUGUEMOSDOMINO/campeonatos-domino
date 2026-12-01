@@ -25,7 +25,7 @@ Dos barreras lo impiden. `publicar.html` lee del Excel la hoja WEB y las hojas d
 
 1. La mesa abre `publicar.html` y elige el Excel guardado. La página lo lee en el navegador; el Excel no se sube a ningún sitio. Rechaza archivos de más de 25 MB y hojas WEB con más de 300 filas o 80 columnas, y los textos de más de 300 caracteres.
 2. La mesa elige el destino: borrador o web. Por defecto es la web si el torneo ya está en ella y borrador si es nuevo.
-3. La página escribe con la API de contenidos de GitHub, con el token guardado en el navegador. Solo puede escribir en esos repositorios; en los dos de campeonatos, solo en `datos/indice.json`, `datos/clave.json`, `datos/<id>/jornada_NN.json`, `datos/<id>/actual.json` y `datos/<id>/normativa.pdf.cifrado`. El `<id>` tiene que cumplir `[a-z0-9][a-z0-9-]{2,59}`, y la validación V20 bloquea un `<id>` que lleve el nombre o el apellido de un participante, porque los nombres de carpeta no se cifran. Cualquier otra ruta u otro repositorio se rechaza antes de llamar a GitHub. Para borrar rige la misma lista de rutas.
+3. La página escribe con la API de contenidos de GitHub, con el token guardado en el navegador. Solo puede escribir en esos repositorios; en los dos de campeonatos, solo en `datos/indice.json`, `datos/clave.json`, `datos/<id>/jornada_NN.json`, `datos/<id>/actual.json` y `datos/<id>/normativa.pdf.cifrado`, y en la web además `datos/extra-retos.json`, `datos/extra-ejemplos-libro.json` y `datos/extra-federacion-jaume-i.json` (ver «Páginas sueltas con contraseña»). El `<id>` tiene que cumplir `[a-z0-9][a-z0-9-]{2,59}`, y la validación V20 bloquea un `<id>` que lleve el nombre o el apellido de un participante, porque los nombres de carpeta no se cifran. Cualquier otra ruta u otro repositorio se rechaza antes de llamar a GitHub. Para borrar rige la misma lista de rutas.
 4. Lo que va a `campeonatos-domino` se cifra en el navegador antes de salir. La última comprobación antes de cada escritura rechaza, sin llamar a GitHub, cualquier archivo para la web que no sea un sobre cifrado (o un `clave.json` bien formado). Los borradores van en claro, porque su repositorio es privado.
 5. Cada commit sale con autor y committer «Mesa de control» y el correo noreply de la cuenta (`356692983+JUGUEMOSDOMINO@users.noreply.github.com`), para que no se vea el correo real. Los mensajes llevan solo la acción y el id (por ejemplo «Ocultar sp-2026-27»), nunca nombres de personas.
 6. El token solo se envía a `https://api.github.com`. Si GitHub responde 401, la página lo borra del navegador y lo avisa.
@@ -67,6 +67,16 @@ GitHub Pages es estático y el repositorio es público: cualquiera puede descarg
 - Si la clave guardada ya no abre `clave.json` (la mesa cambió la contraseña), la web la borra y pide la nueva.
 - La web no lee un archivo en claro. Mientras `datos/clave.json` no exista, dice que se está preparando y no enseña nada.
 - La normativa se descifra en el navegador y se descarga como archivo (un `blob`), sin iframe ni visor.
+
+### Páginas sueltas con contraseña
+
+`retos.html` (ejemplos y jugadas del libro), `ejemplos-libro.html` (casos prácticos de la normativa) y `federacion-jaume-i.html` (federación y clubes) son cáscaras: no llevan su contenido. Va cifrado, como lo demás, en `datos/extra-<página>.json`. Sin clave enseñan la misma pantalla de contraseña que la web; con clave, lo descifran y lo pintan; si el archivo no existe, dicen «Este contenido se está preparando.» y nada más.
+
+- Formato antes de cifrar: `{ "tipo": "extra", "pagina": "ejemplos-libro" | "federacion-jaume-i", "html": "…" }` o `{ "tipo": "extra", "pagina": "retos", "anexos": [ … ] }` (la lista de ejemplos que antes iba dentro de `assets/retos.js`).
+- `assets/extras.js` limpia el HTML con una lista cerrada de etiquetas y atributos: fuera `<script>`, `<style>`, `style="…"`, `on…=`, iframes, formularios, SVG y enlaces o imágenes de otras webs (solo direcciones de esta web o imágenes `data:`). Lo pinta con `createElement`, nunca como HTML, y lo vuelve a limpiar al pintarlo. La CSP no cambia.
+- Se sube desde «Subir archivo» de `publicar.html`: la mesa reconoce por lo que lleva dentro el `.html` de una de esas páginas o el `retos.js` (lee su lista «anexos» sin ejecutarla), pide confirmar la página, rechaza el archivo si lleva código, estilos dentro o enlaces a otras webs, y lo sube cifrado en el navegador. Nunca en claro y sin copia en programas-domino.
+- «Cambiar la contraseña» y «Cifrar lo publicado» vuelven a cifrar también estos tres archivos.
+- Los escudos de `img/jaume-i/` siguen en claro: son imágenes públicas de la federación y de sus clubes. `jugar.html` no está cifrada: no lleva texto del libro.
 
 ### Qué protege
 

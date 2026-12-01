@@ -8,24 +8,27 @@
     <meta name="googlebot" content="noarchive, nosnippet">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>JUGUEMOS DOMINÓ · Lecciones del libro</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://w3.org">
-    <link rel="stylesheet" href="assets/retos.css?v=20261122w18">
+    <link rel="stylesheet" href="assets/retos.css?v=20261201x">
+    <link rel="stylesheet" href="assets/cascara.css?v=20261201x">
+    <script src="assets/cifra.js?v=20261128a" defer></script>
+    <script src="assets/extras.js?v=20261201x" defer></script>
+    <script src="assets/web.js?v=20261201x" defer></script>
+    <script src="assets/retos.js?v=20261201x" defer></script>
 </head>
-<body>
+<body class="cascara" data-pagina="extra" data-extra="retos">
+<!-- Los ejemplos van cifrados en datos/extra-retos.json: assets/retos.js los pinta tras escribir la contraseña (assets/extras.js). -->
 
 <div class="cabecera">
-    <a href="./">⬅ Volver a campeonatos</a>
+    <a href="./" data-conservar>⬅ Volver a la portada</a>
     <span>JUGUEMOS DOMINÓ</span>
 </div>
 
+<main>
 <div class="contenedor">
-    <div class="selector-anexos">
-        <button type="button" class="btn-anexo activo" id="tab-0">Anexo I<br>Dominada 129 tantos</button>
-        <button type="button" class="btn-anexo" id="tab-1">Anexo II<br>Cierre 126 tantos</button>
-    </div>
+    <div class="selector-anexos" id="selector-anexos"></div>
 
     <div class="tarjeta">
-        <h1 id="titulo-ejemplo">Anexo I · Dominada capturando 129 tantos</h1>
+        <h1 id="titulo-ejemplo"></h1>
 
         <div class="barra-herramientas">
             <button type="button" class="btn-dist abierto" id="btn-distribucion">🙈 Ocultar distribución de fichas (J1 - J4)</button>
@@ -36,7 +39,7 @@
         <div class="mesa" id="mesa-juego"></div>
 
         <div class="panel-info">
-            <div class="vuelta-tag" id="etiqueta-vuelta">Inicio de la mano</div>
+            <div class="vuelta-tag" id="etiqueta-vuelta"></div>
             <p class="texto-jugada" id="descripcion-paso"></p>
         </div>
 
@@ -48,12 +51,11 @@
         <div class="resumen-final" id="caja-resumen"></div>
     </div>
 </div>
+</main>
 
-<div class="pie">
+<div class="pie"><div class="pie-in">
     &copy; Jesús Eduardo Elián Campos, 2026. &middot; Juguemos Dominó.
-</div>
-
-<script src="assets/retos.js?v=20261122w18"></script>
+</div></div>
 
 </body>
 </html>
