@@ -2,79 +2,9 @@
     var pasoActual = 0;
     var manosVisibles = true;
 
-    var anexos = [
-        {
-            titulo: "Anexo I · Dominada capturando 129 tantos",
-            manos: [
-                { nombre: "J1 (Sale)", pareja: "Pareja 1-3", gana: true, fichas: ["0-0", "0-1", "0-2", "0-3", "0-4", "0-5", "0-6"] },
-                { nombre: "J2", pareja: "Pareja 2-4", gana: false, fichas: ["1-1", "1-2", "1-3", "1-4", "1-6", "5-6", "6-6"] },
-                { nombre: "J3", pareja: "Pareja 1-3", gana: true, fichas: ["2-3", "2-4", "2-5", "2-6", "3-5", "3-3", "4-3"] },
-                { nombre: "J4", pareja: "Pareja 2-4", gana: false, fichas: ["1-5", "2-2", "3-6", "4-6", "4-4", "4-5", "5-5"] }
-            ],
-            vueltas: [
-                "Inicio de la mano",
-                "Vuelta 1",
-                "Vuelta 2",
-                "Vuelta 3",
-                "Vuelta 4",
-                "Vuelta 5",
-                "Vuelta 6",
-                "Vuelta 7 - ¡Dominada!"
-            ],
-            textos: [
-                "El Jugador 1 tiene todas las blancas (7 fichas) y lleva la salida. Pulsa <strong>Siguiente</strong> para ver el desarrollo.",
-                "<strong>Jugador 1:</strong> Sale con 0:0.<br><strong>Jugador 2:</strong> Pasa. <strong>Jugador 3:</strong> Pasa. <strong>Jugador 4:</strong> Pasa.",
-                "<strong>Jugador 1:</strong> Juega 0:3.<br><strong>Jugador 2:</strong> Juega 3:1 obligado.<br><strong>Jugador 3:</strong> Pasa.<br><strong>Jugador 4:</strong> Juega 1:5 obligado.",
-                "<strong>Jugador 1:</strong> Golpea a blancas con 5:0.<br><strong>Jugador 2:</strong> Pasa. <strong>Jugador 3:</strong> Pasa. <strong>Jugador 4:</strong> Pasa.",
-                "<strong>Jugador 1:</strong> Juega 0:2.<br><strong>Jugador 2:</strong> Juega obligado 2:1.<br><strong>Jugador 3:</strong> Pasa. <strong>Jugador 4:</strong> Pasa.",
-                "<strong>Jugador 1:</strong> Golpea a blancas con 1:0.<br><strong>Jugador 2:</strong> Pasa. <strong>Jugador 3:</strong> Pasa. <strong>Jugador 4:</strong> Pasa.",
-                "<strong>Jugador 1:</strong> Juega 0:4.<br><strong>Jugador 2:</strong> Juega obligado 4:1.<br><strong>Jugador 3:</strong> Pasa. <strong>Jugador 4:</strong> Pasa.",
-                "<strong>Jugador 1:</strong> Juega 6:0 por la punta blanca y domina la partida dejando a los rivales cargados."
-            ],
-            jugadasMesa: [
-                [],
-                ["0-0"],
-                ["0-0", "0-3", "3-1", "1-5"],
-                ["0-0", "0-3", "3-1", "1-5", "5-0"],
-                ["0-0", "0-3", "3-1", "1-5", "5-0", "0-2", "2-1"],
-                ["0-0", "0-3", "3-1", "1-5", "5-0", "0-2", "2-1", "1-0"],
-                ["0-0", "0-3", "3-1", "1-5", "5-0", "0-2", "2-1", "1-0", "0-4", "4-1"],
-                ["6-0", "0-0", "0-3", "3-1", "1-5", "5-0", "0-2", "2-1", "1-0", "0-4", "4-1"]
-            ],
-            resumen: "<strong>Resultado final:</strong> Se juegan en total 11 fichas. Han salido 39 tantos.<br>🏆 <strong>La pareja 1-3 captura 129 tantos.</strong>"
-        },
-        {
-            titulo: "Anexo II · Cierre capturando 126 tantos",
-            manos: [
-                { nombre: "J1 (Sale)", pareja: "Pareja 1-3", gana: true, fichas: ["0-0", "0-2", "2-3", "2-4", "0-4", "0-6", "3-5"] },
-                { nombre: "J2", pareja: "Pareja 2-4", gana: false, fichas: ["3-1", "1-4", "1-5", "1-6", "5-4", "5-5", "2-6"] },
-                { nombre: "J3", pareja: "Pareja 1-3", gana: true, fichas: ["0-1", "1-1", "0-3", "3-6", "0-5", "2-5", "3-3"] },
-                { nombre: "J4", pareja: "Pareja 2-4", gana: false, fichas: ["1-2", "3-4", "4-4", "2-2", "4-6", "6-5", "6-6"] }
-            ],
-            vueltas: [
-                "Inicio de la mano",
-                "Vuelta 1",
-                "Vuelta 2",
-                "Vuelta 3",
-                "Vuelta 4 - ¡Cierre!"
-            ],
-            textos: [
-                "El Jugador 1 tiene cuatro blancas (0:0, 0:2, 0:4, 0:6) y lleva la salida. Pulsa <strong>Siguiente</strong> para ver el cierre.",
-                "<strong>Jugador 1:</strong> Sale con 0:0.<br><strong>Jugador 2:</strong> Pasa.<br><strong>Jugador 3:</strong> Juega 0:1.<br><strong>Jugador 4:</strong> Juega obligado 1:2.",
-                "<strong>Jugador 1:</strong> Golpea a blancas con 2:0.<br><strong>Jugador 2:</strong> Pasa.<br><strong>Jugador 3:</strong> Juega 0:3.<br><strong>Jugador 4:</strong> Juega 3:4 obligado.",
-                "<strong>Jugador 1:</strong> Golpea a blancas con 4:0.<br><strong>Jugador 2:</strong> Pasa.<br><strong>Jugador 3:</strong> Juega 0:5 obligado.<br><strong>Jugador 4:</strong> Juega 5:6 obligado.",
-                "<strong>Jugador 1:</strong> Juega 6:0 y cierra la partida a blancas."
-            ],
-            jugadasMesa: [
-                [],
-                ["0-0", "0-1", "1-2"],
-                ["0-0", "0-1", "1-2", "2-0", "0-3", "3-4"],
-                ["0-0", "0-1", "1-2", "2-0", "0-3", "3-4", "4-0", "0-5", "5-6"],
-                ["0-0", "0-1", "1-2", "2-0", "0-3", "3-4", "4-0", "0-5", "5-6", "6-0"]
-            ],
-            resumen: "<strong>Resultado final:</strong> Se juegan en total 10 fichas. Han salido 42 tantos.<br>🏆 <strong>La pareja 1-3 captura 126 tantos.</strong>"
-        }
-    ];
+    // Los ejemplos llegan cifrados (datos/extra-retos.json): assets/web.js los descifra con la contraseña y avisa con «extra-listo».
+    var anexos = null;
+    var escapar = function (t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
     function obtenerPatron(num, esHorizontal) {
         if (num === "1") return "000010000";
         if (num === "2") return esHorizontal ? "001000100" : "100000001";
@@ -116,7 +46,7 @@
             var jug = datos.manos.at(j);
             var clasePar = jug.gana ? "etiq-jugador pareja-gana" : "etiq-jugador";
             html += '<div class="fila-jugador">';
-            html += '<div class="' + clasePar + '">' + jug.nombre + '<small>' + jug.pareja + '</small></div>';
+            html += '<div class="' + clasePar + '">' + escapar(jug.nombre) + '<small>' + escapar(jug.pareja) + '</small></div>';
             html += '<div class="mano-fichas">';
             for (var f = 0; f < jug.fichas.length; f++) {
                 var fichaStr = jug.fichas.at(f);
@@ -307,7 +237,7 @@
         var datos = anexos.at(anexoActual);
         document.getElementById("titulo-ejemplo").textContent = datos.titulo;
         document.getElementById("etiqueta-vuelta").textContent = datos.vueltas.at(pasoActual);
-        document.getElementById("descripcion-paso").innerHTML = datos.textos.at(pasoActual);
+        Extras.pintar(document.getElementById("descripcion-paso"), datos.textos.at(pasoActual));
 
         var jugadas = datos.jugadasMesa.at(pasoActual);
         var jugadasPrev = (pasoActual > 0) ? datos.jugadasMesa.at(pasoActual - 1) : [];
@@ -329,7 +259,7 @@
 
         var cajaResumen = document.getElementById("caja-resumen");
         if (pasoActual === maxPaso) {
-            cajaResumen.innerHTML = datos.resumen;
+            Extras.pintar(cajaResumen, datos.resumen);
             cajaResumen.style.display = "block";
         } else {
             cajaResumen.style.display = "none";
@@ -347,8 +277,7 @@
     function seleccionarAnexo(indice) {
         anexoActual = indice;
         pasoActual = 0;
-        document.getElementById("tab-0").className = (indice === 0) ? "btn-anexo activo" : "btn-anexo";
-        document.getElementById("tab-1").className = (indice === 1) ? "btn-anexo activo" : "btn-anexo";
+        document.querySelectorAll("#selector-anexos .btn-anexo").forEach(function (b, i) { b.className = (i === indice) ? "btn-anexo activo" : "btn-anexo"; });
         renderizarPantalla();
     }
 
@@ -367,11 +296,28 @@
         }
     }
 
-    window.addEventListener("resize", renderizarPantalla);
-    renderizarPantalla();
+    // Una pestaña por ejemplo, con su título en dos líneas («Anexo I» / «Dominada…»).
+    function pintarPestanas() {
+        var cont = document.getElementById("selector-anexos");
+        cont.replaceChildren();
+        anexos.forEach(function (a, i) {
+            var b = document.createElement("button");
+            var partes = a.titulo.split(" · ");
+            b.type = "button";
+            b.className = (i === 0) ? "btn-anexo activo" : "btn-anexo";
+            b.append(partes[0]);
+            if (partes.length > 1) b.append(document.createElement("br"), partes.slice(1).join(" · "));
+            b.addEventListener("click", function () { seleccionarAnexo(i); });
+            cont.append(b);
+        });
+    }
 
-document.getElementById('tab-0').addEventListener('click', function () { seleccionarAnexo(0); });
-document.getElementById('tab-1').addEventListener('click', function () { seleccionarAnexo(1); });
-document.getElementById('btn-distribucion').addEventListener('click', function () { alternarManos(); });
-document.getElementById('btn-anterior').addEventListener('click', function () { cambiarPaso(-1); });
-document.getElementById('btn-siguiente').addEventListener('click', function () { cambiarPaso(1); });
+document.addEventListener("extra-listo", function (ev) {
+    anexos = ev.detail.anexos;
+    pintarPestanas();
+    seleccionarAnexo(0);
+    window.addEventListener("resize", renderizarPantalla);
+    document.getElementById('btn-distribucion').addEventListener('click', function () { alternarManos(); });
+    document.getElementById('btn-anterior').addEventListener('click', function () { cambiarPaso(-1); });
+    document.getElementById('btn-siguiente').addEventListener('click', function () { cambiarPaso(1); });
+});

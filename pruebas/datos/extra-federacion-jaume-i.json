@@ -1,0 +1,5 @@
+{
+ "tipo": "extra",
+ "pagina": "federacion-jaume-i",
+ "html": "<div class=\"container\"><header><h1>Clubes inventados de prueba</h1><p>Toca cualquier escudo para verlo ampliado</p></header><div class=\"grid\"><article class=\"card featured\"><div class=\"logo-box\" data-ampliar=\"img/jaume-i/logo-federacion.jpg\"><img src=\"img/jaume-i/logo-federacion.jpg\" alt=\"Escudo de prueba\"></div><div class=\"card-info\"><h2 class=\"card-title\">Federación Inventada de Prueba</h2><p class=\"card-sub\">Villa Inventada</p></div></article><article class=\"card\"><div class=\"logo-box\" data-ampliar=\"img/jaume-i/logo-federacion.jpg\"><img src=\"img/jaume-i/logo-federacion.jpg\" alt=\"Escudo de prueba\" loading=\"lazy\"></div><div class=\"card-info\"><h2 class=\"card-title\">Club Inventado de Prueba con un nombre muy largo para ver que cabe</h2><p class=\"card-sub\">Aldea de Prueba</p></div></article></div></div>"
+}
