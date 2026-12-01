@@ -331,12 +331,15 @@
         }
         const pu = el('span', { class: 'puesto' }, '…');
         detalle.append(pu);
-        puestoDe(a, per.p.id).then((r) => {
+        const puesto = puestoDe(a, per.p.id);
+        puesto.then((r) => {
           const campeon = r && r.puesto === 1 && r.grupo === 'A' && t.estado === 'terminado';
           pu.textContent = !r ? 'Aún sin clasificación' : (campeon ? 'Campeones · ' : '') + `${r.puesto}.º${r.hay_b ? ' del grupo ' + r.grupo : ''} de ${r.n} tras la ${tp.jornada.toLowerCase()} ${r.jornada}`;
         });
-        ul.append(el('li', null, el('a', { href: url('torneo.html', { t: t.id, ver: 'clasificacion', p: per.p.id }) },
-          el('b', null, t.nombre + (t.temporada ? ' · ' + t.temporada : '')), detalle)));
+        const enlace = el('a', { href: url('torneo.html', { t: t.id, ver: 'clasificacion', p: per.p.id }) },
+          el('b', null, t.nombre + (t.temporada ? ' · ' + t.temporada : '')), detalle);
+        puesto.then((r) => { if (r && r.hay_b && r.grupo === 'B') enlace.href = url('torneo.html', { t: t.id, ver: 'clasificacion', g: 'B', p: per.p.id }); });
+        ul.append(el('li', null, enlace));
       }
       // tres apartados, siempre en este orden: 1 Ver ficha completa, 2 Ranking, 3 Campeonatos (cada uno solo si la persona lo tiene)
       return el('div', { class: 'persona' }, el('h3', null, resaltado(g.nombre, texto)), g.rk ? apartadosRanking(g.rk) : null,
@@ -373,7 +376,7 @@
      ===================================================================== */
   const PESTANAS = [['resumen', 'Resumen'], ['clasificacion', 'Clasificación'], ['mesas', 'Partidas'], ['parejas', 'Parejas'], ['folleto', 'Calendario'], ['normativa', 'Bases del campeonato']];
   const ANTIGUAS = { emparejamientos: 'mesas', resultados: 'mesas', linea: 'folleto' }; // enlaces de antes del cambio de pestañas
-  const E = { id: null, actual: null, cache: new Map(), ver: 'resumen', j: null, g: 'A', p: null, q: '', quien: '', tabs: PESTANAS };
+  const E = { id: null, actual: null, cache: new Map(), ver: 'resumen', j: null, g: null, p: null, q: '', quien: '', tabs: PESTANAS };
   // Un campeonato publicado solo con su clasificación final (de la Hoja de resumen, el Excel o el PDF de Access de un organizador) no trae mesas: no tiene Partidas.
   // Lo demás se saca de la clasificación: Resumen (podio y ficha con el puesto final), Parejas, Calendario (la fecha del torneo) y Normativa si la hay.
   const soloClasificacion = (a) => Array.isArray(a.emparejamientos) && a.emparejamientos.length === 0;
@@ -392,12 +395,12 @@
     const v = ANTIGUAS[x.get('ver')] || x.get('ver');
     E.ver = PESTANAS.some((t) => t[0] === v) ? v : 'resumen';
     E.j = +x.get('j') || null;
-    E.g = x.get('g') === 'B' ? 'B' : 'A';
+    E.g = ['A', 'B'].includes(x.get('g')) ? x.get('g') : null;   // sin g: el grupo de la persona buscada (?p=), o el A
     E.p = +x.get('p') || null;
   }
   function irA(cambios, empujar) {
     Object.assign(E, cambios);
-    const nueva = url('torneo.html', { t: E.id, ver: E.ver === 'resumen' ? '' : E.ver, j: E.j, g: E.g === 'B' ? 'B' : '', p: E.p });
+    const nueva = url('torneo.html', { t: E.id, ver: E.ver === 'resumen' ? '' : E.ver, j: E.j, g: E.g, p: E.p });
     if (empujar) history.pushState(null, '', nueva); else history.replaceState(null, '', nueva);
     pintar();
   }
@@ -433,7 +436,7 @@
   function pestanas() {
     const ind = E.actual.torneo.tipo === 'individual';
     $('#pestanas').replaceChildren(...E.tabs.map(([k, txt]) => el('a', {
-      href: url('torneo.html', { t: E.id, ver: k === 'resumen' ? '' : k, p: E.p }), 'aria-current': E.ver === k ? 'page' : null,
+      href: url('torneo.html', { t: E.id, ver: k === 'resumen' ? '' : k, g: E.g, p: E.p }), 'aria-current': E.ver === k ? 'page' : null,
       onclick: (ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return; ev.preventDefault(); irA({ ver: k, j: null }, true); },
     }, k === 'parejas' && ind ? 'Jugadores' : txt)));
   }
@@ -531,7 +534,7 @@
       ? (solo ? `Puesto final: ${ORD(fila.puesto)}${delGrupo}. ${cifraCorta(fila, sp, tp)}.` : `${ORD(fila.puesto)}${delGrupo} tras la ${tp.jornada.toLowerCase()} ${jn}. ${cifraCorta(fila, sp, tp)}.`)
       : 'Todavía no tiene clasificación.';
     const mesa = solo ? null : lineaMesa(a, p.id, byIdActual);
-    const enlace = (ver, txt) => el('a', { href: url('torneo.html', { t: E.id, ver, p: p.id }) }, txt);
+    const enlace = (ver, txt) => el('a', { href: url('torneo.html', { t: E.id, ver, g: ver === 'clasificacion' && fila && fila.grupo === 'B' ? 'B' : '', p: p.id }) }, txt);
     const hist = el('div', { class: 'ficha-hist' }, el('p', { class: 'nota sin-margen' }, solo ? 'Este campeonato se ha publicado con la clasificación final: no hay historial partida a partida.' : 'Cargando el historial…'));
     if (!solo) cargarHistorial(a, p.id, hist);
     return el('li', { class: 'ficha' + (mia ? ' mia' : ''), 'data-id': p.id },
@@ -651,7 +654,10 @@
     const byId = new Map(jd.participantes.map((p) => [p.id, p]));
     const sp = a.torneo.tipo === 'sp';
     const conB = jd.clasificacion.some((r) => r.grupo === 'B');
-    const g = conB ? E.g : 'A';
+    // Abierto con ?p= y sin g: se va al grupo de esa persona ANTES de pintar la tabla y desplazar. Si luego se cambia a mano, E.g manda.
+    const suya = !E.g && E.p && conB ? jd.clasificacion.find((r) => r.id === E.p) : null;
+    if (suya && suya.grupo === 'B') { E.g = 'B'; history.replaceState(null, '', url('torneo.html', { t: E.id, ver: E.ver, j: E.j, g: 'B', p: E.p })); }
+    const g = conB ? E.g || 'A' : 'A';
     const filas = jd.clasificacion.filter((r) => r.grupo === g);
     const subs = (jd.sustituciones || []);
 
