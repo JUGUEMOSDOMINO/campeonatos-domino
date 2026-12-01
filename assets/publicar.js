@@ -256,7 +256,7 @@
 
   /* Ejecuta un plan y cuenta qué quedó hecho. Si falla, ofrece repetir solo lo que falta. */
   // La frase de la ventana de espera, según lo que va a decir al terminar.
-  const FRASES = [[/elimin/i, 'Eliminando…'], [/ocult/i, 'Ocultando…'], [/quitad/i, 'Quitando la normativa…'], [/normativa/i, 'Subiendo la normativa…'], [/public/i, 'Publicando…'], [/borrador/i, 'Guardando el borrador…'],
+  const FRASES = [[/^Página subida/, 'Subiendo la página…'], [/elimin/i, 'Eliminando…'], [/ocult/i, 'Ocultando…'], [/quitad/i, 'Quitando la normativa…'], [/normativa/i, 'Subiendo la normativa…'], [/public/i, 'Publicando…'], [/borrador/i, 'Guardando el borrador…'],
     [/contraseña/i, 'Cambiando la contraseña…'], [/cifrad/i, 'Cifrando lo publicado…'], [/programas-domino/i, 'Guardando el archivo…'], [/guardad/i, 'Guardando los cambios…']];
   const fraseDe = (final) => (FRASES.find(([r]) => r.test(final || '')) || [0, 'Guardando…'])[1];
   const correr = (pasos, salida, final, alTerminar, repetido) => Espera.tarea('escribir', fraseDe(final), () => correrPasos(pasos, salida, final, alTerminar, repetido), { escribe: true });
@@ -396,7 +396,12 @@
       if (o) return { tipo: 'pdf', o };
       return rs.tabla ? { tipo: 'columnas', tabla: rs.tabla } : { tipo: 'otro' };      // sin filas de clasificación ni nada que lo parezca, es otro PDF
     }
-    if (!esZip(bytes)) return { tipo: 'otro' };
+    if (!esZip(bytes)) {   // texto: ¿el contenido de una de las páginas sueltas (su .html o el retos.js)?
+      let texto = null;
+      try { texto = bytes.length <= 2000000 ? new TextDecoder('utf-8', { fatal: true }).decode(bytes) : null; } catch (e) { texto = null; }
+      const pagina = texto && window.Extras.reconocer(texto);
+      return pagina ? { tipo: 'extra', pagina, texto } : { tipo: 'otro' };
+    }
     let hojas;
     try { hojas = XLSX.read(bytes, { type: 'array', bookSheets: true }).SheetNames; } catch (e) { return { tipo: 'otro' }; }
     E.hojas = hojas;
@@ -436,6 +441,7 @@
     else if (r.tipo === 'hoja') await revisarResumen(r.wb);
     else if (r.tipo === 'access' || r.tipo === 'pdf') pedirFormato(r.o);
     else if (r.tipo === 'columnas') pedirColumnas(r.tabla);
+    else if (r.tipo === 'extra') pedirExtra(r);
     else await ofrecerGuardar(r.tipo === 'error' ? `No he podido reconocerlo: ${r.motivo}` : r.motivo ? `No es un archivo que la mesa publique. ${r.motivo}` : 'No es un archivo que la mesa publique: no es un Excel de campeonato ni del ranking, ni una Hoja de resumen, ni lo que sale de Access, ni el PDF «Clasificación Partida».');
   }
   function cancelarSubida() {
@@ -1537,6 +1543,39 @@
       await cargarTorneos();
     });
     if (!ok) boton.disabled = !M.token.obtener();
+  }
+
+  /* ---------- paso 4: contenido de las páginas sueltas (retos, ejemplos del libro y federación) ---------- */
+  // «Subir archivo» lo reconoce por lo que lleva dentro (assets/extras.js), lo revisa y lo limpia; assets/mesa.js lo cifra con la contraseña de la web
+  // y lo sube a datos/extra-<página>.json. Nunca va en claro ni se guarda copia: el original ya está en el historial del repositorio.
+  function pedirExtra(r) {
+    E.modo = 'extra';
+    const X = window.Extras;
+    const sel = el('select', { id: 'extra-pagina' }, Object.entries(X.PAGINAS).map(([v, t]) => el('option', { value: v, selected: v === r.pagina }, t)));
+    const estado = el('p', { id: 'extra-estado', class: 'nota sep-10', 'aria-live': 'polite' });
+    const subir = el('button', { type: 'button', class: 'boton', id: 'extra-subir', disabled: true }, 'Cifrar y subir');
+    const salida = { pre: el('pre', { class: 'registro', id: 'registro-extra', hidden: true }), acc: el('div', { class: 'acciones', id: 'reintento-extra', hidden: true }) };
+    const decir = (t, mal) => { estado.className = 'nota sep-10' + (mal ? ' caja' : ''); estado.textContent = t; };
+    let plan = null;
+    const revisarExtra = () => {
+      plan = null; subir.disabled = true;
+      const d = X.deArchivo(sel.value, r.texto, document);
+      if (d.problemas.length) { decir('No se puede subir. ' + d.problemas.join(' '), true); return; }
+      try { plan = M.planExtra(sel.value, d.datos); } catch (e) { decir(e.message, true); return; }
+      decir(`Lleva ${d.resumen} Al pulsar «Cifrar y subir» se cifra con la contraseña de la web y se sube a ${plan.ruta}. Si ya había contenido, se sustituye.`);
+      subir.disabled = false;
+    };
+    sel.addEventListener('change', revisarExtra);
+    subir.addEventListener('click', async () => {
+      if (!plan) return;
+      const p = plan; plan = null; subir.disabled = true; sel.disabled = true;
+      await correr(p.pasos, salida, 'Página subida y cifrada. Se verá en la web en uno o dos minutos.');
+    });
+    poner($('#lectura'),
+      el('p', { class: 'nota' }, `He reconocido el contenido de una página de la web: «${X.PAGINAS[r.pagina]}». Si no es esa, elige la buena.`),
+      el('label', { for: 'extra-pagina', class: 'etiqueta-campo' }, 'Página'), sel, estado,
+      el('div', { class: 'acciones' }, subir, el('button', { type: 'button', class: 'boton sec', onclick: cancelarSubida }, 'Cancelar')), salida.pre, salida.acc);
+    revisarExtra();
   }
 
   document.addEventListener('DOMContentLoaded', () => {
