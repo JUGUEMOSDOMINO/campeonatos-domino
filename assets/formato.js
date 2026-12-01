@@ -12,7 +12,7 @@
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const RELLENO = /^X{2,}\s+X{2,}\s*-\s*Z{2,}\s+Z{2,}$/i;
   const RELLENO_TXT = 'XXX XXX - ZZZ ZZZ';
-  const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'san', 'van', 'von', 'der']);
+  const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'i', 'san', 'santa', 'da', 'das', 'do', 'dos', 'van', 'von', 'der', 'ben', 'bin', 'mac', 'mc']);
   const MAX_OTRO = 40;
   const limpia = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const esc = (t) => String(t).replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&');
@@ -103,10 +103,11 @@
   }
 
   /* ---------- jugadores ---------- */
+  // Primer apellido = la primera unidad: las partículas seguidas se pegan a la palabra que las sigue («de la Fuente», «van der Berg»).
   const primerApellido = (ap) => {
     const w = limpia(ap).split(' ');
-    let r = w.shift() || '';
-    while (PARTICULAS.has(r.toLowerCase()) && w.length) r += ' ' + w.shift();
+    let u = w.shift() || '', r = u;
+    while (PARTICULAS.has(sinTilde(u)) && w.length) { u = w.shift(); r += ' ' + u; }
     return r;
   };
   // Lo que va detrás del primer apellido es el segundo (contrato 1.1): «Ruiz Soler» → «Soler»; «del Prado Gil» → «Gil». Vacío si no hay.
