@@ -249,7 +249,12 @@
       if (delata.length) add('R12', 'bloquea', `El identificador del campeonato (${id}) lleva «${delata[0]}», que es el nombre o el apellido de un jugador. Las carpetas de la web no se cifran: cambia el nombre del campeonato.`);
       const e = pub.indice && (pub.indice.torneos || []).find((y) => y.id === id);
       if (e && e.tipo !== 'parejas') add('R13', 'bloquea', 'El identificador de este campeonato ya lo usa otro campeonato de otro tipo. Cambia el nombre o la fecha.');
-      else if (e) add('R13', 'confirma', `Ya hay un campeonato publicado con este nombre y esta fecha («${e.nombre}»). Se sustituirá por este resumen.`);
+      else if (e && Array.isArray(pub.publicadas)) {
+        // el panel sabe qué partidas hay publicadas (pub.publicadas): la partida se AÑADE a las que ya están; solo se pide confirmar si ya existe
+        const k = np, ult = Math.max(0, ...pub.publicadas);
+        if (pub.publicadas.includes(k)) add('R13', 'confirma', `La partida ${k} de «${e.nombre}» ya está publicada. Se sustituye por este archivo; las demás partidas no se tocan.`);
+        else if (ult > k) add('R14', 'avisa', `Es anterior a la partida ${ult}, que es la última publicada: la clasificación que ve la web no cambia, y esta partida solo se añade al selector.`);
+      } else if (e) add('R13', 'confirma', `Ya hay un campeonato publicado con este nombre y esta fecha («${e.nombre}»). Se sustituirá por este resumen.`);
     }
     return v;
   }
