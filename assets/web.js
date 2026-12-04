@@ -181,7 +181,9 @@
 
   function tarjeta(t) {
     const tp = tipoDe(t.tipo);
-    const partes = [`${tp.jornada} ${t.jornada_actual} de ${t.n_jornadas}`, `${t.n_participantes} ${tp.unidades}`];
+    // Una clasificación de organizador «en juego» (Access, PDF u hoja) trae el número de partida como total: el total real no se sabe, así que se dice solo «Partida N».
+    const sinTotal = t.estado === 'en_juego' && t.tipo === 'parejas' && t.jornada_actual === t.n_jornadas;
+    const partes = [sinTotal ? `${tp.jornada} ${t.jornada_actual}` : `${tp.jornada} ${t.jornada_actual} de ${t.n_jornadas}`, `${t.n_participantes} ${tp.unidades}`];
     if (t.estado === 'terminado' && t.ganador) partes.push(`ganó ${t.ganador.corto}`);
     return el('li', null, el('a', { class: 'tarjeta', href: url('torneo.html', { t: t.id }) },
       el('div', null,
@@ -424,8 +426,12 @@
   function cabecera() {
     const a = E.actual, t = a.torneo, tp = tipoDe(t.tipo);
     document.title = t.nombre;
-    const datos = [t.tipo === 'sp' ? null : fechaLarga(t.fecha), t.temporada && 'Temporada ' + t.temporada, t.lugar, `${t.n_participantes} ${tp.unidades}`,
-      soloClasificacion(a) ? `${t.n_jornadas} ${tp.jornada.toLowerCase()}s` : `${tp.jornada} ${a.jornada.numero} de ${t.n_jornadas}`].filter(Boolean);
+    // Solo clasificación: cada partida es la clasificación acumulada hasta ella. Mientras está en juego el total no se sabe: «Partida N», la que se está viendo.
+    const solo = soloClasificacion(a), lista = jornadasDe(a), vista = E.ver === 'clasificacion' && lista.some((x) => x.numero === E.j) ? E.j : ultimaCompleta(a) || a.jornada.numero;
+    const partida = !solo ? `${tp.jornada} ${a.jornada.numero} de ${t.n_jornadas}`
+      : t.estado === 'en_juego' ? `${tp.jornada} ${vista}`
+        : `${t.n_jornadas} ${tp.jornada.toLowerCase()}s` + (lista.length > 1 ? ` · Viendo la ${tp.jornada.toLowerCase()} ${vista}` : '');
+    const datos = [t.tipo === 'sp' ? null : fechaLarga(t.fecha), t.temporada && 'Temporada ' + t.temporada, t.lugar, `${t.n_participantes} ${tp.unidades}`, partida].filter(Boolean);
     $('#cab').replaceChildren(
       el('div', null, el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado), el('span', { class: 'etiqueta' }, tp.nombre)),
       el('h1', null, t.nombre),
@@ -531,11 +537,11 @@
     const subs = (a.sustituciones || []).filter((s) => s.id === p.id), solo = soloClasificacion(a);
     const delGrupo = a.clasificacion.some((r) => r.grupo === 'B') && fila ? ' del grupo ' + fila.grupo : '';
     const puesto = fila
-      ? (solo ? `Puesto final: ${ORD(fila.puesto)}${delGrupo}. ${cifraCorta(fila, sp, tp)}.` : `${ORD(fila.puesto)}${delGrupo} tras la ${tp.jornada.toLowerCase()} ${jn}. ${cifraCorta(fila, sp, tp)}.`)
+      ? (solo && a.torneo.estado !== 'en_juego' ? `Puesto final: ${ORD(fila.puesto)}${delGrupo}. ${cifraCorta(fila, sp, tp)}.` : `${ORD(fila.puesto)}${delGrupo} tras la ${tp.jornada.toLowerCase()} ${jn}. ${cifraCorta(fila, sp, tp)}.`)
       : 'Todavía no tiene clasificación.';
     const mesa = solo ? null : lineaMesa(a, p.id, byIdActual);
     const enlace = (ver, txt) => el('a', { href: url('torneo.html', { t: E.id, ver, g: ver === 'clasificacion' && fila && fila.grupo === 'B' ? 'B' : '', p: p.id }) }, txt);
-    const hist = el('div', { class: 'ficha-hist' }, el('p', { class: 'nota sin-margen' }, solo ? 'Este campeonato se ha publicado con la clasificación final: no hay historial partida a partida.' : 'Cargando el historial…'));
+    const hist = el('div', { class: 'ficha-hist' }, el('p', { class: 'nota sin-margen' }, solo ? (a.torneo.estado === 'en_juego' ? 'Este campeonato se publica solo con la clasificación de cada partida: no hay historial mesa a mesa.' : 'Este campeonato se ha publicado con la clasificación final: no hay historial partida a partida.') : 'Cargando el historial…'));
     if (!solo) cargarHistorial(a, p.id, hist);
     return el('li', { class: 'ficha' + (mia ? ' mia' : ''), 'data-id': p.id },
       el('div', { class: 'ficha-cab' },
@@ -696,7 +702,7 @@
       : 'P.G. partidas ganadas · P.F./P.C. tantos a favor/en contra · Dif. diferencia de tantos';
 
     poner(cont,
-      soloClasificacion(a) ? null : selectorJornada(completas, n, tp, (x) => irA({ j: x }, false)),
+      soloClasificacion(a) && completas.length < 2 ? null : selectorJornada(completas, n, tp, (x) => irA({ j: x }, false)),
       conB ? el('div', { class: 'grupos', role: 'group', 'aria-label': 'Grupo' }, ['A', 'B'].map((x) => el('button', { type: 'button', 'aria-pressed': String(g === x), onclick: () => irA({ g: x }, false) }, 'Grupo ' + x))) : null,
       plazo(jd, tp),
       n === vivo ? el('p', { class: 'nota caja' }, `${tp.jornada} ${n} en juego: la clasificación se actualiza con cada resultado. ⏳ = todavía no ha jugado esta ${tp.jornada.toLowerCase()} (lleva sus cifras de antes).`) : null,
