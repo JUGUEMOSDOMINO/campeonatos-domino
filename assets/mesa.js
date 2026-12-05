@@ -325,29 +325,35 @@
   const nombreDe = (p, k) => [p['j' + k + '_nombre'], p['j' + k + '_apellido1'], p['j' + k + '_apellido2']].filter(Boolean).join(' ');
   // Quién juega en cada pareja o puesto de un JSON publicado (actual.json), con el nombre tal como sale en la web.
   const participantesDe = (actual) => ((actual && actual.participantes) || []).map((p) => ({ id: p.id, nombres: [nombreDe(p, 1), nombreDe(p, 2)] }));
-  /* Lo que va a personas.json para un campeonato, según el archivo de nombres (programas-domino): { mapa, alias } o null si no se puede saber (sin acceso o sin archivo): entonces se quita la entrada
-     y no se deja una vieja. */
-  async function calcularPersonas(id, participantes) {
-    let n = null;
-    try { n = await leerNombres(); } catch (e) { if (e.estado === 401) throw e; }
-    if (!n) return null;
-    return { mapa: NM().asignaciones(n.datos, id, participantes).mapa, alias: NM().aliasMapa(n.datos) };
+  // ¿Son los mismos participantes (mismas parejas o puestos, con los mismos nombres, sin mirar tildes ni mayúsculas)?
+  const clavesDe = (ps) => JSON.stringify([...(ps || [])].map((p) => [p.id, (p.nombres || []).map((x) => NM().norm(x))]).sort((a, b) => a[0] - b[0]));
+  const mismosParticipantes = (a, b) => !!a && !!b && clavesDe(a) === clavesDe(b);
+  /* Lo que va a personas.json para un campeonato, según el archivo de nombres (programas-domino): { mapa, alias }; null para quitar la entrada; undefined para no tocarla.
+     Un error (403, 5xx, un archivo dañado, un token caducado) se lanza: el paso falla, sale «Reintentar» y la entrada se queda como estaba. Si el archivo no existe, no hay códigos que dar: se quita la entrada.
+     Si el token no llega a programas-domino (GitHub contesta 404, como a quien no existe), no se puede saber quién es quién: la entrada solo se deja si los participantes son los mismos que había (`antes`);
+     si cambiaron o no se sabe cómo estaban, se quita, para que ningún código señale a otra persona. */
+  async function calcularPersonas(id, participantes, antes) {
+    const n = await leerNombres();
+    if (n) return { mapa: NM().asignaciones(n.datos, id, participantes).mapa, alias: NM().aliasMapa(n.datos) };
+    const a = await acceso('prog');
+    if (a.ok) return null;
+    if (a.estado !== 403 && a.estado !== 404) throw new ErrorGH(a.estado || 0, a.msg, 'prog');
+    return mismosParticipantes(participantes, antes) ? undefined : null;
   }
   /* El paso de un plan que deja personas.json coherente con un campeonato. `calcular`: async () → { mapa, alias } (lo nuevo), null (quitar la entrada) o undefined (no tocar). Se calcula al ejecutar el paso,
      no al montar el plan, y se repite sin duplicar nada: la entrada del campeonato se sustituye entera y los alias se suman. */
   const pasoPersonas = (id, calcular, mensaje) => paso('Actualizar los códigos de personas (personas.json)', async () => {
     const r = await calcular();
     if (r === undefined) return;
-    await actualizarPersonas((d) => { const x = PE().conTorneo(d, id, r && r.mapa); return r && r.alias ? PE().conAlias(x, r.alias) : x; }, mensaje);
+    await actualizarPersonas((d) => { const x = PE().conTorneo(d, id, r && r.mapa); return r && r.alias ? PE().conAlias(x, r.alias, true) : x; }, mensaje);
   });
   /* Lo mismo para varios campeonatos a la vez (la revisión de los ya publicados): se lee el archivo de nombres una vez y personas.json se escribe una vez, con todas las entradas. items: [{ id, participantes }]. */
   const pasoPersonasLote = (items, mensaje) => paso('Actualizar los códigos de personas (personas.json)', async () => {
     const lista = typeof items === 'function' ? await items() : items;               // una función: se calcula al ejecutar, con lo publicado en ese momento
-    let n = null;
-    try { n = await leerNombres(); } catch (e) { if (e.estado === 401) throw e; }
-    if (!n) throw new ErrorGH(0, 'No he podido leer el archivo de nombres para dar los códigos a la web.', 'prog');
+    const n = await leerNombres();                                                      // un error se lanza tal cual: «Reintentar»
+    if (!n) throw new ErrorGH(0, 'No he podido leer el archivo de nombres para dar los códigos a la web: no existe o el token no llega a programas-domino.', 'prog');
     const alias = NM().aliasMapa(n.datos);
-    await actualizarPersonas((d) => { let x = d; for (const it of lista) x = PE().conTorneo(x, it.id, NM().asignaciones(n.datos, it.id, it.participantes).mapa); return PE().conAlias(x, alias); }, mensaje);
+    await actualizarPersonas((d) => { let x = d; for (const it of lista) x = PE().conTorneo(x, it.id, NM().asignaciones(n.datos, it.id, it.participantes).mapa); return PE().conAlias(x, alias, true); }, mensaje);
   });
   /* Lee un JSON de la web, deja que `transformar` (json → texto nuevo, o null si no hay nada que cambiar) lo cambie y lo escribe con el sha de lo que acaba de leer. Si otra mesa lo cambió entre medias,
      vuelve a leer y a transformar (hasta cuatro veces): nunca se escribe lo calculado con una lectura vieja. → true si escribió. */
@@ -533,13 +539,13 @@
     const listaWeb = listaDe(web.json);
     if (numeroDe(web.json) == null) {
       if (archivosWeb.length || listaWeb.length) throw new ErrorGH(0, sinNumero, 'web');
-      return publicarTalCual();
+      return publicarTalCual(web.json);
     }
-    function publicarTalCual() {
+    function publicarTalCual(webAntes) {                       // webAntes: el actual.json que había en la web (si había), para saber si los participantes cambian
       return { otros, archivos: t.archivos.length, entrada, mezcla: false, pasos: [
         ...pasosCopiar('web', t.archivos, msg),
         pasoIndice('web', msg, (i) => C().indiceCon(i, entrada, ahora())),
-        pasoPersonas(id, () => calcularPersonas(id, participantesDe(t.actual)), msg),
+        pasoPersonas(id, () => calcularPersonas(id, participantesDe(t.actual), webAntes && participantesDe(webAntes)), msg),
         ...cola,
       ] };
     }
@@ -582,7 +588,7 @@
         await poner('web', 'datos/indice.json', C().aTexto(C().indiceNuevo(i && i.json, a)), msg);
       }),
       // Solo si la partida más alta es la del borrador cambia el campeonato que ve la web (y con él, sus participantes): entonces se recalcula entero. Si el borrador es anterior, las asignaciones de la web se quedan como están.
-      pasoPersonas(id, () => (reciente ? calcularPersonas(id, participantesDe(base())) : undefined), msg),
+      pasoPersonas(id, () => (reciente ? calcularPersonas(id, participantesDe(base()), participantesDe(web.json)) : undefined), msg),
       ...cola,
     ];
     return { otros, archivos: t.archivos.length, entrada, mezcla: true, unidad: t.actual.torneo.tipo === 'sp' ? 'jornada' : 'partida', reciente, enWeb, delBorrador,

@@ -304,13 +304,16 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   bien('en la web, la persona unida sale en una sola tarjeta');
   // separar a «Tomás Gil» de «Pepe Gil»
   await buscar(e3.pg, P.mostrar(tomas));
-  assert.strictEqual(await e3.pg.locator('#persona-separar input[type=checkbox]').count(), 2, 'dos nombres: «Pepe Gil» y «Tomás Gil»');
+  assert.strictEqual(await e3.pg.locator('#persona-separar > .nom-op input[type=checkbox]').count(), 2, 'dos nombres: «Pepe Gil» y «Tomás Gil»');
   assert(!(await e3.pg.locator('#persona-separar-boton').isEnabled()));
   await e3.pg.check('#persona-sep-0'); await e3.pg.check('#persona-sep-1');
   assert(/al menos uno/.test(await e3.pg.textContent('#persona-sep-aviso')) && !(await e3.pg.locator('#persona-separar-boton').isEnabled()), 'no se pueden marcar todos');
-  const etiquetas = await e3.pg.locator('#persona-separar label').allInnerTexts();
+  const etiquetas = await e3.pg.locator('#persona-separar > .nom-op label').allInnerTexts();
   const iTomas = etiquetas.findIndex((x) => /Tomás Gil/.test(x));
   await e3.pg.uncheck('#persona-sep-' + (1 - iTomas));
+  assert.strictEqual(await e3.pg.locator('#persona-sep-codigos input[type=checkbox]').count(), 1, 'el código que se unió sale para elegir');
+  assert(await e3.pg.isChecked('#persona-sep-codigo-0'), 'y viene marcado por defecto: se va con la persona nueva');
+  assert(/Soy yo/.test(await e3.pg.textContent('#persona-sep-codigos')));
   await e3.pg.click('#persona-separar-boton');
   await hecho(e3.pg, 'son ahora otra persona');
   d3 = nombresDe(e3.api); pj3 = personasDe(e3.api);
@@ -318,11 +321,12 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   assert(P.esCodigo(nuevo) && nuevo !== tomas && nuevo !== pepe, 'código nuevo para lo separado');
   assert.deepStrictEqual([pj3.torneos[A.torneo.id]['1'][1], pj3.torneos[B.torneo.id]['1'][1], pj3.torneos[C.torneo.id]['2'][0]], [tomas, tomas, tomas], 'lo que no se separó conserva su código');
   assert(NM.listaPersonas(d3, null).find((x) => x.cod === nuevo).nombres.includes('Tomás Gil'));
-  assert.strictEqual(NM.codigoVigente(d3, pepe), tomas, 'los alias que ya había se quedan');
+  assert.strictEqual(NM.codigoVigente(d3, pepe), nuevo, 'el código que se unió se fue con la persona nueva: un «Soy yo» antiguo marca a esa, no a la que conserva el código');
+  assert.strictEqual(P.resolver(pj3, pepe), nuevo, 'y personas.json (que reescribe su mapa de alias entero) lo dice igual');
   assert.strictEqual(P.resolver(pj3, nuevo), nuevo);
   assert(!/Pepe|Tomás|Gil/.test(JSON.stringify(pj3)));
   assert.deepStrictEqual(e3.errores, []);
-  bien('separar «Tomás Gil»: pasa a una persona nueva con código nuevo en el campeonato C; lo demás conserva su código y los alias que ya había se quedan; no se puede dejar la persona sin ningún nombre');
+  bien('separar «Tomás Gil»: pasa a una persona nueva con código nuevo en el campeonato C; lo demás conserva su código y el código que se unió se va con la persona nueva (casilla marcada por defecto); no se puede dejar la persona sin ningún nombre');
   await e3.ctx.close();
 
   /* ============ 4. Un archivo nuevo que no coincide con lo guardado ============ */
