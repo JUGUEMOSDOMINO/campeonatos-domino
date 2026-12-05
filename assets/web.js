@@ -243,7 +243,7 @@
   const resaltado = (texto, consulta) => Buscar.partes(texto, consulta).map((x) => (x.marca ? el('mark', null, x.texto) : x.texto));
   // Lo que comparten la portada y el torneo. El ranking publicado: se carga en segundo plano y, si no carga, es null (se busca como si no hubiera ranking, sin avisos).
   const leerRanking = (t) => leer(`${BASE}/${t.id}/actual.json`, true).then((a) => (a && Array.isArray(a.ranking) ? { t, a } : null)).catch(() => null);
-  const rankingPublicado = () => leer(`${BASE}/indice.json`, true).then((ix) => { const t = ((ix && ix.torneos) || []).find((x) => x.tipo === 'ranking'); return t ? leerRanking(t) : null; }).catch(() => null);
+  const rankingDe = (ix) => { const t = ((ix && ix.torneos) || []).find((x) => x.tipo === 'ranking'); return t ? leerRanking(t) : null; };
   const otrosNombres = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.map((x) => x && x.nombre).filter((n) => typeof n === 'string' && n) : []);
   // Las filas del ranking para unir personas y buscar: el nombre de licencia, sus otros nombres y sus licencias (esas solo sirven para buscar: no se enseñan nunca).
   const filasDeRanking = (rk) => (rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, nombres: [nombreRk(f), ...otrosNombres(f)],
@@ -255,10 +255,8 @@
       el('a', { class: 'caja-enlace', href: url('ranking.html', { r: t.id }) },        // un recuadro que lleva al ranking, como cada campeonato lleva a su torneo
         el('b', null, `Ranking FVD${t.temporada ? ' ' + t.temporada : ''}`.toUpperCase()),
         el('span', { class: 'puesto' }, [`Puesto ${f.puesto}`, typeof f.total === 'number' ? `${f.total} puntos` : null].filter(Boolean).join(' · '))))];
-  function iniciarBuscador(torneos, rankings) {
-    const entrada = $('#buscar');
-    const salida = $('#resultados');
-    entrada.placeholder = Buscar.TEXTOS.ejemplo; $('.buscador .pista').textContent = Buscar.TEXTOS.ayuda;
+  // El índice de personas de todos los campeonatos y del ranking, y su tarjeta: lo usan la portada y, cuando alguien no está en el torneo abierto, torneo.html.
+  function crearBuscadorGlobal(torneos, rankings) {
     let cargado = null; // promesa con los actual.json
     const cargar = () => cargado || (cargado = Promise.all(torneos.map((t) =>
       leer(`${BASE}/${t.id}/actual.json`, true).catch(() => null))).then((x) => x.filter(Boolean)));
@@ -349,6 +347,14 @@
     }
     const masQue = (n) => (n > 0 ? el('p', { class: 'buscar-mas' }, `y ${n} más`) : null);
 
+    return { cargar, indiceDe, tarjetaGrupo, masQue };
+  }
+
+  function iniciarBuscador(torneos, rankings) {
+    const entrada = $('#buscar');
+    const salida = $('#resultados');
+    entrada.placeholder = Buscar.TEXTOS.ejemplo; $('.buscador .pista').textContent = Buscar.TEXTOS.ayuda;
+    const { cargar, indiceDe, tarjetaGrupo, masQue } = crearBuscadorGlobal(torneos, rankings);
     async function buscar() {
       const texto = entrada.value;
       if (!Buscar.suficiente(texto)) { salida.replaceChildren(); return; }
@@ -360,7 +366,7 @@
         const r = Buscar.consultar(ix, texto);
         if (!r.total) {
           const sug = r.sugerencia;
-          return [el('p', { class: 'aviso' }, r.tipo === 'licencia' ? 'No hay nadie con esa licencia.' : 'No hay nadie con ese nombre en los campeonatos publicados.',
+          return [el('p', { class: 'aviso' }, Buscar.TEXTOS.sinResultado(texto),
             sug ? [' ', el('button', { type: 'button', class: 'quizas', onclick: () => { entrada.value = sug.item.nombre; buscar(); } }, `¿Quizás ${sug.item.nombre}?`)] : null)];
         }
         return [...r.resultados.map((x) => tarjetaGrupo(x.item, texto)), masQue(r.mas)];
@@ -574,6 +580,13 @@
     }
     const elegir = (id) => { window.Cifra.guardarQuien(E.id, id); campo.value = ''; E.quien = ''; pintarMia(); buscar(); mio.scrollIntoView({ block: 'nearest' }); };
     const aviso = el('p', { class: 'nota', 'aria-live': 'polite' });
+    const otros = el('div', { id: 'quien-otros', 'aria-live': 'polite' });                 // quien no está en este torneo pero sí en otros: aparte de las fichas de este
+    let global = null;                                                                     // el índice de todos los campeonatos: solo se carga si hace falta
+    const enOtros = async (texto) => {
+      const ts = ((await E.ix) || {}).torneos || [];
+      global = global || crearBuscadorGlobal(ts.filter((t) => t.tipo !== 'ranking'), ts.filter((t) => t.tipo === 'ranking'));
+      return { g: global, r: Buscar.consultar(await global.indiceDe(), texto) };
+    };
     // El nombre, el apellido y la licencia se buscan con assets/buscar.js, igual que en la portada y en el ranking. La licencia se busca en el ranking publicado
     // (nombre de licencia y otros nombres), porque en el campeonato no consta. Un número corto es el de la pareja o jugador, exacto.
     let indice = null;
@@ -590,7 +603,7 @@
     async function buscar() {
       E.quien = campo.value;
       const texto = campo.value, turno = ++ultima, q = norm(texto).split(/\s+/).filter(Boolean);
-      aviso.textContent = '';
+      aviso.textContent = ''; otros.replaceChildren();
       if (!q.length) { salida.replaceChildren(); return; }
       const num = q.length === 1 && /^\d+$/.test(q[0]), conSignos = !num && Buscar.esNumerica(texto.trim());
       if (!num && !Buscar.suficiente(texto)) { salida.replaceChildren(); aviso.textContent = conSignos ? 'Escribe al menos tres cifras de la licencia.' : 'Escribe al menos dos letras.'; return; }
@@ -600,7 +613,13 @@
         if (turno !== ultima) return;                                                      // ya escribió otra cosa
         for (const x of r.resultados) if (!hay.some((h) => h.p.id === x.item.p.id)) hay.push({ p: x.item.p, rk: x.item.rk });
       }
-      if (!hay.length) { salida.replaceChildren(); aviso.textContent = num ? `No encuentro ${tp.unidad === 'jugador' ? 'al jugador' : 'a la pareja'} ${q[0]}.` : conSignos ? 'No encuentro a nadie con esa licencia.' : 'No encuentro a nadie con ese nombre. Prueba con menos letras o con tu número.'; return; }
+      if (!hay.length) {
+        salida.replaceChildren();
+        const f = Buscar.suficiente(texto) ? await enOtros(texto) : null;                  // ¿está en otros campeonatos o en el ranking?
+        if (turno !== ultima) return;
+        if (f && f.r.total) { otros.replaceChildren(el('p', { class: 'nota' }, Buscar.TEXTOS.noEstaAqui), ...f.r.resultados.map((x) => f.g.tarjetaGrupo(x.item, texto)), f.g.masQue(f.r.mas)); return; }
+        aviso.textContent = Buscar.TEXTOS.sinResultado(texto, tp.unidad); return;
+      }
       const yo = guardado();
       salida.replaceChildren(...hay.slice(0, MAX_FICHAS).filter(({ p }) => !yo || p.id !== yo.id).map(({ p, rk }) => fichaPersona(a, p, filas.get(p.id), n, byId, false, elegir, null, rk)));
       if (yo && hay.length === 1 && hay[0].p.id === yo.id) aviso.textContent = 'Esa es tu ficha, la de arriba.';
@@ -609,8 +628,8 @@
     campo.addEventListener('input', buscar);
     const bloque = el('section', { class: 'quien', 'aria-labelledby': 't-quien' },
       el('label', { for: 'quien', id: 't-quien' }, '¿Quién eres?'),
-      el('p', { class: 'pista' }, Buscar.TEXTOS.ayuda),
-      mio, campo, aviso, salida);
+      el('p', { class: 'pista' }, Buscar.TEXTOS.ayudaTorneo(tp.unidad)),
+      mio, campo, aviso, salida, otros);
     pintarMia();
     return { bloque, buscar };
   }
@@ -936,7 +955,8 @@
     try { E.actual = await leer(`${BASE}/${E.id}/actual.json`, true); }
     catch (e) { if (BORRADOR) borradorPrivado(); else $('#contenido').replaceChildren(el('p', { class: 'aviso alerta' }, 'No se ha encontrado este campeonato. Puede que todavía no esté publicado.')); return; }
     if (E.actual.torneo && E.actual.torneo.tipo === 'ranking') { location.replace(url('ranking.html', { r: E.id })); return; }
-    E.rk = BORRADOR ? null : rankingPublicado();                                         // en segundo plano: el buscador lo espera solo cuando se busca
+    E.ix = BORRADOR ? Promise.resolve(null) : leer(`${BASE}/indice.json`, true).catch(() => null);   // el índice y el ranking, en segundo plano: el buscador los espera solo cuando se busca
+    E.rk = E.ix.then(rankingDe);
     await pintar();
     window.addEventListener('popstate', () => { leerUrl(); pintar(); });
     if (E.actual.torneo.estado === 'en_juego' && !BORRADOR) {
@@ -1135,7 +1155,7 @@
       }));
       const sug = r.sugerencia;
       extra.replaceChildren(...[
-        r.tipo !== 'corto' && !r.total ? el('div', { class: 'buscar-vacio' }, el('p', null, 'No hay nadie con eso en el ranking.'),
+        r.tipo !== 'corto' && !r.total ? el('div', { class: 'buscar-vacio' }, el('p', null, Buscar.TEXTOS.sinResultado(texto)),
           sug ? el('p', null, el('button', { type: 'button', class: 'quizas', onclick: () => { entrada.value = nombreRk(sug.item.f); mostrar(true); entrada.focus(); } }, `¿Quizás ${nombreRk(sug.item.f)}?`)) : null) : null,
         r.mas ? el('p', { class: 'buscar-mas' }, `y ${r.mas} más`) : null].filter(Boolean));
     }
