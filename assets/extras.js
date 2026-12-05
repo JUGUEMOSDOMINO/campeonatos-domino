@@ -20,7 +20,11 @@
   const SCRIPT_PROPIO = /^(\.\/)?assets\/[a-z0-9-]+\.js(\?[a-z0-9=._-]*)?$/i;          // el código de la propia página (no es contenido): se quita sin avisar
   const CON_ESQUEMA = /^\s*([a-z][a-z0-9+.-]*:|\/\/|\\)/i;
   const IMAGEN_DATOS = /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=\s]+$/i;
-  const enlaceLocal = (v) => !CON_ESQUEMA.test(v) && !/[\u0000-\u001f]/.test(v);
+  // Solo valen direcciones de esta web: sin «\», sin esquema y que, resuelta como la resuelve el navegador, caiga en el mismo origen.
+  const enlaceLocal = (v) => {
+    if (CON_ESQUEMA.test(v) || /[\u0000-\u001f\\]/.test(v)) return false;
+    try { return new URL(v, raiz.location.href).origin === raiz.location.origin; } catch (e) { return false; }
+  };
   const NUMERO = /^\d{1,4}$/, CLASE = /^[a-z0-9_-]{1,60}$/i;
 
   // Antes de leer el HTML, «onclick=» pasa a «x-onclick=»: así el navegador ni intenta preparar esas órdenes (la CSP las bloquearía, pero lo apuntaría como intento).

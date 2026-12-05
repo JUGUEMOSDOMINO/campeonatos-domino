@@ -204,15 +204,16 @@
       return Array.isArray(r) ? r : null;
     } catch (e) { if (noEncontrado(e)) return null; throw e; }
   }
+  const soloWeb = (clave, ruta) => EXTRA.test(ruta.replace(/^datos\//, '')) && clave !== 'web';   // datos/extra-*.json: solo en la web, cifrado
   async function escribir(clave, ruta, texto, sha, mensaje) {
-    if (!RUTA_OK.test(ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se escribe en datos/indice.json, datos/clave.json y datos/<id>/jornada_NN.json, actual.json o normativa.pdf.cifrado.');
+    if (!RUTA_OK.test(ruta) || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se escribe en datos/indice.json, datos/clave.json y datos/<id>/jornada_NN.json, actual.json o normativa.pdf.cifrado.');
     exigirCifrado(clave, ruta, texto);
     const cuerpo = { message: mensaje, content: aBase64(texto), branch: RAMA, author: AUTOR, committer: AUTOR };
     if (sha) cuerpo.sha = sha;
     return llamar(clave, `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
   }
   async function borrar(clave, ruta, sha, mensaje) {
-    if (!RUTA_OK.test(ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json o actual.json.');
+    if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, ''))) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json o actual.json.');
     return llamar(clave, `/contents/${ruta}`, { method: 'DELETE', body: JSON.stringify({ message: mensaje, sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
   }
   const choque = (e) => e.estado === 409 || e.estado === 422;
