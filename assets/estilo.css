@@ -568,6 +568,12 @@ fieldset.punto { border: 1px solid var(--linea); border-radius: var(--radio); ma
 .nom-grupo legend { font-weight: 700; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
 .nom-op { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; min-width: 0; }
 .nom-op input[type=radio] { margin-top: 5px; flex: none; }
+.personas { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.personas li { min-width: 0; }
+.personas .boton { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.persona-fila select { max-width: 100%; min-width: 0; }
+#persona-buscar { flex: 1 1 14rem; min-width: 0; max-width: 100%; }
+.codigo { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; overflow-wrap: anywhere; }
 .nom-op-texto { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .nom-otro { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin: 4px 0 2px; }
 .nom-otro input[type=text] { width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); }

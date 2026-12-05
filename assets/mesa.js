@@ -342,12 +342,44 @@
   });
   /* Lo mismo para varios campeonatos a la vez (la revisión de los ya publicados): se lee el archivo de nombres una vez y personas.json se escribe una vez, con todas las entradas. items: [{ id, participantes }]. */
   const pasoPersonasLote = (items, mensaje) => paso('Actualizar los códigos de personas (personas.json)', async () => {
+    const lista = typeof items === 'function' ? await items() : items;               // una función: se calcula al ejecutar, con lo publicado en ese momento
     let n = null;
     try { n = await leerNombres(); } catch (e) { if (e.estado === 401) throw e; }
     if (!n) throw new ErrorGH(0, 'No he podido leer el archivo de nombres para dar los códigos a la web.', 'prog');
     const alias = NM().aliasMapa(n.datos);
-    await actualizarPersonas((d) => { let x = d; for (const it of items) x = PE().conTorneo(x, it.id, NM().asignaciones(n.datos, it.id, it.participantes).mapa); return PE().conAlias(x, alias); }, mensaje);
+    await actualizarPersonas((d) => { let x = d; for (const it of lista) x = PE().conTorneo(x, it.id, NM().asignaciones(n.datos, it.id, it.participantes).mapa); return PE().conAlias(x, alias); }, mensaje);
   });
+  /* Lee un JSON de la web, deja que `transformar` (json → texto nuevo, o null si no hay nada que cambiar) lo cambie y lo escribe con el sha de lo que acaba de leer. Si otra mesa lo cambió entre medias,
+     vuelve a leer y a transformar (hasta cuatro veces): nunca se escribe lo calculado con una lectura vieja. → true si escribió. */
+  async function reescribir(clave, ruta, transformar, mensaje) {
+    for (let intento = 0; ; intento++) {
+      const f = await leer(clave, ruta);
+      if (!f) return false;
+      const texto = transformar(f.json);
+      if (!texto) return false;
+      try { await escribir(clave, ruta, await cifrarPara(clave, ruta, texto), f.sha, mensaje); return true; }
+      catch (e) { if (!choque(e) || intento >= 3) throw e; }
+    }
+  }
+  /* Cambia cómo salen unas personas en un campeonato YA publicado: reescribe los archivos de ESE campeonato (jornada_NN.json y actual.json) cambiando solo su nombre (nombres.js, conNombresEnJson). Los resultados,
+     la lista «jornadas» y las fechas «publicado» quedan como estaban. cambios: [{ u, q, de (como sale ahora), a: { n, a, a2 } }]. Cada paso se puede repetir: lo que ya está cambiado no se toca. */
+  async function planCambiarNombres(w, cambios, mensaje) {
+    exigirId(w);
+    const dir = await archivosDe('web', w);
+    if (!dir || !dir.nombres.includes('actual.json')) throw new ErrorGH(0, 'Ese campeonato no está en la web.', 'web');
+    const nombres = dir.nombres.filter((n) => /^(jornada_\d{2}|actual)\.json$/.test(n));
+    const pasos = nombres.map((nombre) => paso(`Cambiar los nombres en ${nombre}`, () => reescribir('web', `datos/${w}/${nombre}`, (j) => { const r = NM().conNombresEnJson(j, cambios); return r.cambio ? C().aTexto(r.json) : null; }, mensaje)));
+    pasos.push(paso('Actualizar el nombre corto del ganador en indice.json', async () => {
+      const a = await leer('web', `datos/${w}/actual.json`);
+      if (!a) return;
+      await reescribir('web', 'datos/indice.json', (i) => {
+        const e = ((i && i.torneos) || []).find((t) => t.id === w), p = e && e.ganador && (a.json.participantes || []).find((x) => x.id === e.ganador.id);
+        if (!p || p.corto === e.ganador.corto) return null;
+        return C().aTexto({ ...i, torneos: i.torneos.map((t) => (t === e ? { ...t, ganador: { ...t.ganador, corto: p.corto } } : t)) });
+      }, mensaje);
+    }));
+    return { pasos, archivos: nombres.length };
+  }
   // Al eliminar un campeonato, sus sitios salen también del archivo de nombres (si se puede: es una limpieza, no bloquea).
   const pasoLimpiarSitios = (id) => paso('Quitar el campeonato del archivo de nombres', async () => {
     try {
@@ -698,7 +730,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

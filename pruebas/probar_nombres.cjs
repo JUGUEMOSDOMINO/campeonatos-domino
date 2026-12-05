@@ -249,5 +249,121 @@ ok('un Excel que no es el del ranking no da nada y lo dice', () => {
   assert.ok(r.errores.length);
 });
 
+console.log('Personas: unir, separar, nombre y licencia');
+// Una base: Matilde (J0001) con dos formas, Pau (J0002), y dos no federados («Pepe Gil» en el torneo B y «José Gil» en el C, que son la misma persona sin saberlo el programa).
+const SW = { c: 'Torneo W', f: '2026-12-05' };
+const base = () => N.aplicar(N.vacio(), [
+  { op: 'forma', cod: 'J0001', t: 'Matilde Ruiz Soler', n: 'Matilde', a: 'Ruiz', ...A, w: 'torneo-a-2026-10-10', u: 1, q: 1 },
+  { op: 'forma', cod: 'J0001', t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', ...B, w: 'torneo-b-2026-11-20', u: 4, q: 2 },
+  { op: 'forma', cod: 'J0002', t: 'Pau Vidal Gil', n: 'Pau', a: 'Vidal', ...A, w: 'torneo-a-2026-10-10', u: 2, q: 1 },
+  { op: 'nofed', t: 'Pepe Gil', ...B, w: 'torneo-b-2026-11-20', u: 4, q: 1 },
+  { op: 'nofed', t: 'José Gil', ...Cc, w: 'torneo-c-2026-12-05', u: 7, q: 1 },
+  { op: 'nofed', t: 'Rosa Sol', ...Cc, w: 'torneo-c-2026-12-05', u: 7, q: 2 }]);
+const cod = (d, j) => N.codigoDeJ(d, j);
+const nf = (d, t) => d.no_federados.find((x) => x.t === t).p;
+ok('unir dos no federados: queda un código, el otro pasa a alias y sus formas pasan al que queda; repetirlo no cambia nada', () => {
+  const d0 = base(), a = nf(d0, 'Pepe Gil'), b = nf(d0, 'José Gil');
+  assert.notStrictEqual(a, b);
+  const d1 = N.aplicar(d0, [{ op: 'unir', a, b }]);
+  assert.strictEqual(nf(d1, 'José Gil'), a); assert.strictEqual(nf(d1, 'Pepe Gil'), a);
+  assert.deepStrictEqual(d1.personas[a].alias, [b]); assert.strictEqual(d1.personas[b], undefined);
+  assert.deepStrictEqual(N.aliasMapa(d1), { [b]: a });
+  assert.deepStrictEqual(N.aplicar(d1, [{ op: 'unir', a, b }]), d1, 'repetir');
+  assert.deepStrictEqual(N.aplicar(d1, [{ op: 'unir', a: b, b: a }]), d1, 'unir al revés con el alias tampoco cambia nada');
+  assert.strictEqual(N.codigoVigente(d1, Persona.mostrar(b).toLowerCase()), a, 'un código escrito de cualquier manera vale, también el que se unió');
+});
+ok('unir un no federado con un jugador de la lista: se queda el código del jugador y las formas van a su ficha, con su campeonato y su sitio', () => {
+  const d0 = base(), j = cod(d0, 'J0001'), p = nf(d0, 'Pepe Gil');
+  for (const [a, b] of [[j, p], [p, j]]) {
+    const d1 = N.aplicar(d0, [{ op: 'unir', a, b }]);
+    assert.strictEqual(cod(d1, 'J0001'), j); assert.deepStrictEqual(d1.personas[j].alias, [p]);
+    const f = d1.jugadores.J0001.formas.find((x) => x.t === 'Pepe Gil');
+    assert.deepStrictEqual([f.n, f.a, f.c, f.f, f.w, f.u, f.q], ['Pepe', 'Gil', B.c, B.f, 'torneo-b-2026-11-20', 4, 1]);
+    assert(!d1.no_federados.some((x) => x.t === 'Pepe Gil'));
+    assert.deepStrictEqual(N.asignaciones(d1, 'torneo-b-2026-11-20', [{ id: 4, nombres: ['Pepe Gil', 'Maty Ruiz'] }]).mapa, { 4: [j, j] });
+  }
+});
+ok('dos jugadores de la lista del ranking no se unen nunca', () => {
+  const d0 = base(), d1 = N.aplicar(d0, [{ op: 'unir', a: cod(d0, 'J0001'), b: cod(d0, 'J0002') }]);
+  assert.deepStrictEqual(d1, d0);
+});
+ok('separar: las formas elegidas pasan a una persona nueva con código nuevo; el resto y los alias se quedan', () => {
+  const d0 = base(), j = cod(d0, 'J0001'), p = nf(d0, 'Pepe Gil');
+  const d1 = N.aplicar(d0, [{ op: 'unir', a: j, b: p }]);
+  const d2 = N.aplicar(d1, [{ op: 'separar', cod: j, formas: [{ t: 'Pepe Gil', c: B.c, f: B.f }] }]);
+  const n = nf(d2, 'Pepe Gil');
+  assert(Persona.esCodigo(n) && n !== j && n !== p, 'código nuevo, distinto del viejo');
+  assert.deepStrictEqual(d2.jugadores.J0001.formas.map((x) => x.t).sort(), ['Matilde Ruiz Soler', 'Maty Ruiz']);
+  const x = d2.no_federados.find((z) => z.t === 'Pepe Gil');
+  assert.deepStrictEqual([x.c, x.f, x.w, x.u, x.q], [B.c, B.f, 'torneo-b-2026-11-20', 4, 1]);
+  assert.deepStrictEqual(d2.personas[j].alias, [p], 'el código viejo sigue siendo alias del que se quedó');
+  assert.strictEqual(N.codigoVigente(d2, p), j, 'y un «Soy yo» guardado con el código viejo sigue funcionando');
+  assert.deepStrictEqual(N.aplicar(d2, [{ op: 'separar', cod: j, formas: [{ t: 'Pepe Gil', c: B.c, f: B.f }] }]), d2, 'repetir no crea otra persona');
+  assert.strictEqual(Object.keys(d2.personas).length, Object.keys(d1.personas).length + 1);
+});
+ok('nombre: cada campeonato y el ranking se corrigen por separado; escribir lo mismo que traía quita la corrección; lo inválido no se guarda', () => {
+  const d0 = base(), j = cod(d0, 'J0001');
+  const de = { n: 'Maty', a: 'Ruiz' };
+  let d = N.aplicar(d0, [{ op: 'nombre', cod: j, en: 'torneo-b-2026-11-20', de, a: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' } }]);
+  assert.deepStrictEqual(d.personas[j].nom, { t: { 'torneo-b-2026-11-20': { de, a: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' } } } });
+  d = N.aplicar(d, [{ op: 'nombre', cod: j, en: 'rk', de: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' }, a: { n: 'Mati', a: 'Ruiz', a2: 'Soler' } }]);
+  assert.deepStrictEqual(Object.keys(d.personas[j].nom).sort(), ['rk', 't']);
+  assert.deepStrictEqual(N.torneosDe(d, j).map((x) => [x.w, x.corr && x.corr.a.n]), [['torneo-b-2026-11-20', 'Matilde'], ['torneo-a-2026-10-10', null]], 'cada torneo con su corrección; la de otro no le afecta');
+  assert.deepStrictEqual(N.correccionDe(d, 'torneo-b-2026-11-20', 4, 2).a, { n: 'Matilde', a: 'Ruiz', a2: 'Soler' }); assert.strictEqual(N.correccionDe(d, 'torneo-a-2026-10-10', 1, 1), null);
+  assert.deepStrictEqual(N.aplicar(d, [{ op: 'nombre', cod: j, en: 'torneo-b-2026-11-20', de, a: de }]).personas[j].nom && Object.keys(N.aplicar(d, [{ op: 'nombre', cod: j, en: 'torneo-b-2026-11-20', de, a: de }]).personas[j].nom), ['rk']);
+  assert.strictEqual(N.aplicar(d, [{ op: 'nombre', cod: j, en: 'rk', de: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' }, a: null }, { op: 'nombre', cod: j, en: 'torneo-b-2026-11-20', a: null }]).personas[j].nom, undefined);
+  for (const mal of [{ n: 'Mat1lde', a: 'Ruiz' }, { n: '', a: 'Ruiz' }, { n: 'Ana', a: 'a@b' }]) assert.deepStrictEqual(N.aplicar(d0, [{ op: 'nombre', cod: j, en: 'rk', de, a: mal }]), d0, JSON.stringify(mal));
+  assert.deepStrictEqual(N.aplicar(d0, [{ op: 'nombre', cod: j, en: 'Torneo Mal', de, a: { n: 'Ana', a: 'Sol' } }]), d0);
+  assert.deepStrictEqual(N.aplicar(d0, [{ op: 'nombre', cod: 'ZZZZZZZZZ', en: 'rk', de, a: { n: 'Ana', a: 'Sol' } }]), d0);
+  assert.deepStrictEqual(N.leer(N.aTexto(d)).datos, d, 'se guarda y se lee igual');
+});
+ok('un nombre corregido en un campeonato sigue reconociendo a la persona al revisar y al calcular los códigos', () => {
+  const d0 = base(), j = cod(d0, 'J0001');
+  const d = N.aplicar(d0, [{ op: 'nombre', cod: j, en: 'torneo-b-2026-11-20', de: { n: 'Maty', a: 'Ruiz' }, a: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' } }]);
+  const slot = (texto) => ({ clave: 'torneo-b-2026-11-20|4|2', w: 'torneo-b-2026-11-20', c: B.c, f: B.f, num: 4, quien: 2, texto });
+  for (const t of ['Maty Ruiz', 'Matilde Ruiz Soler']) { const r = N.reconocer([slot(t)], IX, d, LP, {}); assert.strictEqual(r.pendientes.length, 0, t); assert.strictEqual(r.listos[0].cod, 'J0001'); }
+  assert.deepStrictEqual(N.asignaciones(d, 'torneo-b-2026-11-20', [{ id: 4, nombres: ['Pepe Gil', 'Matilde Ruiz Soler'] }]).mapa, { 4: [nf(d, 'Pepe Gil'), j] });
+  assert.strictEqual(N.asignaciones(d, 'torneo-b-2026-11-20', [{ id: 4, nombres: ['Pepe Gil', 'Maty Ruiz'] }]).sin, 0);
+  assert.strictEqual(N.asignaciones(d, 'torneo-b-2026-11-20', [{ id: 4, nombres: ['Pepe Gil', 'Otra Persona'] }]).sin, 1, 'otro nombre que ninguno de los dos: sin código');
+});
+ok('lic: se guardan las licencias corregidas y se buscan; con números que no valen o vacías no queda nada', () => {
+  const d0 = base(), j = cod(d0, 'J0001');
+  const d = N.aplicar(d0, [{ op: 'lic', cod: j, actual: 555, anterior: 321 }]);
+  assert.deepStrictEqual(d.personas[j].lic, { actual: 555, anterior: 321 });
+  assert.deepStrictEqual(N.buscarPersonas(d, IX, '46/ 0555').map((x) => x.cod), [j]);
+  assert.deepStrictEqual(N.aplicar(d, [{ op: 'lic', cod: j, actual: null, anterior: null }]).personas[j].lic, undefined);
+  assert.deepStrictEqual(N.aplicar(d0, [{ op: 'lic', cod: j, actual: -4, anterior: 'abc' }]), d0);
+  assert.deepStrictEqual(N.aplicar(d0, [{ op: 'lic', cod: j, actual: 1.5 }]), d0);
+});
+ok('buscar por nombre (palabras en cualquier orden, a medias), por licencia o por código, con alias', () => {
+  const d0 = base(), j = cod(d0, 'J0001'), p = nf(d0, 'Pepe Gil'), b = nf(d0, 'José Gil');
+  const d = N.aplicar(d0, [{ op: 'unir', a: p, b }]);
+  const q = (t) => N.buscarPersonas(d, IX, t).map((x) => x.cod);
+  assert.deepStrictEqual(q('ruiz mat'), [j]); assert.deepStrictEqual(q('maty'), [j], 'por otra forma suya');
+  assert.deepStrictEqual(q('gil').sort(), [p, cod(d, 'J0002')].sort());
+  assert.deepStrictEqual(q('46/ 0101'), [j]); assert.deepStrictEqual(q('101'), [j]); assert.deepStrictEqual(q('0102'), [cod(d, 'J0002')]);
+  assert.deepStrictEqual(q(Persona.mostrar(j).toLowerCase()), [j]); assert.deepStrictEqual(q(Persona.mostrar(b)), [p], 'el código de la que se unió encuentra a la que quedó');
+  assert.deepStrictEqual(q('nadie por aquí'), []); assert.deepStrictEqual(q('   '), []);
+  const f = N.buscarPersonas(d, IX, 'matilde')[0];
+  assert.deepStrictEqual([f.nombre, f.j.codigo, f.formas.length], ['Matilde Ruiz Soler', 'J0001', 2]);
+});
+ok('el ranking: la corrección de nombre y las licencias se aplican por código; si el Excel trae otro nombre del que corregiste, se avisa y se publica el del Excel salvo que se elija', () => {
+  const d0 = N.aplicar(base(), [{ op: 'persona', j: 'J0001' }]), j = cod(d0, 'J0001');
+  const jx = (lic, nom) => ({ ...IX.jugadores[0], lics: [{ lic, desde: 2020, hasta: null }], nombre: nom || 'Matilde' });
+  const ix = { jugadores: [jx(101)] };
+  const doc = (nombre, ap) => ({ version: '1.4', ranking: [{ puesto: 1, nombre, apellido1: ap, licencia: '46/ 0101', licencia_ant: null, total: 900 }] });
+  const d = N.aplicar(d0, [{ op: 'nombre', cod: j, en: 'rk', de: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' }, a: { n: 'Mati', a: 'Ruiz' } }]);              // sin segundo apellido
+  let r = N.aplicarARanking(doc('Matilde', 'Ruiz'), ix, d);
+  assert.deepStrictEqual([r.doc.ranking[0].nombre, r.doc.ranking[0].apellido1, 'apellido2' in r.doc.ranking[0], r.conflictos.length], ['Mati', 'Ruiz', false, 0]);
+  assert.strictEqual(r.doc.ranking[0].codigo, j);
+  assert.strictEqual(r.doc.ranking[0].total, 900, 'los puntos no cambian');
+  assert.deepStrictEqual(N.aplicarARanking(r.doc, ix, d).doc, r.doc, 'repetir no cambia nada');
+  r = N.aplicarARanking(doc('Matilda', 'Ruiz'), ix, d);                                        // el Excel de ahora trae «Matilda»: no es lo que corregiste
+  assert.deepStrictEqual([r.doc.ranking[0].nombre, r.conflictos.map((x) => [x.cod, x.excel, x.de.n, x.a.n])], ['Matilda', [[j, 'Matilda Ruiz Soler', 'Matilde', 'Mati']]]);
+  assert.strictEqual(N.aplicarARanking(doc('Matilda', 'Ruiz'), ix, d, { [j]: 'corr' }).doc.ranking[0].nombre, 'Mati', 'si el árbitro elige su corrección, se aplica');
+  const dl = N.aplicar(d0, [{ op: 'lic', cod: j, actual: 777 }]);
+  assert.deepStrictEqual([N.aplicarARanking(doc('Matilde', 'Ruiz'), ix, dl).doc.ranking[0].licencia, N.aplicarARanking(doc('Matilde', 'Ruiz'), ix, d0).doc.ranking[0].licencia], ['46/ 0777', '46/ 0101']);
+});
+
 console.log(`\n${hechos} bien, ${fallos} mal.`);
 process.exit(fallos ? 1 : 0);
