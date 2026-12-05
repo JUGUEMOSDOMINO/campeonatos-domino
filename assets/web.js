@@ -246,7 +246,13 @@
   const rankingDe = (ix) => { const t = ((ix && ix.torneos) || []).find((x) => x.tipo === 'ranking'); return t ? leerRanking(t) : null; };
   const otrosNombres = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.map((x) => x && x.nombre).filter((n) => typeof n === 'string' && n) : []);
   // Las filas del ranking para unir personas y buscar: el nombre de licencia, sus otros nombres y sus licencias (esas solo sirven para buscar: no se enseñan nunca).
-  const filasDeRanking = (rk) => (rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, nombres: [nombreRk(f), ...otrosNombres(f)],
+  // Los códigos de persona de la web (datos/personas.json, cifrado como todo lo demás). Si no está o no se entiende, la web sigue como si no hubiera códigos: se une por nombre.
+  let PJ = null, cargadoPJ = null;
+  const cargarPersonas = () => cargadoPJ || (cargadoPJ = leer(`${BASE}/personas.json`, true).then((d) => { const l = window.Persona ? window.Persona.leer(d) : { error: 1 }; return (PJ = l.error ? null : l.datos); }).catch(() => null));
+  const vigente = (c) => (PJ && window.Persona && c ? window.Persona.resolver(PJ, c) : null);
+  // El código de la persona que juega como jugador `k` (1 o 2) de la pareja o puesto `id` de un campeonato.
+  const codigoDe = (torneo, id, k) => { const e = PJ && PJ.torneos[torneo]; return e && e[String(id)] ? vigente(e[String(id)][k - 1]) : null; };
+  const filasDeRanking = (rk) => (rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, codigo: vigente(f.codigo), nombres: [nombreRk(f), ...otrosNombres(f)],
     licencias: [{ texto: f.licencia, tipo: 'actual' }, { texto: f.licencia_ant, tipo: 'anterior' }] })) : []);
   // Los apartados 1 y 2 de la tarjeta de persona: «Ver ficha completa» (la misma ficha que sale al tocar su nombre en ranking.html: ranking.html?r=<id>&j=<fila>) y su línea de ranking.
   const apartadosRanking = ({ t, f, n }) => [
@@ -273,7 +279,7 @@
           const nombre = p['j' + n + '_nombre'], ap = p['j' + n + '_apellido1'];
           if (!nombre) continue;
           const sub = subs.find((s) => s.id === p.id && s.entra_nombre === nombre && s.entra_apellido1 === ap);
-          out.push({ nombre, ap, completo: completoDe(p, n), p, nota: sub ? { tipo: 'entra', s: sub } : null });
+          out.push({ nombre, ap, n, completo: completoDe(p, n), p, nota: sub ? { tipo: 'entra', s: sub } : null });
         }
       }
       for (const s of subs) {
@@ -299,9 +305,9 @@
     let indice = null;
     async function indiceDe() {
       if (indice) return indice;
-      const [as, rks] = await Promise.all([cargar(), cargarRk()]);
+      const [as, rks] = await Promise.all([cargar(), cargarRk(), cargarPersonas()]);
       const rk = rks[0] || null;                                                         // sin ranking publicado o si no carga: [] y todo sigue como antes
-      const registros = as.flatMap((a) => personasDe(a).map((per) => ({ nombre: per.completo, a, per })));
+      const registros = as.flatMap((a) => personasDe(a).map((per) => ({ nombre: per.completo, a, per, codigo: per.nota && per.nota.tipo === 'sale' ? null : codigoDe(a.torneo.id, per.p.id, per.n) })));
       const personas = Buscar.unirPersonas(filasDeRanking(rk), registros).map((x) => {
         const formas = [...new Set(x.registros.map((r) => r.nombre))];
         const nombres = [x.nombre, ...(x.fila ? x.fila.nombres.slice(1) : []), ...formas.filter((n) => norm(n) !== norm(x.nombre))];
@@ -593,7 +599,8 @@
     async function indiceDe() {
       if (indice) return indice;
       const rk = await (E.rk || null);                                                   // sin ranking, o si no carga: null y se busca solo por el nombre del campeonato
-      const registros = a.participantes.flatMap((p) => [1, 2].filter((k) => p['j' + k + '_nombre']).map((k) => ({ nombre: completoDe(p, k), p })));
+      await cargarPersonas();
+      const registros = a.participantes.flatMap((p) => [1, 2].filter((k) => p['j' + k + '_nombre']).map((k) => ({ nombre: completoDe(p, k), p, codigo: codigoDe(a.torneo.id, p.id, k) })));
       const fila = new Map();
       for (const x of Buscar.unirPersonas(filasDeRanking(rk), registros)) for (const r of x.registros) fila.set(r, x.fila);
       return (indice = Buscar.indexar(registros.map((r) => { const f = fila.get(r); return { p: r.p, nombres: [r.nombre, ...(f ? f.nombres : [])], licencias: f ? f.licencias : [],
@@ -973,7 +980,7 @@
   // La plaza pagada para el Campeonato de España de Parejas es una ficha: C arriba, E abajo, como la ficha de la marca de la web.
   const fichaCE = () => el('span', { class: 'plaza-ce', role: 'img', 'aria-label': 'Plaza para el Campeonato de España', title: 'Plaza para el Campeonato de España' },
     el('span', { 'aria-hidden': 'true' }, 'C'), el('span', { 'aria-hidden': 'true' }, 'E'));
-  const nombreRk = (f) => [f.nombre, f.apellido1].filter(Boolean).join(' ');
+  const nombreRk = (f) => [f.nombre, f.apellido1, f.apellido2].filter(Boolean).join(' ');
   /* Plazas del Campeonato de España por parejas (contrato 1.3): SP, Open y ranking. Cada una es una etiqueta con su texto y su forma de borde (lleno, doble, discontinuo):
      se distinguen sin depender del color. «½» delante: media plaza (la pareja que recibe una plaza suelta y en la que van los dos). Un ranking de antes sigue viéndose:
      el 1.2 trae plaza_sp y plaza_open como sí o no, sin «por repartir» ni plazas vacías del SP y el Open; el 1.1 solo trae plaza_ce y se enseña con la ficha CE de siempre. */

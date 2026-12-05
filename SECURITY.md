@@ -156,6 +156,16 @@ El panel recuerda cómo se registró cada jugador en cada campeonato (por ejempl
 - Se guarda dentro del mismo paso «Confirmar» de la subida de un campeonato y de la publicación del ranking, y el plan dice antes qué va a pasar («Se guardan 3 nombres nuevos»). Si no existe, la página lo crea la primera vez a partir de los torneos que ya están cargados en el Excel del ranking del árbitro (`entregables/del_arbitro/ranking-fvd/`), en el navegador, y anota su línea en `DESCARGAS.md`, en «Ranking FVD».
 - Lo que el árbitro escribe a mano (un nombre elegido) se pinta siempre como texto y nunca se evalúa. `pruebas/probar_nombres_mesa.cjs` comprueba las rutas, el sha y que nada de esto llegue al público ni a borradores.
 
+### Código de persona y `datos/personas.json`
+
+Cada persona (federada o no) tiene un código interno de 8 caracteres al azar más uno de control (`assets/persona.js`). Sale de `crypto.getRandomValues`, nunca del nombre ni de la licencia. Se guarda en el archivo privado de nombres, junto a las formas de su nombre y el campeonato donde salió cada una; allí también viven, como hasta ahora, las licencias que el panel ya manejaba.
+
+- A la web llega solo en dos sitios, siempre cifrado con la contraseña de la web: `datos/personas.json` (por campeonato y número de pareja o jugador, solo códigos y alias; ni nombres ni licencias) y la columna `codigo` del ranking (contrato 1.6, junto a `apellido2`, que es el segundo apellido tal como viene en el Excel). Los campeonatos siguen en contrato 1.1: no llevan códigos. Nunca hay un código al lado de un nombre en un archivo en claro.
+- `datos/personas.json` solo lo escribe el panel (`Mesa.actualizarPersonas`): lee, calcula con lo último que haya y escribe con el sha de lo leído; si otra mesa escribió entre medias, vuelve a leer (hasta cuatro veces). La entrada de un campeonato se sustituye entera cada vez que cambian sus parejas, y se quita al ocultar o eliminar el campeonato. Cambiar la contraseña lo vuelve a cifrar. No se puede borrar desde el panel.
+- En la web, el buscador une por código a quien sale con dos grafías (una sola tarjeta). Dos códigos distintos nunca se unen por el nombre; solo lo que aún no tiene código se une como antes, por nombre.
+- La revisión de los campeonatos ya publicados (apartado 6 de `publicar.html`) descifra en el navegador, usa el mismo reconocimiento que la subida y pregunta solo lo no seguro, siempre con una respuesta propuesta. Todo se calcula en el navegador de la mesa; nada sube sin cifrar.
+- `pruebas/probar_persona.cjs` comprueba el código (cualquier cambio de un carácter y cualquier intercambio de dos seguidos se detectan), `probar_personas_mesa.cjs` las escrituras con sha, y `probar_personas.cjs` la revisión de punta a punta.
+
 ### Rotarlo
 
 Conviene hacerlo antes de que caduque, o si cambia el equipo de la mesa.

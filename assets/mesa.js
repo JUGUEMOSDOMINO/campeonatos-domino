@@ -1,7 +1,8 @@
 /* Mesa de control: el único código que habla con la API de GitHub. Lo cargan publicar.html y torneo.html (para ver borradores).
    Reglas (SECURITY.md): el token solo viaja al servidor de la API de GitHub; solo se toca campeonatos-domino, campeonatos-borradores y, para la sección
    «Archivos», programas-domino (privado) en entregables/. En campeonatos-domino y borradores solo se escribe en datos/indice.json, datos/clave.json y
-   datos/<id>/(jornada_NN|actual).json o normativa.pdf.cifrado, con id validado, más datos/extra-<página>.json (contenido cifrado de retos, ejemplos-libro y federacion-jaume-i: assets/extras.js), y solo se borra en ellos lo de un campeonato (datos/<id>/jornada_NN.json, actual.json o la normativa):
+   datos/<id>/(jornada_NN|actual).json o normativa.pdf.cifrado, con id validado, más datos/personas.json (los códigos de persona de cada campeonato, cifrado: siempre se lee y se escribe con el sha de lo leído, sin
+   pisar entradas de otros campeonatos) y datos/extra-<página>.json (contenido cifrado de retos, ejemplos-libro y federacion-jaume-i: assets/extras.js), y solo se borra en ellos lo de un campeonato (datos/<id>/jornada_NN.json, actual.json o la normativa):
    al ocultar (de la web), al eliminar y al publicar un borrador (de borradores, después de copiarlo a la web). En programas-domino solo se lee entregables/ y solo se escribe
    entregables/del_arbitro/<archivo> y entregables/DESCARGAS.md; no se borra nada. Además, y solo con las funciones guardarNombres y anotarNombresEnDescargas, el archivo de nombres de los
    jugadores (entregables/del_arbitro/ranking-fvd/nombres_jugadores.json, ruta exacta): solo en programas-domino, solo en main, con el sha de lo que se leyó (si otra mesa guardó mientras tanto,
@@ -20,7 +21,7 @@
   const ID = '[a-z0-9][a-z0-9-]{2,59}';
   const ID_OK = new RegExp('^' + ID + '$');
   const EXTRA = /^extra-(retos|ejemplos-libro|federacion-jaume-i)\.json$/; // contenido de las páginas sueltas con contraseña: solo en la web, siempre cifrado
-  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|extra-(retos|ejemplos-libro|federacion-jaume-i)\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado))$');
+  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|personas\\.json|extra-(retos|ejemplos-libro|federacion-jaume-i)\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado))$');
   const DIR_OK = new RegExp('^datos(/' + ID + ')?$');
   // programas-domino: leer cualquier ruta de entregables/ (sin «.» ni «..» ni barras invertidas, «?», «#» o «%»); escribir solo del_arbitro/<categoría>/ y DESCARGAS.md
   const PROG_LEER = /^entregables(\/(?!\.{1,2}(\/|$))[^/\\?#%]+)*$/;
@@ -34,7 +35,7 @@
   const POR_CONSULTA = 50;   // rutas por consulta GraphQL
   const BLOB_OK = /^\/git\/blobs\/[0-9a-f]{40}$/; // archivos de más de 1 MB: la API de contenidos no trae el contenido
   const ARCHIVO_DATOS = /^(jornada_\d{2}|actual)\.json$/;
-  const NORMATIVA = 'normativa.pdf.cifrado', CLAVE_JSON = 'datos/clave.json';
+  const NORMATIVA = 'normativa.pdf.cifrado', CLAVE_JSON = 'datos/clave.json', PERSONAS = 'datos/personas.json';
   const MAX_PDF = 10 * 1024 * 1024;
 
   /* ---------- token ---------- */
@@ -213,7 +214,7 @@
     return llamar(clave, `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
   }
   async function borrar(clave, ruta, sha, mensaje) {
-    if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, ''))) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json o actual.json.');
+    if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, '')) || ruta === PERSONAS) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json o actual.json.');
     return llamar(clave, `/contents/${ruta}`, { method: 'DELETE', body: JSON.stringify({ message: mensaje, sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
   }
   const choque = (e) => e.estado === 409 || e.estado === 422;
@@ -306,6 +307,56 @@
       return true;
     });
   }
+  /* ---------- datos/personas.json: los códigos de persona de cada campeonato (web, cifrado) ---------- */
+  const PE = () => raiz.Persona;
+  /* Lee personas.json de la web, deja que `transformar` (código → archivo nuevo) lo cambie y lo escribe con el sha de lo que acaba de leer; si otro dispositivo escribió entre medias, vuelve a leer
+     y a transformar (hasta cuatro veces). Nunca se escribe lo calculado con una lectura vieja: no se pisan entradas de otros campeonatos. No escribe si no cambia nada (ni crea el archivo vacío). */
+  async function actualizarPersonas(transformar, mensaje) {
+    for (let intento = 0; ; intento++) {
+      const f = await leer('web', PERSONAS);
+      let actual = PE().vacio();
+      if (f) { const l = PE().leer(f.json); if (l.error) throw new ErrorGH(0, 'El archivo datos/personas.json de la web está dañado. No lo toco: avisa a quien mantiene la web.', 'web'); actual = l.datos; }
+      const nuevo = transformar(actual);
+      if (!nuevo || PE().aTexto(nuevo) === PE().aTexto(actual)) return false;
+      try { await escribir('web', PERSONAS, await cifrarPara('web', PERSONAS, PE().aTexto(nuevo)), f && f.sha, mensaje); return true; }
+      catch (e) { if (!choque(e) || intento >= 3) throw e; }
+    }
+  }
+  const nombreDe = (p, k) => [p['j' + k + '_nombre'], p['j' + k + '_apellido1'], p['j' + k + '_apellido2']].filter(Boolean).join(' ');
+  // Quién juega en cada pareja o puesto de un JSON publicado (actual.json), con el nombre tal como sale en la web.
+  const participantesDe = (actual) => ((actual && actual.participantes) || []).map((p) => ({ id: p.id, nombres: [nombreDe(p, 1), nombreDe(p, 2)] }));
+  /* Lo que va a personas.json para un campeonato, según el archivo de nombres (programas-domino): { mapa, alias } o null si no se puede saber (sin acceso o sin archivo): entonces se quita la entrada
+     y no se deja una vieja. */
+  async function calcularPersonas(id, participantes) {
+    let n = null;
+    try { n = await leerNombres(); } catch (e) { if (e.estado === 401) throw e; }
+    if (!n) return null;
+    return { mapa: NM().asignaciones(n.datos, id, participantes).mapa, alias: NM().aliasMapa(n.datos) };
+  }
+  /* El paso de un plan que deja personas.json coherente con un campeonato. `calcular`: async () → { mapa, alias } (lo nuevo), null (quitar la entrada) o undefined (no tocar). Se calcula al ejecutar el paso,
+     no al montar el plan, y se repite sin duplicar nada: la entrada del campeonato se sustituye entera y los alias se suman. */
+  const pasoPersonas = (id, calcular, mensaje) => paso('Actualizar los códigos de personas (personas.json)', async () => {
+    const r = await calcular();
+    if (r === undefined) return;
+    await actualizarPersonas((d) => { const x = PE().conTorneo(d, id, r && r.mapa); return r && r.alias ? PE().conAlias(x, r.alias) : x; }, mensaje);
+  });
+  /* Lo mismo para varios campeonatos a la vez (la revisión de los ya publicados): se lee el archivo de nombres una vez y personas.json se escribe una vez, con todas las entradas. items: [{ id, participantes }]. */
+  const pasoPersonasLote = (items, mensaje) => paso('Actualizar los códigos de personas (personas.json)', async () => {
+    let n = null;
+    try { n = await leerNombres(); } catch (e) { if (e.estado === 401) throw e; }
+    if (!n) throw new ErrorGH(0, 'No he podido leer el archivo de nombres para dar los códigos a la web.', 'prog');
+    const alias = NM().aliasMapa(n.datos);
+    await actualizarPersonas((d) => { let x = d; for (const it of items) x = PE().conTorneo(x, it.id, NM().asignaciones(n.datos, it.id, it.participantes).mapa); return PE().conAlias(x, alias); }, mensaje);
+  });
+  // Al eliminar un campeonato, sus sitios salen también del archivo de nombres (si se puede: es una limpieza, no bloquea).
+  const pasoLimpiarSitios = (id) => paso('Quitar el campeonato del archivo de nombres', async () => {
+    try {
+      const n = await leerNombres();
+      if (!n || !JSON.stringify(n.datos).includes(`"w":"${id}"`)) return;
+      await guardarNombres([{ op: 'torneo', w: id }]);
+    } catch (e) { if (e.estado === 401) throw e; }
+  });
+
   /* Plan para guardar el original en entregables/del_arbitro/<categoría>/ y añadir su línea a DESCARGAS.md, en su categoría. */
   function planCopia(bytes, nombre, categoria, descripcion) {
     const A = AR();
@@ -456,6 +507,7 @@
       return { otros, archivos: t.archivos.length, entrada, mezcla: false, pasos: [
         ...pasosCopiar('web', t.archivos, msg),
         pasoIndice('web', msg, (i) => C().indiceCon(i, entrada, ahora())),
+        pasoPersonas(id, () => calcularPersonas(id, participantesDe(t.actual)), msg),
         ...cola,
       ] };
     }
@@ -497,6 +549,8 @@
         const a = reciente ? base() : (await webAhora()).json;
         await poner('web', 'datos/indice.json', C().aTexto(C().indiceNuevo(i && i.json, a)), msg);
       }),
+      // Solo si la partida más alta es la del borrador cambia el campeonato que ve la web (y con él, sus participantes): entonces se recalcula entero. Si el borrador es anterior, las asignaciones de la web se quedan como están.
+      pasoPersonas(id, () => (reciente ? calcularPersonas(id, participantesDe(base())) : undefined), msg),
       ...cola,
     ];
     return { otros, archivos: t.archivos.length, entrada, mezcla: true, unidad: t.actual.torneo.tipo === 'sp' ? 'jornada' : 'partida', reciente, enWeb, delBorrador,
@@ -516,6 +570,7 @@
       ...pasosCopiar('borr', t.archivos, msg),
       pasoIndice('borr', msg, (i) => C().indiceCon(i, entrada, ahora())),
       pasoIndice('web', msg, (i) => C().indiceSin(i, id, ahora())),
+      pasoPersonas(id, async () => null, msg),
       ...pasoQuitarNormativa('web', id, t.normativa, msg),
       ...pasosBorrar('web', id, t.archivos.map((x) => x.nombre), msg),
     ] };
@@ -527,6 +582,7 @@
     const msg = `Eliminar ${id}`;
     return { otros: dir ? dir.otros : [], normativa: !!(dir && dir.normativa), archivos: dir ? dir.nombres.length : 0, pasos: [
       pasoIndice(clave, msg, (i) => C().indiceSin(i, id, ahora())),
+      ...(clave === 'web' ? [pasoPersonas(id, async () => null, msg), pasoLimpiarSitios(id)] : []),
       ...pasoQuitarNormativa(clave, id, dir && dir.normativa, msg),
       ...pasosBorrar(clave, id, dir ? dir.nombres : [], msg),
     ] };
@@ -595,6 +651,7 @@
       for (const f of (await listar('web', `datos/${d.name}`)) || []) if (f.type === 'file' && (ARCHIVO_DATOS.test(f.name) || f.name === NORMATIVA)) rutas.push(`datos/${d.name}/${f.name}`);
     }
     for (const x of raizDatos) if (x.type === 'file' && EXTRA.test(x.name)) rutas.push('datos/' + x.name);
+    if (raizDatos.some((x) => x.type === 'file' && x.name === 'personas.json')) rutas.push(PERSONAS);
     if (raizDatos.some((x) => x.type === 'file' && x.name === 'indice.json')) rutas.push('datos/indice.json');
     const msg = !CL.cj ? 'Poner contraseña a la web' : cambia ? 'Cambiar la contraseña de la web' : 'Cifrar lo publicado';
     const pasos = rutas.map((r) => paso(`Cifrar ${r.slice(6)}`, () => recifrar(r, nueva.clave, msg)));
@@ -641,7 +698,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -4,6 +4,7 @@
 const assert = require('assert');
 const N = require('../assets/nombres.js');
 const LP = require('../assets/leerpdf.js');
+const Persona = require('../assets/persona.js');
 
 let fallos = 0, hechos = 0;
 const ok = (nombre, fn) => { try { fn(); hechos++; console.log('  ok  ' + nombre); } catch (e) { fallos++; console.log('  FALLA ' + nombre + '\n       ' + String(e.message).split('\n').slice(0, 8).join('\n       ')); } };
@@ -15,6 +16,7 @@ const IX = { jugadores: [jug('J0001', 'Matilde', 'Ruiz', 'Soler', [101]), jug('J
 
 const A = { c: '1º Torneo de prueba', f: '2026-10-10' }, B = { c: '2º Torneo de prueba', f: '2026-11-20' }, Cc = { c: '3º Torneo de prueba', f: '2026-12-05' };
 const pdf = (cam, parejas) => ({ origen: 'pdf', datos: { nombre: cam.c, fecha: cam.f }, grupos: { A: parejas.map((p, i) => ({ puesto: i + 1, num: i + 1, pareja: p })), B: [] } });
+const sinCodigos = (d) => { const c = JSON.parse(JSON.stringify(d)); delete c.personas; for (const x of c.no_federados) delete x.p; return c; };   // los códigos de persona son al azar: se comparan aparte
 const sinPend = (r, ix, dec) => { const b = LP.armar(r, ix, dec); return { b, ids: N.identificar(r, ix, dec, LP, new Set(b.pendientes.map((p) => p.clave))) }; };
 
 console.log('Formato del archivo');
@@ -42,7 +44,8 @@ ok('una identificación sale con su jugador, la forma tal como venía y el campe
   const ops = N.registros(ids, IX, A);
   datos = N.aplicar(N.vacio(), ops);
   assert.deepStrictEqual(datos.jugadores.J0001.formas, [{ t: 'Matilde Ruiz Soler', n: 'Matilde', a: 'Ruiz', ...A }]);
-  assert.deepStrictEqual(datos.no_federados, [{ t: 'Pepe Gil', ...A, e: 1 }]);
+  assert.deepStrictEqual(sinCodigos(datos).no_federados, [{ t: 'Pepe Gil', ...A, e: 1 }]);
+  assert.ok(Persona.esCodigo(datos.no_federados[0].p) && datos.personas[datos.no_federados[0].p].nf === 1, 'el no federado recibe su código de persona');
 });
 ok('la subida siguiente propone la identificación ya marcada y dice dónde se eligió', () => {
   const ops = N.registros([{ texto: 'Maty Ruiz', cod: 'J0001', elegido: true }], IX, B);
@@ -150,9 +153,18 @@ console.log('Otras formas del nombre en el ranking');
     assert.deepStrictEqual(r.doc.ranking[1].otros_nombres, [{ nombre: 'Paulino Vidal Gil', campeonatos: ['9º SEGLE XXI'] }]);
     assert.ok(!JSON.stringify(r.doc).includes('Pepe Gil'));
   });
-  ok('sin licencia en la lista, o jugador sin nada en el archivo, la fila queda como venía', () => {
+  ok('sin licencia en la lista la fila queda como venía; un jugador de la lista sin nada en el archivo solo suma su segundo apellido', () => {
     assert.deepStrictEqual(r.doc.ranking[2], doc.ranking[2]);
-    assert.deepStrictEqual(r.doc.ranking[3], doc.ranking[3]);
+    assert.deepStrictEqual(r.doc.ranking[3], { ...doc.ranking[3], apellido2: 'Pons' });
+  });
+  ok('cada fila reconocida lleva su segundo apellido tal como viene en la hoja Jugadores y el código de persona del archivo; el nombre y el primer apellido no cambian', () => {
+    assert.deepStrictEqual(r.doc.ranking.map((f) => f.apellido2), ['Soler', 'Gil', undefined, 'Pons']);
+    assert.deepStrictEqual(r.doc.ranking.map((f) => f.codigo), [N.codigoDeJ(nf, 'J0001'), N.codigoDeJ(nf, 'J0002'), undefined, undefined]);
+    assert.ok(Persona.esCodigo(r.doc.ranking[0].codigo) && r.doc.ranking[0].codigo !== r.doc.ranking[1].codigo);
+    assert.deepStrictEqual(N.aplicarARanking(doc, IX, null).doc.ranking.map((f) => [f.codigo, f.apellido2]), [[undefined, 'Soler'], [undefined, 'Gil'], [undefined, undefined], [undefined, 'Pons']], 'sin archivo de nombres, solo el segundo apellido');
+    assert.deepStrictEqual(N.opsRanking(doc, IX), [{ op: 'persona', j: 'J0001' }, { op: 'persona', j: 'J0002' }, { op: 'persona', j: 'J0003' }]);
+    const con = N.aplicar(nf, N.opsRanking(doc, IX));
+    assert.ok(N.aplicarARanking(doc, IX, con).doc.ranking[3].codigo, 'una orden de persona da código a un jugador sin formas');
   });
   ok('no se toca el documento que llega', () => assert.strictEqual(JSON.stringify(doc), copia));
   ok('las otras formas no llevan licencias ni números: solo nombre y campeonato', () => {
@@ -172,7 +184,7 @@ ok('las operaciones se aplican sobre lo último que hay: nadie pierde nombres', 
   const suya = N.registros([{ texto: 'Lola Mora', cod: 'J0003' }, { texto: 'Pepe Gil', cod: null, elegido: true }], IX, Cc);
   const remoto = N.aplicar(base, suya);                                                     // la otra mesa guardó primero
   const unido = N.aplicar(remoto, mia);                                                     // se relee, se mezcla y se vuelve a intentar
-  assert.deepStrictEqual(unido, N.aplicar(N.aplicar(base, mia), suya));                      // el orden no cambia el resultado
+  assert.deepStrictEqual(sinCodigos(unido), sinCodigos(N.aplicar(N.aplicar(base, mia), suya)));   // el orden no cambia el resultado
   assert.strictEqual(unido.jugadores.J0001.formas.length, 2);
   assert.strictEqual(unido.jugadores.J0003.formas.length, 1);
   assert.strictEqual(unido.no_federados.length, 1);
@@ -185,7 +197,7 @@ ok('cuenta los nombres nuevos, y no cuenta como nuevos los que ya estaban en otr
     { op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }];                                  // ya no hace nada
   const c = N.resumenCambios(antes, N.aplicar(antes, ops));
   assert.deepStrictEqual([c.nuevos, c.registros, c.fijados], [3, 1, undefined]);
-  assert.deepStrictEqual(N.textoPlan(c, null), ['Se guardan 3 nombres nuevos.', 'Se anota el campeonato de 1 nombre que ya estaba.']);
+  assert.deepStrictEqual(N.textoPlan(c, null), ['Se guardan 3 nombres nuevos.', 'Se anota el campeonato de 1 nombre que ya estaba.', 'Se da código a 2 personas.']);
   assert.deepStrictEqual(N.textoPlan(N.resumenCambios(antes, antes), null), ['No hay nombres nuevos que guardar.']);
   assert.deepStrictEqual(N.textoPlan({ nuevos: 1, registros: 0, fijados: 0 }, null), ['Se guarda 1 nombre nuevo.']);
 });

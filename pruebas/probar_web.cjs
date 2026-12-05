@@ -14,7 +14,7 @@ const D = 'd=datos/_prueba';
     const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w < 500 ? 2 : 1 });
     await recordarPrueba(ctx); // como si ya se hubiera escrito la contraseña de los datos de prueba
     const pg = await ctx.newPage();
-    const errs = []; pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => m.type() === 'error' && !/(normativa\.pdf\.cifrado|\/datos\/clave\.json(\?t=\d+)?)$/.test(m.location().url) && errs.push(m.text())); // 404 esperados: campeonato sin normativa; web real aún sin contraseña
+    const errs = []; pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => m.type() === 'error' && !/(normativa\.pdf\.cifrado|\/datos\/clave\.json(\?t=\d+)?|\/personas\.json)$/.test(m.location().url) && errs.push(m.text())); // 404 esperados: campeonato sin normativa; web real aún sin contraseña
     const sinDesborde = async (n) => assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'desborda: ' + n);
     console.log(`A ${w} px`);
 
