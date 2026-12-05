@@ -44,6 +44,13 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
   const Mesa = require('../assets/mesa.js');
   for (const p of PAGINAS) assert(Mesa.RUTA_OK.test(`datos/extra-${p}.json`), p);
   for (const r of ['datos/extra-otra.json', 'datos/extra-retos.json/x', 'datos/extra-.json', 'datos/extras/retos.json', 'datos/extra-retos.html']) assert(!Mesa.RUTA_OK.test(r), r);
+  // las rutas extra-*.json solo valen en la web: ni borradores (van en claro) ni borrar
+  for (const c of ['borr', 'prog']) for (const f of ['escribir', 'borrar']) {
+    const args = f === 'escribir' ? [c, 'datos/extra-retos.json', '{}', null, 'm'] : [c, 'datos/extra-retos.json', 'sha', 'm'];
+    await assert.rejects(Mesa[f](...args), (e) => e instanceof Mesa.ErrorGH && /no permitida/i.test(e.message), `${f} en ${c}`);
+  }
+  await assert.rejects(Mesa.borrar('web', 'datos/extra-retos.json', 'sha', 'm'), (e) => e instanceof Mesa.ErrorGH && /no permitida/i.test(e.message), 'borrar en web');
+  bien('extra-*.json: ni escribir en borradores ni borrar en ninguna parte');
   bien('mesa.js solo deja escribir datos/extra-retos.json, datos/extra-ejemplos-libro.json y datos/extra-federacion-jaume-i.json');
 
   // --- navegador ---
@@ -144,7 +151,14 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
   // contenido con código, estilos, eventos y enlaces de fuera: no se pinta nada de eso (aunque viniera cifrado con la clave buena)
   const MALO = '<p class="ok">Texto inventado sano</p><script>window.__x = 1</script><img src="x.png" onerror="window.__x = 2" alt="a"><p style="color:red">rojo</p>'
     + '<a href="https://malo.example/x">fuera</a><a href="javascript:alert(1)">js</a><iframe src="https://malo.example"></iframe><style>body{display:none}</style>'
-    + '<svg><script>window.__x = 3</script></svg><div onclick="window.__x = 4" id="raro" data-x="1">pulsa</div><img src="//malo.example/a.png" alt="b"><form action="https://malo.example"><input name="q"></form>';
+    + '<svg><script>window.__x = 3</script></svg><div onclick="window.__x = 4" id="raro" data-x="1">pulsa</div><img src="//malo.example/a.png" alt="b"><form action="https://malo.example"><input name="q"></form>'
+    // entradas hostiles inventadas: ninguna debe llegar al resultado
+    + '<a href="/\\sitio-inventado.example/">a1</a><a href="\\\\sitio-inventado.example">a2</a><a href="//sitio-inventado.example/">a3</a><a href="/&#92;sitio-inventado.example/">a3b</a>'
+    + '<a href="JaVaScRiPt:alert(1)">a4</a><a href="  javascript:alert(1)">a5</a><a href="java&#x09;script:alert(1)">a6</a><a href="&#106;avascript:alert(1)">a7</a><a href="&Tab;javascript&colon;alert(1)">a8</a>'
+    + '<a href="data:text/html;base64,PHA+">a9</a><a href="vbscript:x">a10</a><a href="/\t/sitio-inventado.example/">a11</a><a href="/&#10;/sitio-inventado.example/">a12</a>'
+    + '<img src="/\\sitio-inventado.example/i.png" alt="i1"><img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" alt="i2"><img src="JAVASCRIPT:x" alt="i3"><img src="x.png" data-ampliar="/\\sitio-inventado.example/g.png" alt="i4">'
+    + '<img src="y.png" data-ampliar="//sitio-inventado.example/g.png" alt="i5"><img src="z.png" data-ampliar="javascript:x" alt="i6">'
+    + '<svg onload="window.__x = 8"><circle/></svg><math><mi xlink:href="javascript:x">m</mi></math><p onmouseover="window.__x = 9">on1</p><p ONCLICK = "window.__x = 10">on2</p><p/onfocus=window.__x=11>on3</p>';
   const servir = (p, datos) => (x) => x.route(`**/datos/_prueba/extra-${p}.json*`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: K.sobreTexto(K.clavePrueba(), JSON.stringify(datos)) }));
   for (const p of ['ejemplos-libro', 'federacion-jaume-i']) {
     const pg = await pagina(ctx, `${p}.html?${D}`, servir(p, { tipo: 'extra', pagina: p, html: MALO }));
@@ -153,11 +167,13 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
       const ex = document.getElementById('extra');
       return { x: window.__x, peligro: ex.querySelectorAll('script, iframe, style, svg, form, input, [style], [id]').length,
         on: [...ex.querySelectorAll('*')].some((e) => [...e.attributes].some((a) => /^on/i.test(a.name))),
+        ampliar: [...ex.querySelectorAll('[data-ampliar]')].map((e) => e.getAttribute('data-ampliar')),
         hrefs: [...ex.querySelectorAll('[href], [src]')].map((e) => e.getAttribute('href') || e.getAttribute('src')), texto: ex.innerText };
     });
     assert.strictEqual(r.x, undefined, p + ': se ejecutó código');
     assert.strictEqual(r.peligro, 0, p); assert.strictEqual(r.on, false, p);
-    assert.deepStrictEqual(r.hrefs, ['x.png'], p + ': ' + r.hrefs);
+    assert.deepStrictEqual(r.hrefs, ['x.png', 'x.png', 'y.png', 'z.png'], p + ': ' + r.hrefs);
+    assert.deepStrictEqual(r.ampliar, [], p + ': data-ampliar de otra web: ' + r.ampliar);
     assert(r.texto.includes('Texto inventado sano'), p);
     await pg.waitForTimeout(300); await pg.limpia(); await pg.close();
   }
