@@ -78,6 +78,13 @@ assert.strictEqual(P.resolver(a, A1), C1); assert.strictEqual(P.resolver(a, P.mo
 assert.deepStrictEqual(P.conAlias(P.conAlias(d, { [A1]: B1 }), { [B1]: A1 }).alias, { [B1]: A1 }, 'un bucle se rompe: no queda ninguno que dé vueltas');
 assert.deepStrictEqual(P.conAlias(d, { [A1]: A1 }).alias, {});
 bien('los alias se aplanan (A→B→C queda A→C y B→C), un bucle o un alias a sí mismo no se guardan, y resolver acepta el código escrito de cualquier manera');
+const viejo = P.conAlias(P.conAlias(d, { [A1]: B1 }), { [D1]: C1 });
+assert.deepStrictEqual(P.conAlias(viejo, { [D1]: C1 }, true).alias, { [D1]: C1 }, 'con «reemplazar», el mapa del archivo de nombres sustituye al que había: un alias que se quitó (al separar) ya no resuelve');
+assert.deepStrictEqual(P.conAlias(viejo, {}, true).alias, {}, 'y sin ninguno, queda vacío');
+assert.deepStrictEqual(P.conAlias(viejo, { [A1]: C1 }, true).alias, { [A1]: C1 }, 'uno distinto sustituye al anterior');
+assert.deepStrictEqual(P.conAlias(viejo, { [D1]: C1 }).alias, { [A1]: B1, [D1]: C1 }, 'sin «reemplazar» se suma, como siempre');
+assert.deepStrictEqual(P.conAlias(P.conAlias(d, { [A1]: B1 }, true), { [B1]: A1 }, true).alias, { [B1]: A1 }, 'reemplazar no deja un bucle');
+bien('conAlias con «reemplazar» reescribe el mapa entero');
 const t = P.aTexto(a), l = P.leer(t);
 assert(!l.error); assert.strictEqual(P.aTexto(l.datos), t);
 assert(!/nombre|licencia|"t"/.test(t));

@@ -40,7 +40,10 @@ async function simular() {
     const u = new URL(url), metodo = op.method || 'GET';
     const m = /^\/repos\/JUGUEMOSDOMINO\/([^/]+)\/contents\/(.*)$/.exec(u.pathname);
     const res = (estado, o) => ({ ok: estado < 300, status: estado, json: async () => o });
+    const mr = /^\/repos\/JUGUEMOSDOMINO\/([^/]+)$/.exec(u.pathname);
+    if (mr && s.repos[mr[1]]) return s.sinAcceso === mr[1] ? res(404, {}) : res(200, { permissions: { push: true } });      // el repositorio entero: un token sin acceso a uno privado recibe 404
     if (!m || !s.repos[m[1]]) return res(404, {});
+    if (s.sinAcceso === m[1]) return res(404, {});
     const repo = s.repos[m[1]], r = decodeURIComponent(m[2]);
     s.llamadas.push({ metodo, repo: m[1], ruta: r });
     const forzado = s.fallar && s.fallar(metodo, m[1], r);
@@ -135,6 +138,61 @@ const GENTE = { 1: ['Matilde Ruiz', 'Pepe Gil'], 2: ['Lola Mora', 'Rosa Gil'] };
     const antes = s.repos[WEB].get('datos/personas.json').texto, r = await M.ejecutar((await M.planPublicarBorrador(ID)).pasos);
     assert(r.error && /dañado/.test(r.error.message), r.error && r.error.message);
     assert.strictEqual(s.repos[WEB].get('datos/personas.json').texto, antes);
+  });
+
+  console.log('Cuando no se puede leer el archivo de nombres');
+  const entradaVieja = async (s, mapa = { 1: [P.nuevo(), P.nuevo()], 2: [P.nuevo(), null] }) => { await s.ponerWeb('datos/personas.json', P.aTexto(P.conTorneo(P.vacio(), ID, mapa))); return s.repos[WEB].get('datos/personas.json').texto; };
+  for (const [que, hacer] of [['un 403', (s) => { s.fallar = (m, repo, r) => (repo === PROG && r === RUTA_NOMBRES ? 403 : null); }], ['un 500', (s) => { s.fallar = (m, repo, r) => (repo === PROG && r === RUTA_NOMBRES ? 500 : null); }],
+    ['un archivo dañado', (s) => { s.poner(PROG, RUTA_NOMBRES, '{"version":9}'); }]]) {
+    await ok(`${que} al leer el archivo de nombres: el paso falla (sale «Reintentar»), la entrada del campeonato sigue como estaba y, arreglado, el reintento la calcula`, async () => {
+      const s = await escenario({ borr: { nums: [1], gente: GENTE } }), antes = await entradaVieja(s), bueno = s.repos[PROG].get(RUTA_NOMBRES).texto;
+      hacer(s);
+      const r = await M.ejecutar((await M.planPublicarBorrador(ID)).pasos);
+      assert(r.error, 'termina con error');
+      assert(r.pendientes.some((p) => /personas\.json/.test(p.txt)), 'queda pendiente el paso de los códigos: «Reintentar» lo repite');
+      assert.strictEqual(s.repos[WEB].get('datos/personas.json').texto, antes, 'la entrada no se borra ni se cambia');
+      s.fallar = null; s.poner(PROG, RUTA_NOMBRES, bueno);
+      const r2 = await M.ejecutar(r.pendientes); assert.strictEqual(r2.error, null);
+      assert.deepStrictEqual(Object.keys((await s.personas()).torneos[ID]).sort(), ['1', '2']);
+      assert.notStrictEqual(s.repos[WEB].get('datos/personas.json').texto, antes, 'ahora sí lleva los códigos del archivo de nombres');
+    });
+  }
+  await ok('en la revisión de varios campeonatos (lote), un error al leer el archivo de nombres también se lanza y no toca personas.json', async () => {
+    const s = await escenario({ web: { nums: [1], gente: GENTE } }), antes = await entradaVieja(s);
+    s.fallar = (m, repo, r) => (repo === PROG && r === RUTA_NOMBRES ? 500 : null);
+    await assert.rejects(() => M.pasoPersonasLote([{ id: ID, participantes: M.participantesDe(partida(1, GENTE)) }], 'x').fn(), (e) => e.estado === 500);
+    s.fallar = null; s.sinAcceso = PROG;
+    await assert.rejects(() => M.pasoPersonasLote([{ id: ID, participantes: M.participantesDe(partida(1, GENTE)) }], 'x').fn(), /archivo de nombres/);
+    assert.strictEqual(s.repos[WEB].get('datos/personas.json').texto, antes);
+  });
+  await ok('sin acceso a programas-domino (404 del repositorio privado) y con los mismos participantes que había, la entrada no se toca', async () => {
+    const s = await escenario({ web: { nums: [1], gente: GENTE }, borr: { nums: [2], gente: GENTE } }), antes = await entradaVieja(s);
+    s.sinAcceso = PROG;
+    const plan = await M.planPublicarBorrador(ID); assert.strictEqual(plan.reciente, true);
+    await ejecutar(plan);
+    assert.strictEqual(s.repos[WEB].get('datos/personas.json').texto, antes);
+  });
+  await ok('sin acceso y con participantes distintos, no queda ningún código del campeonato (podría señalar a otra persona)', async () => {
+    const s = await escenario({ web: { nums: [1], gente: GENTE }, borr: { nums: [2], gente: { 1: ['Eloy Sanz', 'Nuria Pons'], 2: ['Lola Mora', 'Rosa Gil'] } } });
+    const otro = P.nuevo(); await s.ponerWeb('datos/personas.json', P.aTexto(P.conTorneo(P.conTorneo(P.vacio(), ID, { 1: [P.nuevo(), P.nuevo()], 2: [P.nuevo(), null] }), OTRO, { 1: [otro, null] })));
+    s.sinAcceso = PROG;
+    await ejecutar(await M.planPublicarBorrador(ID));
+    const pj = await s.personas();
+    assert.strictEqual(pj.torneos[ID], undefined, 'la entrada de este campeonato se quita');
+    assert.deepStrictEqual(pj.torneos[OTRO], { 1: [otro, null] }, 'las de otros campeonatos no');
+  });
+  await ok('un archivo de nombres que de verdad no existe (el repositorio sí se alcanza) sigue quitando la entrada, como antes', async () => {
+    const s = await escenario({ borr: { nums: [1], gente: GENTE }, nombres: null });
+    await entradaVieja(s);
+    await ejecutar(await M.planPublicarBorrador(ID));
+    assert.strictEqual((await s.personas()).torneos[ID], undefined);
+  });
+  await ok('al volver a escribir los códigos, el mapa de alias de personas.json es el del archivo de nombres entero: un alias que ya no está desaparece', async () => {
+    const nombres = NOMBRES_BASE(), cP = NM.codigoDeJ(nombres, 'J0001'), viejo = P.nuevo();
+    const s = await escenario({ borr: { nums: [1], gente: GENTE }, nombres });
+    await s.ponerWeb('datos/personas.json', P.aTexto(P.conAlias(P.vacio(), { [viejo]: cP })));
+    await ejecutar(await M.planPublicarBorrador(ID));
+    assert.deepStrictEqual((await s.personas()).alias, {}, 'el archivo de nombres no tiene ese alias');
   });
 
   console.log('Recalcular, no mezclar');

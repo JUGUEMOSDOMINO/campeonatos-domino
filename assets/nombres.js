@@ -3,7 +3,7 @@
    Sin dependencias del navegador: lo usan publicar.html y las pruebas en Node. Aquí solo hay lógica; leer y escribir el archivo es cosa de assets/mesa.js.
 
    EL ARCHIVO (JSON, repositorio PRIVADO programas-domino, en RUTA; nunca en el público ni dentro de un JSON de campeonato):
-     { "version": 1,
+     { "version": 1 | 2,                               // 2 en cuanto lleva «personas»: un panel anterior (que solo conoce la 1) lo rechaza en lugar de guardarlo sin los códigos. Se leen la 1 y la 2.
        "jugadores": {                                   // por código interno fijo del ranking (el de la hoja Jugadores del Excel)
          "J0008": {
            "formas": [                                  // cada vez que esa persona se registró en un campeonato
@@ -19,11 +19,12 @@
        "personas": {                                    // opcional (lo escribe el panel): una por persona, con su CÓDIGO (assets/persona.js)
          "<código>": { "j": "J0008",                    // el jugador del ranking (si es federado)…
                        "nf": 1,                         // …o «no federado» (uno de los dos)
-                       "alias": ["<código antiguo>"],   // códigos que se unieron a este: siguen valiendo y apuntan aquí
+                       "alias": ["<código antiguo>"],   // códigos que se unieron a este: siguen valiendo y apuntan aquí (el último que se unió, al final)
                        "lic": { "actual": 921, "anterior": null },        // licencias corregidas a mano (solo las que el panel ya maneja)
                        "nom": { "rk": { "de": N, "a": N }, "t": { "<id del campeonato>": { "de": N, "a": N } } } } } }   // N = { n, a, a2 }: nombre corregido «a» sobre lo que traía «de»
+   Los campos de primer nivel que este programa no conoce se conservan tal cual al escribir.
    Cada forma puede llevar además su sitio en un campeonato de la web: w (id), u (nº de pareja o jugador) y q (1 o 2). De ahí sale datos/personas.json (assets/persona.js).
-   El código de persona se asigna al crear la persona y no cambia nunca: ni por el nombre ni por la licencia. Unir deja un código y el otro pasa a alias; separar da un código nuevo.
+   El código de persona se asigna al crear la persona y no cambia nunca: ni por el nombre ni por la licencia. Unir deja un código y el otro pasa a alias; separar da un código nuevo y se lleva los alias que elija el árbitro (por defecto, el último que se unió).
    Una forma es la misma si coincide sin tildes, mayúsculas ni espacios de más. Dentro del mismo campeonato (mismo c y f) solo vale la última decisión sobre una forma.
    No lleva licencias, teléfonos ni correos: solo nombres, y los nombres con cifras o «@» no se aceptan.
    Cambiar un nombre nunca cambia a quién pertenecen los puntos: el ranking sigue yendo por el código interno (y, en el JSON del ranking, por la licencia de cada fila).
@@ -34,14 +35,14 @@
   'use strict';
 
   const P = typeof module !== 'undefined' && module.exports ? require('./persona.js') : raiz.Persona;
-  const VERSION = 1;
+  const VERSION = 2, VERSIONES = [1, 2];
   const RUTA = 'entregables/del_arbitro/ranking-fvd/nombres_jugadores.json';
   const MAX_TXT = 80, MAX_C = 120;
   const norm = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
   const COD = /^[A-Za-z0-9_-]{1,20}$/;
   const IDW = /^[a-z0-9][a-z0-9-]{2,59}$/;
   const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-  const vacio = () => ({ version: VERSION, jugadores: {}, no_federados: [] });
+  const vacio = () => ({ version: 1, jugadores: {}, no_federados: [] });                  // sin personas sigue siendo la 1: la 2 se escribe en cuanto hay códigos
   const clon = (o) => JSON.parse(JSON.stringify(o));
 
   /* ---------- leer y escribir ---------- */
@@ -67,7 +68,7 @@
   function leer(texto) {
     let d;
     try { d = JSON.parse(texto); } catch (e) { return { error: 'El archivo de nombres no es un JSON válido.' }; }
-    if (!d || typeof d !== 'object' || d.version !== VERSION) return { error: 'El archivo de nombres no es de la versión que conozco.' };
+    if (!d || typeof d !== 'object' || !VERSIONES.includes(d.version)) return { error: 'El archivo de nombres no es de la versión que conozco.' };
     if (!d.jugadores || typeof d.jugadores !== 'object' || Array.isArray(d.jugadores) || !Array.isArray(d.no_federados)) return { error: 'El archivo de nombres no tiene la forma esperada.' };
     for (const [cod, j] of Object.entries(d.jugadores)) {
       if (!COD.test(cod) || !j || !Array.isArray(j.formas) || !j.formas.every((x) => registroOk(x, true))) return { error: `El archivo de nombres tiene algo raro en el jugador ${cod}.` };
@@ -83,8 +84,10 @@
     }
     return { datos: d };
   }
-  const aTexto = (d) => JSON.stringify({ version: d.version, jugadores: Object.fromEntries(Object.keys(d.jugadores).sort().map((k) => [k, d.jugadores[k]])), no_federados: d.no_federados,
-    ...(d.personas && Object.keys(d.personas).length ? { personas: Object.fromEntries(Object.keys(d.personas).sort().map((k) => [k, d.personas[k]])) } : {}) }, null, 1) + '\n';
+  const CONOCIDOS = ['version', 'jugadores', 'no_federados', 'personas'];
+  const aTexto = (d) => JSON.stringify({ version: d.personas && Object.keys(d.personas).length ? VERSION : d.version, jugadores: Object.fromEntries(Object.keys(d.jugadores).sort().map((k) => [k, d.jugadores[k]])), no_federados: d.no_federados,
+    ...(d.personas && Object.keys(d.personas).length ? { personas: Object.fromEntries(Object.keys(d.personas).sort().map((k) => [k, d.personas[k]])) } : {}),
+    ...Object.fromEntries(Object.entries(d).filter(([k]) => !CONOCIDOS.includes(k))) }, null, 1) + '\n';
 
   /* ---------- personas y códigos ---------- */
   const personas = (d) => d.personas || {};
@@ -97,11 +100,13 @@
     if (!c) { c = generar(d, gen); (d.personas = d.personas || {})[c] = { j }; }
     return c;
   }
-  // La persona no federada de una forma: la de ese mismo registro, o la única que ya tiene ese nombre; si no hay o hay varias, una nueva (nunca se une por parecido).
+  // La persona no federada de una forma: la de ese mismo registro (su código `p`, aunque la persona falte porque un panel anterior reescribió el archivo sin «personas»: entonces se vuelve a crear con ese código),
+  // o la única que ya tiene ese nombre; si no hay o hay varias, una nueva (nunca se une por parecido).
   function asegurarNf(d, t, c, f, gen) {
     const vale = (x) => x.p && personas(d)[x.p] && personas(d)[x.p].nf;
-    const mismo = d.no_federados.find((x) => vale(x) && norm(x.t) === norm(t) && x.c === c && x.f === f);
-    if (mismo) return mismo.p;
+    const huerfano = (x) => x.p && P.esCodigo(x.p) && !existeCodigo(d, x.p);
+    const mismo = d.no_federados.find((x) => (vale(x) || huerfano(x)) && norm(x.t) === norm(t) && x.c === c && x.f === f);
+    if (mismo) { if (!vale(mismo)) (d.personas = d.personas || {})[mismo.p] = { nf: 1 }; return mismo.p; }
     const ps = [...new Set(d.no_federados.filter((x) => vale(x) && norm(x.t) === norm(t)).map((x) => x.p))];
     if (ps.length === 1) return ps[0];
     const n = generar(d, gen);
@@ -165,6 +170,7 @@
       }
     }
     asegurarCodigos(d, gen);
+    if (Object.keys(personas(d)).length) d.version = VERSION;                                   // con códigos de persona es la 2 (aTexto lo escribe igual)
     return d;
   }
   const OPS_PERSONA = {};
@@ -201,7 +207,7 @@
         (d.jugadores[x.j] || (d.jugadores[x.j] = { formas: [] })).formas.push({ t: f.t, n: q.n, a: q.a, c: f.c, f: f.f, ...(f.e ? { e: 1 } : {}), ...sitioForma(f) });
       } else f.p = k;
     }
-    x.alias = [...new Set([...(x.alias || []), perdedor, ...(y.alias || [])])].filter((c) => c !== k);
+    x.alias = [...new Set([...(x.alias || []), ...(y.alias || []), perdedor])].filter((c) => c !== k);
     if (y.lic && !x.lic) x.lic = y.lic;
     if (y.nom) {
       x.nom = x.nom || {};
@@ -210,14 +216,17 @@
     }
     delete d.personas[perdedor];
   };
-  // separar: { op: 'separar', cod, formas: [{ t, c, f }] }. Esas formas pasan a una persona nueva (no federada) con código nuevo. Los alias que ya había se quedan como estaban.
+  // separar: { op: 'separar', cod, formas: [{ t, c, f }], alias?: [código] }. Esas formas pasan a una persona nueva (no federada) con código nuevo, y con ella los alias (códigos que se unieron a `cod`) que diga `alias`:
+  // quien guardó ese código con «Soy yo» sigue siendo la misma persona. Sin `alias`, el último que se unió; con [], ninguno. Un código que no es alias de `cod` se ignora.
   OPS_PERSONA.separar = (d, op, gen) => {
     const cod = codigoVigente(d, op.cod);
     if (!cod || !Array.isArray(op.formas) || !op.formas.length) return;
     const elegidas = formasDePersona(d, cod).filter(({ x }) => op.formas.some((o) => o && mismaClave(x, o.t, o.c, o.f)));
     if (!elegidas.length) return;
     const n = generar(d, gen), j = personas(d)[cod].j;
-    (d.personas = d.personas || {})[n] = { nf: 1 };
+    const propios = personas(d)[cod].alias || [], llevan = (Array.isArray(op.alias) ? propios.filter((a) => op.alias.includes(a)) : propios.slice(-1));
+    (d.personas = d.personas || {})[n] = { nf: 1, ...(llevan.length ? { alias: llevan } : {}) };
+    if (llevan.length) { const quedan = propios.filter((a) => !llevan.includes(a)); if (quedan.length) personas(d)[cod].alias = quedan; else delete personas(d)[cod].alias; }
     for (const { x, en } of elegidas) {
       if (en === 'j') d.jugadores[j].formas = d.jugadores[j].formas.filter((z) => z !== x); else d.no_federados = d.no_federados.filter((z) => z !== x);
       d.no_federados.push({ t: x.t, c: x.c, f: x.f, ...(x.e ? { e: 1 } : {}), p: n, ...sitioForma(x) });
@@ -619,6 +628,6 @@
     return out;
   }
 
-  const API = { conNombreEnRanking, conNombresEnJson, codigoVigente, buscarPersonas, listaPersonas, torneosDe, correccionDe, formasDePersona, nombreCompleto, VERSION, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
+  const API = { conNombreEnRanking, conNombresEnJson, codigoVigente, buscarPersonas, listaPersonas, torneosDe, correccionDe, formasDePersona, nombreCompleto, VERSION, VERSIONES, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Nombres = API;
 })(typeof window !== 'undefined' ? window : globalThis);

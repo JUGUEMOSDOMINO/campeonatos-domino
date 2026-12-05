@@ -26,7 +26,7 @@ ok('vacío es válido y se escribe y se lee igual', () => {
   assert.ok(t.endsWith('\n'));
 });
 ok('rechaza lo que no es un archivo de nombres, sin tocarlo', () => {
-  for (const t of ['', 'no es json', '[]', '{"version":2,"jugadores":{},"no_federados":[]}', '{"version":1,"jugadores":[],"no_federados":[]}',
+  for (const t of ['', 'no es json', '[]', '{"version":3,"jugadores":{},"no_federados":[]}', '{"version":1,"jugadores":[],"no_federados":[]}',
     JSON.stringify({ version: 1, jugadores: { J1: { formas: [{ t: 'Ana 5551234', n: 'Ana', a: 'X', c: 'c', f: '2026-01-01' }] } }, no_federados: [] }),
     JSON.stringify({ version: 1, jugadores: { 'a b': { formas: [] } }, no_federados: [] })]) assert.ok(N.leer(t).error, t);
 });
@@ -287,7 +287,7 @@ ok('dos jugadores de la lista del ranking no se unen nunca', () => {
   const d0 = base(), d1 = N.aplicar(d0, [{ op: 'unir', a: cod(d0, 'J0001'), b: cod(d0, 'J0002') }]);
   assert.deepStrictEqual(d1, d0);
 });
-ok('separar: las formas elegidas pasan a una persona nueva con código nuevo; el resto y los alias se quedan', () => {
+ok('separar: las formas elegidas pasan a una persona nueva con código nuevo; el resto se queda, y el código que se unió se va con ellas', () => {
   const d0 = base(), j = cod(d0, 'J0001'), p = nf(d0, 'Pepe Gil');
   const d1 = N.aplicar(d0, [{ op: 'unir', a: j, b: p }]);
   const d2 = N.aplicar(d1, [{ op: 'separar', cod: j, formas: [{ t: 'Pepe Gil', c: B.c, f: B.f }] }]);
@@ -296,8 +296,8 @@ ok('separar: las formas elegidas pasan a una persona nueva con código nuevo; el
   assert.deepStrictEqual(d2.jugadores.J0001.formas.map((x) => x.t).sort(), ['Matilde Ruiz Soler', 'Maty Ruiz']);
   const x = d2.no_federados.find((z) => z.t === 'Pepe Gil');
   assert.deepStrictEqual([x.c, x.f, x.w, x.u, x.q], [B.c, B.f, 'torneo-b-2026-11-20', 4, 1]);
-  assert.deepStrictEqual(d2.personas[j].alias, [p], 'el código viejo sigue siendo alias del que se quedó');
-  assert.strictEqual(N.codigoVigente(d2, p), j, 'y un «Soy yo» guardado con el código viejo sigue funcionando');
+  assert.deepStrictEqual([d2.personas[j].alias, d2.personas[n].alias], [undefined, [p]], 'el código que se unió pasa a la persona nueva (por defecto)');
+  assert.strictEqual(N.codigoVigente(d2, p), n, 'y un «Soy yo» guardado con ese código marca a la persona nueva, no a la que conserva el código');
   assert.deepStrictEqual(N.aplicar(d2, [{ op: 'separar', cod: j, formas: [{ t: 'Pepe Gil', c: B.c, f: B.f }] }]), d2, 'repetir no crea otra persona');
   assert.strictEqual(Object.keys(d2.personas).length, Object.keys(d1.personas).length + 1);
 });
@@ -363,6 +363,74 @@ ok('el ranking: la corrección de nombre y las licencias se aplican por código;
   assert.strictEqual(N.aplicarARanking(doc('Matilda', 'Ruiz'), ix, d, { [j]: 'corr' }).doc.ranking[0].nombre, 'Mati', 'si el árbitro elige su corrección, se aplica');
   const dl = N.aplicar(d0, [{ op: 'lic', cod: j, actual: 777 }]);
   assert.deepStrictEqual([N.aplicarARanking(doc('Matilde', 'Ruiz'), ix, dl).doc.ranking[0].licencia, N.aplicarARanking(doc('Matilde', 'Ruiz'), ix, d0).doc.ranking[0].licencia], ['46/ 0777', '46/ 0101']);
+});
+
+console.log('Versión 2, campos desconocidos y registros con código propio');
+ok('al escribir «personas» el archivo sube a la versión 2 (un panel anterior, que solo lee la 1, lo rechaza); se leen la 1 y la 2 y no otras', () => {
+  const d = N.aplicar(N.vacio(), [{ op: 'forma', cod: 'J0001', t: 'Matilde Ruiz', n: 'Matilde', a: 'Ruiz', ...A }]);
+  const t = N.aTexto(d), j = JSON.parse(t);
+  assert.strictEqual(j.version, 2);
+  assert.ok(j.personas, 'lleva personas');
+  const panelAnterior = (texto) => JSON.parse(texto).version === 1;                              // lo único que mira el panel de antes: «version !== 1» → lo rechaza
+  assert.ok(!panelAnterior(t));
+  assert.ok(N.leer(t).datos && N.leer(JSON.stringify({ ...j, version: 1 })).datos, 'la 2 y la 1 se leen');
+  assert.ok(N.leer(JSON.stringify({ ...j, version: 3 })).error && N.leer(JSON.stringify({ ...j, version: 0 })).error, 'otras no');
+  assert.strictEqual(JSON.parse(N.aTexto(N.vacio())).version, 1, 'sin personas no hay nada que proteger');
+  assert.strictEqual(N.VERSION, 2);
+});
+ok('los campos de primer nivel que no conozco se conservan al leer, aplicar y escribir', () => {
+  const d = N.aplicar(N.vacio(), [{ op: 'forma', cod: 'J0001', t: 'Matilde Ruiz', n: 'Matilde', a: 'Ruiz', ...A }]);
+  const j = { ...JSON.parse(N.aTexto(d)), futuro: { x: [1, 2] }, nota: 'a mano' };
+  const l = N.leer(JSON.stringify(j));
+  const d2 = N.aplicar(l.datos, [{ op: 'forma', cod: 'J0002', t: 'Pau Vidal', n: 'Pau', a: 'Vidal', ...B }]);
+  const fuera = JSON.parse(N.aTexto(d2));
+  assert.deepStrictEqual([fuera.futuro, fuera.nota, fuera.version], [{ x: [1, 2] }, 'a mano', 2]);
+  assert.deepStrictEqual(Object.keys(fuera).slice(0, 4), ['version', 'jugadores', 'no_federados', 'personas'], 'lo conocido va primero, en el mismo orden');
+});
+ok('un registro no federado que ya trae su código lo conserva aunque falte su persona (archivo que un panel anterior reescribió sin «personas»)', () => {
+  const cod = Persona.nuevo();
+  const base = JSON.stringify({ version: 1, jugadores: {}, no_federados: [{ t: 'Pepe Gil', ...A, e: 1, p: cod }, { t: 'pepe  gil', ...B, p: cod }] });
+  const d = N.aplicar(N.leer(base).datos, []);
+  assert.deepStrictEqual(d.no_federados.map((x) => x.p), [cod, cod], 'los dos registros siguen siendo la misma persona, con el mismo código');
+  assert.deepStrictEqual(d.personas[cod], { nf: 1 });
+  const d2 = N.aplicar(d, [{ op: 'nofed', t: 'Pepe Gil', ...A }]);
+  assert.strictEqual(d2.no_federados.find((x) => x.c === A.c).p, cod, 'volver a anotarlo tampoco le cambia el código');
+  assert.deepStrictEqual(Object.keys(d2.personas), [cod]);
+  const otro = Persona.nuevo();                                                                 // un código que es alias de otra persona no se reutiliza
+  const raro = N.leer(JSON.stringify({ version: 2, jugadores: {}, no_federados: [{ t: 'Rosa Gil', ...A, p: otro }], personas: { [cod]: { nf: 1, alias: [otro] } } })).datos;
+  assert.notStrictEqual(N.aplicar(raro, []).no_federados[0].p, otro);
+});
+
+console.log('Separar y los códigos que se unieron');
+const unidos = () => {
+  let d = N.aplicar(N.vacio(), [{ op: 'nofed', t: 'Pepe Gil', ...A }, { op: 'nofed', t: 'Pepe Gill', ...B }, { op: 'nofed', t: 'Pepa Gil', ...Cc }]);
+  const [x, y, z] = d.no_federados.map((f) => f.p);
+  d = N.aplicar(d, [{ op: 'unir', a: x, b: y }, { op: 'unir', a: x, b: z }]);
+  return { d, x, y, z };
+};
+ok('separar: el código que se unió se va con la persona nueva (por defecto el último), no se queda en la que conserva el código; el «Soy yo» antiguo sigue a su dueño', () => {
+  const { d, x, y, z } = unidos();
+  assert.deepStrictEqual(d.personas[x].alias, [y, z], 'el que se unió último va al final');
+  const s = N.aplicar(d, [{ op: 'separar', cod: x, formas: [{ t: 'Pepa Gil', c: Cc.c, f: Cc.f }] }]);
+  const n = Object.keys(s.personas).find((c) => c !== x);
+  assert.deepStrictEqual([s.personas[n].alias, s.personas[x].alias], [[z], [y]]);
+  assert.deepStrictEqual([N.codigoVigente(s, z), N.codigoVigente(s, y)], [n, x]);
+  assert.deepStrictEqual(N.aliasMapa(s), { [y]: x, [z]: n });
+  assert.ok(N.leer(N.aTexto(s)).datos, 'el archivo resultante vale (ningún código repetido)');
+});
+ok('separar: el árbitro puede elegir qué códigos se lleva la persona nueva (ninguno, uno o varios); lo que no es de esa persona se ignora', () => {
+  const { d, x, y, z } = unidos(), forma = [{ t: 'Pepe Gill', c: B.c, f: B.f }];
+  const con = (alias) => { const s = N.aplicar(d, [{ op: 'separar', cod: x, formas: forma, alias }]); const n = Object.keys(s.personas).find((c) => c !== x); return { s, n }; };
+  let r = con([]);
+  assert.deepStrictEqual([r.s.personas[r.n].alias, r.s.personas[x].alias], [undefined, [y, z]], 'ninguno: todos se quedan');
+  r = con([y, z]);
+  assert.deepStrictEqual([r.s.personas[r.n].alias, r.s.personas[x].alias], [[y, z], undefined]);
+  r = con([y, Persona.nuevo(), x]);
+  assert.deepStrictEqual([r.s.personas[r.n].alias, r.s.personas[x].alias], [[y], [z]], 'un código ajeno o el propio no se mueven');
+  assert.ok(N.leer(N.aTexto(r.s)).datos);
+  const sin = N.aplicar(N.aplicar(N.vacio(), [{ op: 'nofed', t: 'Ana Gil', ...A }, { op: 'nofed', t: 'Eva Gil', ...B }]), []);
+  const e = Object.keys(sin.personas)[0];
+  assert.doesNotThrow(() => N.aplicar(sin, [{ op: 'separar', cod: e, formas: [{ t: 'Ana Gil', c: A.c, f: A.f }] }]), 'sin alias no hay nada que mover');
 });
 
 console.log(`\n${hechos} bien, ${fallos} mal.`);

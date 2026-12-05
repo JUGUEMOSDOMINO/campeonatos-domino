@@ -80,8 +80,10 @@
     return r;
   }
   // Suma alias (código antiguo → vigente). Una cadena A→B→C queda como A→C y B→C; un alias que cierra un bucle o apunta a sí mismo no se guarda.
-  function conAlias(d, alias) {
+  // Con `reemplazar`, el mapa que llega (el del archivo de nombres, que es el que manda) sustituye al que había: un alias que se quitó al separar a dos personas deja de resolver.
+  function conAlias(d, alias, reemplazar) {
     const r = clon(d || vacio());
+    if (reemplazar) r.alias = {};
     for (const [k, v] of Object.entries(alias || {})) if (esCodigo(k) && esCodigo(v) && k !== v) r.alias[k] = v;
     for (const k of Object.keys(r.alias)) { const f = resolver(r, k); if (f === k || !f) delete r.alias[k]; else r.alias[k] = f; }
     return r;
