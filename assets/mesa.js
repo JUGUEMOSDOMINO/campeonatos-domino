@@ -385,7 +385,14 @@
   /* Borrador → web: el borrador pasa a la web y deja de estar en borradores. Orden, el mismo de «Ocultar» al revés: 1) copia los archivos a la web; 2) lo añade al índice de la web;
      3) lo quita del índice de borradores; 4) borra sus archivos de borradores (actual.json primero). Así la portada pública nunca apunta a archivos que no existen. Solo se borra
      lo de ese campeonato (datos/<id>/jornada_NN.json y actual.json, con las rutas permitidas de siempre). Si se corta a medias, la web queda bien y lo que falte se ve como «Falta» y,
-     si se cierra la página, como resto en borradores. Una normativa que hubiera en borradores no se copia ni se borra: sale en el aviso de «archivos que esta página no copia ni borra». */
+     si se cierra la página, como resto en borradores. Una normativa que hubiera en borradores no se copia ni se borra: sale en el aviso de «archivos que esta página no copia ni borra».
+     Si el campeonato ya está en la web (con partidas), no se copia encima: se hace lo mismo que al subir esas partidas directamente (planExcel de publicar.js). Cada partida del borrador
+     se escribe en la web; la lista «jornadas» de actual.json conserva las de la web y suma las del borrador (Contrato.jornadasNuevas/conJornadas); y solo si la más alta del borrador
+     no es anterior a la más alta de la web, actual.json (clasificación, estado) y el índice pasan a ser los del borrador. Si es anterior, ni el actual ni el índice cambian.
+     Cada paso lee lo que hay en ese momento y no suma dos veces: repetir los pasos que faltan termina sin perder ni duplicar nada. Lo de borradores se borra al final, con todo ya en la web. */
+  const sinLista = (j) => { const { jornadas, ...resto } = j; return resto; };
+  const numeroDe = (j) => (j && j.jornada && Number.isInteger(j.jornada.numero) ? j.jornada.numero : null);
+  const archivoDe = (n) => `jornada_${String(n).padStart(2, '0')}.json`;
   async function planPublicarBorrador(id) {
     const t = await leerTorneo('borr', id);
     if (!t) throw new ErrorGH(0, 'Ese borrador no tiene archivos en campeonatos-borradores.', 'borr');
@@ -393,12 +400,55 @@
     const entrada = entradaDe(ind && ind.json, id);
     if (!entrada) throw new ErrorGH(0, 'Ese borrador no está en el índice de borradores, así que no sé cómo apuntarlo en la web.', 'borr');
     const msg = `Publicar borrador ${id}`;
-    return { otros: t.normativa ? [...t.otros, NORMATIVA] : t.otros, archivos: t.archivos.length, entrada, pasos: [
-      ...pasosCopiar('web', t.archivos, msg),
-      pasoIndice('web', msg, (i) => C().indiceCon(i, entrada, ahora())),
+    const otros = t.normativa ? [...t.otros, NORMATIVA] : t.otros;
+    const cola = [
       pasoIndice('borr', msg, (i) => C().indiceSin(i, id, ahora())),
       ...pasosBorrar('borr', id, t.archivos.map((x) => x.nombre), msg),
-    ] };
+    ];
+    const rActual = `datos/${id}/actual.json`;
+    const web = numeroDe(t.actual) == null ? null : await leer('web', rActual); // el ranking no tiene partidas: se publica como siempre
+    if (!web || numeroDe(web.json) == null) {
+      return { otros, archivos: t.archivos.length, entrada, mezcla: false, pasos: [
+        ...pasosCopiar('web', t.archivos, msg),
+        pasoIndice('web', msg, (i) => C().indiceCon(i, entrada, ahora())),
+        ...cola,
+      ] };
+    }
+    if (!web.json.torneo || web.json.torneo.id !== id) throw new ErrorGH(0, `${rActual} no es del torneo ${id}.`, 'web');
+    // Las partidas del borrador: sus jornada_NN.json y, si su actual.json es de otra (un borrador antiguo sin archivo de esa partida), el propio actual.json.
+    const js = t.archivos.filter((x) => x.nombre !== 'actual.json').map((x) => x.json);
+    for (const j of js) if (numeroDe(j) == null) throw new ErrorGH(0, 'Una partida del borrador no trae su número.', 'borr');
+    t.archivos.filter((x) => x.nombre !== 'actual.json').forEach((x) => { if (x.nombre !== archivoDe(numeroDe(x.json))) throw new ErrorGH(0, `${x.nombre} dice que es la partida ${numeroDe(x.json)}. Arréglalo en borradores antes de publicar.`, 'borr'); });
+    const delActual = !js.some((j) => numeroDe(j) === numeroDe(t.actual));
+    if (delActual) js.push(sinLista(t.actual));
+    js.sort((x, y) => numeroDe(x) - numeroDe(y));
+    const ahoraTxt = ahora();
+    const pub = js.map((j) => ({ ...j, publicado: ahoraTxt })); // como al subirlas directamente: se publican ahora
+    const ultimo = pub[pub.length - 1];
+    // Qué había ya en la web: sus archivos de partida, su lista y su partida más alta.
+    const dirWeb = await archivosDe('web', id);
+    const hay = new Set([...(dirWeb ? dirWeb.nombres : []).filter((n) => n !== 'actual.json').map((n) => +/\d+/.exec(n)[0]), ...(web.json.jornadas || []).map((x) => x.numero), numeroDe(web.json)]);
+    const nums = pub.map(numeroDe);
+    const enWeb = numeroDe(web.json), delBorrador = numeroDe(ultimo);
+    let reciente = delBorrador >= enWeb;
+    const base = () => (numeroDe(t.actual) === delBorrador ? { ...sinLista(t.actual), publicado: ahoraTxt } : sinLista(ultimo)); // el actual.json del borrador (con sus ediciones) si es de la partida más alta
+    const pasos = [
+      ...pub.map((j) => paso(`Copiar ${archivoDe(numeroDe(j))} a la web`, () => poner('web', `datos/${id}/${archivoDe(numeroDe(j))}`, C().aTexto(j), msg))),
+      paso('Apuntar las partidas en actual.json (web)', async () => {
+        const a = await leer('web', rActual);
+        reciente = delBorrador >= numeroDe(a.json);
+        await poner('web', rActual, C().aTexto(C().conJornadas(reciente ? base() : sinLista(a.json), C().jornadasNuevas(pub, a.json))), msg);
+      }),
+      paso('Actualizar indice.json (web)', async () => {
+        const i = await leer('web', 'datos/indice.json');
+        if (!reciente && entradaDe(i && i.json, id)) return; // partidas anteriores a la última publicada: el índice sigue como estaba
+        const a = reciente ? base() : (await leer('web', rActual)).json;
+        await poner('web', 'datos/indice.json', C().aTexto(C().indiceNuevo(i && i.json, a)), msg);
+      }),
+      ...cola,
+    ];
+    return { otros, archivos: t.archivos.length, entrada, mezcla: true, unidad: t.actual.torneo.tipo === 'sp' ? 'jornada' : 'partida', reciente, enWeb, delBorrador,
+      anade: nums.filter((n) => !hay.has(n)), sustituye: nums.filter((n) => hay.has(n)), pasos };
   }
 
   /* Web → borradores. Orden: 1) copia a borradores (datos, luego su índice); 2) quita la entrada del índice de la web;
