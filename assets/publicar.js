@@ -1698,7 +1698,7 @@
       const r = NM.buscarPersonas(E.nom.datos, E.ix, q, 20);
       if (!r.length) { poner(caja, el('p', { class: 'nota', id: 'persona-aviso' }, 'No encuentro a nadie con eso. Prueba con un apellido, con la licencia (por ejemplo 0921) o con el código.')); return; }
       poner(caja, el('p', { class: 'nota sin-margen', id: 'persona-aviso' }, r.length === 1 ? 'He encontrado a 1 persona.' : `He encontrado ${r.length} personas.`),
-        el('ul', { class: 'personas', id: 'persona-resultados' }, r.map((x) => el('li', null, el('button', { type: 'button', class: 'boton sec persona-op', 'data-cod': x.cod, onclick: () => Espera.tarea('abrir-persona', 'Leyendo su ficha…', () => abrirPersona(x.cod)) }, etiquetaPersona(x))))));
+        el('ul', { class: 'personas-lista', id: 'persona-resultados' }, r.map((x) => el('li', null, el('button', { type: 'button', class: 'boton sec persona-op', 'data-cod': x.cod, onclick: () => Espera.tarea('abrir-persona', 'Leyendo su ficha…', () => abrirPersona(x.cod)) }, etiquetaPersona(x))))));
       if (r.length === 1) await abrirPersona(r[0].cod);
     } catch (e) { if (!siCaduco(e)) falla(e.message); }
   }
@@ -1793,7 +1793,7 @@
     const buscar = () => {
       S.unirQ = campo.value.trim();
       const r = NM.buscarPersonas(E.nom.datos, E.ix, S.unirQ, 8).filter((x) => x.cod !== S.cod);
-      poner(lista, !S.unirQ ? null : r.length ? el('ul', { class: 'personas' }, r.map((x) => el('li', null, btn(etiquetaPersona(x), () => { S.unir = x.cod; pintarPersona('persona-unir-ok'); })))) : el('p', { class: 'nota' }, 'No encuentro a nadie con eso.'));
+      poner(lista, !S.unirQ ? null : r.length ? el('ul', { class: 'personas-lista' }, r.map((x) => el('li', null, btn(etiquetaPersona(x), () => { S.unir = x.cod; pintarPersona('persona-unir-ok'); })))) : el('p', { class: 'nota' }, 'No encuentro a nadie con eso.'));
     };
     campo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); buscar(); } });
     let confirmar = null;
