@@ -42,7 +42,7 @@ const D = 'd=datos/_prueba';
     await pg.waitForSelector('.persona:has-text("Rosa Beltrán")');
     assert(/Jugó hasta la jornada 2; le sustituyó Hugo Lorente/.test(await pg.locator('.persona').first().innerText()));
     bien('buscador: sin tildes encuentra a Rosa Beltrán y cuenta su sustitución');
-    await pg.fill('#buscar', 'zzzz'); await pg.waitForSelector('text=No hay nadie');
+    await pg.fill('#buscar', 'zzzz'); await pg.waitForSelector('text=No encuentro a nadie');
     bien('buscador: sin coincidencias lo dice');
     await pg.fill('#buscar', 'orts'); await pg.waitForSelector('.persona:has-text("Gemma Orts")');
     assert.strictEqual(await pg.locator('.persona', { hasText: 'Gemma Orts' }).locator('li').count(), 2);
