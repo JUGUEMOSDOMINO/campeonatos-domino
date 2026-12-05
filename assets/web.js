@@ -1220,15 +1220,31 @@
     pintarRanking();
   }
 
+  /* =====================================================================
+     PÁGINAS SUELTAS (retos, ejemplos del libro, federación): cáscaras cuyo contenido va cifrado en datos/extra-<página>.json (assets/extras.js)
+     ===================================================================== */
+  async function paginaExtra() {
+    const cual = document.body.dataset.extra, X = window.Extras;
+    let datos = null;
+    try { datos = await leer(`${BASE}/${X.ruta(cual)}`, true); } catch (e) {
+      if (!/ 404$/.test(e.message)) { poner($('main'), el('p', { class: 'aviso alerta' }, 'No se ha podido abrir esta página. Comprueba la conexión y prueba otra vez dentro de un minuto.')); return; }
+    }
+    const listo = datos && X.paraPintar(datos, cual, document);
+    if (!listo) { poner($('main'), el('p', { class: 'vacio', id: 'preparando' }, 'Este contenido se está preparando.')); return; }
+    if (listo.fragmento) { poner($('#extra'), listo.fragmento); const cab = $('#cabecera-cascara'); if (cab) cab.hidden = true; } // el contenido trae su propia cabecera
+    document.dispatchEvent(new CustomEvent('extra-listo', { detail: listo }));
+  }
+
   window.TuMesa = { el, poner, instante, TIPOS, ESTADOS };
 
   document.addEventListener('DOMContentLoaded', async () => {
     bandaPrueba();
     const pagina = document.body.dataset.pagina;
-    if ((pagina === 'portada' || pagina === 'torneo' || pagina === 'ranking') && !BORRADOR && !(await desbloquear())) return;
+    if ((pagina === 'portada' || pagina === 'torneo' || pagina === 'ranking' || pagina === 'extra') && !BORRADOR && !(await desbloquear())) return;
     if (pagina === 'portada') portada();
     else if (pagina === 'torneo') torneo();
     else if (pagina === 'ranking') paginaRanking();
+    else if (pagina === 'extra') paginaExtra();
     document.querySelectorAll('a[data-conservar]').forEach((x) => { if (ES_PRUEBA) x.href = url(x.getAttribute('href')); });
   });
 })();

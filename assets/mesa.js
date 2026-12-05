@@ -1,7 +1,7 @@
 /* Mesa de control: el único código que habla con la API de GitHub. Lo cargan publicar.html y torneo.html (para ver borradores).
    Reglas (SECURITY.md): el token solo viaja al servidor de la API de GitHub; solo se toca campeonatos-domino, campeonatos-borradores y, para la sección
    «Archivos», programas-domino (privado) en entregables/. En campeonatos-domino y borradores solo se escribe en datos/indice.json, datos/clave.json y
-   datos/<id>/(jornada_NN|actual).json o normativa.pdf.cifrado, con id validado, y solo se borra en ellos lo de un campeonato (datos/<id>/jornada_NN.json, actual.json o la normativa):
+   datos/<id>/(jornada_NN|actual).json o normativa.pdf.cifrado, con id validado, más datos/extra-<página>.json (contenido cifrado de retos, ejemplos-libro y federacion-jaume-i: assets/extras.js), y solo se borra en ellos lo de un campeonato (datos/<id>/jornada_NN.json, actual.json o la normativa):
    al ocultar (de la web), al eliminar y al publicar un borrador (de borradores, después de copiarlo a la web). En programas-domino solo se lee entregables/ y solo se escribe
    entregables/del_arbitro/<archivo> y entregables/DESCARGAS.md; no se borra nada. Además, y solo con las funciones guardarNombres y anotarNombresEnDescargas, el archivo de nombres de los
    jugadores (entregables/del_arbitro/ranking-fvd/nombres_jugadores.json, ruta exacta): solo en programas-domino, solo en main, con el sha de lo que se leyó (si otra mesa guardó mientras tanto,
@@ -19,7 +19,8 @@
   const AUTOR = { name: 'Mesa de control', email: '356692983+JUGUEMOSDOMINO@users.noreply.github.com' };
   const ID = '[a-z0-9][a-z0-9-]{2,59}';
   const ID_OK = new RegExp('^' + ID + '$');
-  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado))$');
+  const EXTRA = /^extra-(retos|ejemplos-libro|federacion-jaume-i)\.json$/; // contenido de las páginas sueltas con contraseña: solo en la web, siempre cifrado
+  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|extra-(retos|ejemplos-libro|federacion-jaume-i)\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado))$');
   const DIR_OK = new RegExp('^datos(/' + ID + ')?$');
   // programas-domino: leer cualquier ruta de entregables/ (sin «.» ni «..» ni barras invertidas, «?», «#» o «%»); escribir solo del_arbitro/<categoría>/ y DESCARGAS.md
   const PROG_LEER = /^entregables(\/(?!\.{1,2}(\/|$))[^/\\?#%]+)*$/;
@@ -203,15 +204,16 @@
       return Array.isArray(r) ? r : null;
     } catch (e) { if (noEncontrado(e)) return null; throw e; }
   }
+  const soloWeb = (clave, ruta) => EXTRA.test(ruta.replace(/^datos\//, '')) && clave !== 'web';   // datos/extra-*.json: solo en la web, cifrado
   async function escribir(clave, ruta, texto, sha, mensaje) {
-    if (!RUTA_OK.test(ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se escribe en datos/indice.json, datos/clave.json y datos/<id>/jornada_NN.json, actual.json o normativa.pdf.cifrado.');
+    if (!RUTA_OK.test(ruta) || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se escribe en datos/indice.json, datos/clave.json y datos/<id>/jornada_NN.json, actual.json o normativa.pdf.cifrado.');
     exigirCifrado(clave, ruta, texto);
     const cuerpo = { message: mensaje, content: aBase64(texto), branch: RAMA, author: AUTOR, committer: AUTOR };
     if (sha) cuerpo.sha = sha;
     return llamar(clave, `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
   }
   async function borrar(clave, ruta, sha, mensaje) {
-    if (!RUTA_OK.test(ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json o actual.json.');
+    if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, ''))) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json o actual.json.');
     return llamar(clave, `/contents/${ruta}`, { method: 'DELETE', body: JSON.stringify({ message: mensaje, sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
   }
   const choque = (e) => e.estado === 409 || e.estado === 422;
@@ -468,6 +470,14 @@
     if (!CL.clave) throw sinClave();
     return { pasos: [paso(`Cifrar y subir ${NORMATIVA}`, async () => ponerTal('web', `datos/${id}/${NORMATIVA}`, JSON.stringify(await Cifra.cifrar(CL.clave, bytes)) + '\n', `Normativa ${id}`))] };
   }
+  /* ---------- páginas sueltas con contraseña ---------- */
+  // `datos` ya validado y limpio (Extras.deArchivo). Se cifra aquí con la clave de la web (poner → cifrarPara) y la última barrera (exigirCifrado) lo comprueba.
+  function planExtra(pagina, datos) {
+    const nombre = `extra-${pagina}.json`;
+    if (!EXTRA.test(nombre) || !datos || datos.tipo !== 'extra' || datos.pagina !== pagina) throw new ErrorGH(0, 'Página no permitida: ' + pagina, 'web');
+    if (!CL.clave) throw sinClave();
+    return { ruta: 'datos/' + nombre, pasos: [paso(`Cifrar y subir datos/${nombre}`, () => poner('web', 'datos/' + nombre, JSON.stringify(datos) + '\n', `Contenido de ${pagina}.html`))] };
+  }
   const planQuitarNormativa = (id) => { exigirId(id); return { pasos: pasoQuitarNormativa('web', id, true, `Quitar normativa ${id}`) }; };
 
   /* ---------- cifrar lo publicado ---------- */
@@ -482,6 +492,7 @@
     for (const d of raizDatos.filter((x) => x.type === 'dir' && ID_OK.test(x.name))) {
       for (const f of (await listar('web', `datos/${d.name}`)) || []) if (f.type === 'file' && (ARCHIVO_DATOS.test(f.name) || f.name === NORMATIVA)) rutas.push(`datos/${d.name}/${f.name}`);
     }
+    for (const x of raizDatos) if (x.type === 'file' && EXTRA.test(x.name)) rutas.push('datos/' + x.name);
     if (raizDatos.some((x) => x.type === 'file' && x.name === 'indice.json')) rutas.push('datos/indice.json');
     const msg = !CL.cj ? 'Poner contraseña a la web' : cambia ? 'Cambiar la contraseña de la web' : 'Cifrar lo publicado';
     const pasos = rutas.map((r) => paso(`Cifrar ${r.slice(6)}`, () => recifrar(r, nueva.clave, msg)));
@@ -529,6 +540,6 @@
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
     rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
-    estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
+    estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);
