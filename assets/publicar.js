@@ -284,21 +284,41 @@
     poner(panel, el('p', { class: 'nota' }, 'Leyendo los archivos…'));
     try { mostrar(await hacerPlan()); } catch (e) { if (!siCaduco(e)) poner(panel, el('p', { class: 'nota caja' }, e.message), cancelar(panel)); }
   });
-  const confirmar = (panel, plan, texto, rotulo, final, alTerminar, extra) => {
-    const si = el('button', { type: 'button', class: 'boton', onclick: async () => { si.disabled = true; poner(panel); await correr(plan.pasos, reg(), final, alTerminar || cargarTorneos); } }, rotulo);
+  const confirmar = (panel, plan, texto, rotulo, final, alTerminar, extra, casilla) => {
+    const si = el('button', { type: 'button', class: 'boton', disabled: !!casilla, onclick: async () => { si.disabled = true; poner(panel); await correr(plan.pasos, reg(), final, alTerminar || cargarTorneos); } }, rotulo);
+    if (casilla) casilla.addEventListener('change', () => { si.disabled = !casilla.checked; }); // lo que sustituye algo ya publicado pide marcar la casilla
     poner(panel, el('div', { class: 'aviso-accion' }, texto), avisoOtros(plan.otros), extra, el('div', { class: 'acciones' }, si, cancelar(panel)));
   };
   const nombreDe = (e) => e.nombre || e.id;
 
   function panelPublicar(e, panel) {
     conPlan(panel, () => M.planPublicarBorrador(e.id), (plan) => {
-      const ya = (((E.indices.web || {}).torneos) || []).some((x) => x.id === e.id);
+      if (!plan.mezcla) {
+        confirmar(panel, plan, [
+          el('p', null, el('b', null, `Publicar «${nombreDe(e)}» en la web`)),
+          el('p', null, `Se copian ${plan.archivos} archivos de campeonatos-borradores a campeonatos-domino y se añade a indice.json. Es un repositorio público: desde ese momento lo ve todo el mundo.`),
+          el('p', null, 'Después se quita de borradores: deja de salir en esa lista y sus archivos se borran de campeonatos-borradores. Lo que se borró sigue en el historial del repositorio privado.'),
+        ], 'Sí, publicar en la web', 'Publicado. La web lo mostrará en uno o dos minutos.');
+        return;
+      }
+      // El campeonato ya está en la web: se hace lo mismo que al subir esas partidas directamente.
+      const u = plan.unidad, lista = (a) => `${a.length === 1 ? 'la ' + u : 'las ' + u + 's'} ${enumerar(a)}`;
+      const sustituye = plan.sustituye.length > 0;
+      const casilla = sustituye ? el('input', { type: 'checkbox', id: 'sustituir-publicadas' }) : null;
       confirmar(panel, plan, [
         el('p', null, el('b', null, `Publicar «${nombreDe(e)}» en la web`)),
-        el('p', null, `Se copian ${plan.archivos} archivos de campeonatos-borradores a campeonatos-domino y se añade a indice.json. Es un repositorio público: desde ese momento lo ve todo el mundo.`),
-        el('p', null, 'Después se quita de borradores: deja de salir en esa lista y sus archivos se borran de campeonatos-borradores. Lo que se borró sigue en el historial del repositorio privado.'),
-        ya ? el('p', null, 'Ya está en la web: lo publicado se sobrescribe con este borrador.') : null,
-      ], 'Sí, publicar en la web', 'Publicado. La web lo mostrará en uno o dos minutos.');
+        el('p', null, `Este campeonato ya está en la web, con la ${u} ${plan.enWeb} como última publicada. El borrador llega hasta la ${plan.delBorrador}.`),
+        el('p', null, plan.anade.length ? `Se añaden ${lista(plan.anade)}.` : 'No se añade ninguna: todas las del borrador ya estaban en la web.'),
+        sustituye ? el('p', null, el('b', null, `Se sustituyen ${lista(plan.sustituye)}, que ya estaban publicadas: la web pasa a tener la versión del borrador.`)) : null,
+        el('p', null, plan.reciente
+          ? `La clasificación y el estado de la web pasan a ser los de la ${u} ${plan.delBorrador}.`
+          : `Como el borrador es anterior a la ${u} ${plan.enWeb}, la clasificación, el estado, el ganador y la ${u} actual de la web no cambian.`),
+        el('p', null, 'Después se quita de borradores: deja de salir en esa lista y sus archivos se borran de campeonatos-borradores, pero solo cuando todo esté ya en la web.'),
+      ], 'Sí, publicar en la web',
+      plan.reciente ? 'Publicado. La web lo mostrará en uno o dos minutos.' : `Publicado. ${plan.anade.length ? `Se ${plan.anade.length === 1 ? 'ha añadido' : 'han añadido'} ${lista(plan.anade)}` : 'No se ha añadido ninguna'}${sustituye ? ` y se ${plan.sustituye.length === 1 ? 'ha sustituido' : 'han sustituido'} ${lista(plan.sustituye)}` : ''}. La clasificación y el estado de la web siguen como estaban.`,
+      null,
+      casilla && el('label', { class: 'opcion sep-10' }, casilla, el('span', null, `Entiendo que se sustituye ${lista(plan.sustituye)}.`)),
+      casilla);
     });
   }
   function panelOcultar(e, panel) {
