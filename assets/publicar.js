@@ -1195,6 +1195,7 @@
     n.datosRanking = NM.aplicar(n.datos, [...n.opsExcel, ...n.opsCodigos]);
     const r = NM.aplicarARanking(E.rk.docExcel, E.rk.ix, n.datosRanking);
     E.rk.otros = r.doc.ranking.filter((f) => f.otros_nombres).length;
+    E.rk.conflictos = r.conflictos;           // el Excel trae otro nombre del que corrigió el árbitro: elige él (por defecto sale el del Excel)
     E.rk.doc = conVersionRanking(r.doc);
   }
   // 1.6 si alguna fila lleva segundo apellido o código; si no, 1.5 con otras formas del nombre, y si no, como lo trae el Excel.
@@ -1203,7 +1204,20 @@
   function rankingFinal() {
     const n = E.nom, base = E.rk.docExcel || E.rk.doc;
     if (!E.rk.ix) return E.rk.doc;
-    return conVersionRanking(NM.aplicarARanking(base, E.rk.ix, n && n.estado === 'ok' ? n.datos : null).doc);
+    return conVersionRanking(NM.aplicarARanking(base, E.rk.ix, n && n.estado === 'ok' ? n.datos : null, n && n.elegidosRk).doc);
+  }
+  // Los que el árbitro eligió dejar como los guardó: se anota qué trae ahora el Excel, para que la próxima vez coincida y se aplique sola.
+  const opsRankingElegidos = () => ((E.rk && E.rk.conflictos) || []).filter((c) => E.nom.elegidosRk[c.cod] === 'corr').map((c) => ({ op: 'nombre', cod: c.cod, en: 'rk', de: c.excelN, a: c.a }));
+  function conflictosRankingUI() {
+    const lista = (E.rk.conflictos0 = E.rk.conflictos0 || E.rk.conflictos), n = E.nom;
+    if (!lista.length) return null;
+    return el('div', { id: 'nombres-ranking-conflictos' }, el('p', { class: 'nota caja' }, lista.length === 1 ? 'Un jugador viene en el Excel con otro nombre del que dejaste guardado para el ranking. Elige cuál sale; mientras no elijas, sale el del Excel y no se toca lo guardado.' : `${lista.length} jugadores vienen en el Excel con otro nombre del que dejaste guardado para el ranking. Elige cuál sale en cada uno; mientras no elijas, sale el del Excel y no se toca lo guardado.`),
+      lista.map((c) => {
+        const id = `rk-conf-${idDe(c.cod)}`, sel = el('select', { id, 'aria-label': `Cómo sale ${c.excel} en el ranking` }, el('option', { value: '' }, `${c.excel} · el del Excel`), el('option', { value: 'corr' }, `${textoN(c.a)} · el que guardaste`));
+        sel.value = n.elegidosRk[c.cod] || '';
+        sel.addEventListener('change', () => { if (sel.value) n.elegidosRk[c.cod] = 'corr'; else delete n.elegidosRk[c.cod]; E.rk.doc = rankingFinal(); pintarRanking(); const x = document.getElementById(id); if (x) x.focus(); });
+        return el('div', { class: 'nom-tarjeta', 'data-cod': c.cod }, el('p', { class: 'nota sin-margen' }, `En el Excel: «${c.excel}». Guardado: «${textoN(c.a)}» (el Excel traía «${textoN(c.de)}»).`), el('div', { class: 'acciones sin-margen' }, sel));
+      }));
   }
   function nombresRankingUI() {
     const n = E.nom, k = E.rk.otros || 0;
@@ -1211,7 +1225,7 @@
     if (n.estado !== 'ok') return el('p', { class: 'nota caja', id: 'nombres-ranking' }, `Los nombres del ranking salen como vienen en el Excel y sin otras formas del nombre: no he podido mirar el archivo de nombres (${n.msg})`);
     if (!E.rk.ix) return el('p', { class: 'nota caja', id: 'nombres-ranking' }, 'Los nombres del ranking salen como vienen en el Excel y sin otras formas del nombre: no he podido leer sus hojas Jugadores y Licencias para saber quién es cada uno.');
     return [el('p', { class: 'nota sep-12', id: 'nombres-ranking' }, 'Los nombres del ranking son los del Excel (los de las licencias de la Federación): no cambia ninguno. ' + (k ? `${k === 1 ? '1 jugador lleva' : k + ' jugadores llevan'} en su ficha otras formas de su nombre, con el campeonato donde salió cada una.` : 'Ningún jugador tiene otras formas de su nombre que enseñar en la ficha.')),
-      n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null];
+      conflictosRankingUI(), n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null];
   }
   function valsRanking() {
     const id = E.rk.doc.torneo.id;
@@ -1396,7 +1410,7 @@
   // Lee el archivo de nombres. Si aún no existe, lo prepara a partir de los torneos ya cargados en el Excel del ranking (el que llega en `origen.bytes` o, si no, el del árbitro en «Archivos»);
   // se crea al confirmar. Si algo falla, el panel sigue sin recordar nada y lo dice.
   async function cargarNombres(origen) {
-    const n = E.nom = { estado: 'ok', msg: '', nota: '', datos: NM.vacio(), nuevo: false, ops0: [], creado: null, puedeGuardar: true, elegidos: {}, vista: null };
+    const n = E.nom = { estado: 'ok', msg: '', nota: '', datos: NM.vacio(), nuevo: false, ops0: [], creado: null, puedeGuardar: true, elegidos: {}, quitadas: new Set(), elegidosRk: {}, vista: null };
     if (!E.prog || !E.prog.ok) { Object.assign(n, { estado: 'sin', msg: 'el token no llega a programas-domino (hay que añadirlo en «Repository access»).' }); return; }
     if (!E.prog.push) n.puedeGuardar = false;
     try {
@@ -1442,12 +1456,32 @@
       vistos.add(s.cod);
       const forms = [], claves = new Set();
       for (const x of NM.formasDe(despues, s.cod)) { const a2 = segundoApellidoDe(x.t, x.n, x.a), k = claveForma(x.n, x.a); if (!claves.has(k)) { claves.add(k); forms.push({ ...x, a2, k }); } }
-      if (forms.length < 2) continue;
+      const corr = NM.correccionDe(n.datos, cam.w, Number(s.num), s.quien);
+      if (forms.length < 2 && !corr) continue;
       const pj = porId.get(Number(s.num));
       const pagina = pj ? (s.quien === 1 ? [pj.j1_nombre, pj.j1_apellido1, pj.j1_apellido2] : [pj.j2_nombre, pj.j2_apellido1, pj.j2_apellido2]) : [s.texto, '', ''];
-      cards.push({ cod: s.cod, s, forms, pagina });
+      cards.push({ cod: s.cod, s, forms, pagina, corr, igual: !!corr && mismoN(soloN({ n: pagina[0] || '', a: pagina[1] || '', a2: pagina[2] || '' }), corr.de) });
     }
-    return { ids, cam, ops, despues, cards };
+    // Lo que se guardó para este campeonato se aplica solo si el archivo trae lo mismo que traía entonces; si no, el árbitro elige (el del archivo es el que sale mientras no elija).
+    for (const c of cards) if (c.igual && !n.elegidos[c.s.clave] && !n.quitadas.has(c.s.clave)) {
+      const a = c.corr.a;
+      n.elegidos[c.s.clave] = { cod: c.cod, n: a.n, a: a.a || '', a2: a.a2 || '', guardada: true, otro: !c.forms.some((f) => f.k === claveForma(a.n, a.a)) };
+    }
+    const opsNombre = opsDeNombres(cards, despues, cam);
+    return { ids, cam, ops: [...ops, ...opsNombre], despues, cards };
+  }
+  // Lo que se guarda de lo elegido en esta subida: qué nombre sale en ESTE campeonato cuando no es el que trae el archivo (o se olvida lo guardado si se pide).
+  function opsDeNombres(cards, despues, cam) {
+    const n = E.nom, ops = [];
+    for (const c of cards) {
+      const cl = c.s.clave, ele = n.elegidos[cl], vale = ele && ele.cod === c.cod && escritoValido(ele), pg = soloN({ n: c.pagina[0] || '', a: c.pagina[1] || '', a2: c.pagina[2] || '' }), cod = NM.codigoDeJ(despues, c.cod);
+      if (!cod || !cam.w) continue;
+      const op = (a) => ops.push({ op: 'nombre', cod, en: cam.w, de: pg, a });
+      if (vale && ele.guardada) { if (!c.igual) op(aOp(ele)); }               // lo guardado se mantiene (si el archivo cambió, se anota qué traía ahora)
+      else if (vale) op(aOp(ele));
+      else if (c.corr && n.quitadas.has(cl)) op(null);
+    }
+    return ops;
   }
   // Regla 2: la página del campeonato lleva la forma del archivo, salvo que el árbitro elija otra (conocida o escrita). Solo vale si sigue siendo la misma persona.
   function rsConNombres() {
@@ -1473,10 +1507,12 @@
     if (!n || (E.modo === 'resumen' && E.rs && E.rs.final === false)) return null;
     if (n.estado !== 'ok') return { texto: [`No se guardan nombres: ${n.msg}`], guardar: false, ops: [] };
     if (!n.puedeGuardar) return { texto: ['No se guardan nombres: el token solo puede leer programas-domino (falta «Contents: Read and write»).'], guardar: false, ops: [] };
-    const nuevos = E.modo === 'resumen' && n.vista ? n.vista.ops : E.modo === 'ranking' ? [...(n.opsExcel || []), ...(n.opsCodigos || [])] : [];
+    const nuevos = E.modo === 'resumen' && n.vista ? n.vista.ops : E.modo === 'ranking' ? [...(n.opsExcel || []), ...(n.opsCodigos || []), ...opsRankingElegidos()] : [];
     const antes = n.nuevo ? NM.aplicar(NM.vacio(), n.ops0) : n.datos, despues = NM.aplicar(antes, nuevos);
-    const c = NM.resumenCambios(antes, despues), hay = (n.nuevo && n.ops0.length > 0) || c.nuevos > 0 || c.registros > 0 || c.codigos > 0;
-    return { texto: hay ? NM.textoPlan(c, n.nuevo && n.ops0.length ? n.creado : null, E.modo === 'ranking' ? 'formas' : undefined) : [n.nuevo ? 'Todavía no hay nada que guardar en el archivo de nombres.' : 'El archivo de nombres no cambia.'], guardar: hay, ops: [...(n.nuevo ? n.ops0 : []), ...nuevos] };
+    const c = NM.resumenCambios(antes, despues), cambiaNom = NM.aTexto(despues) !== NM.aTexto(NM.aplicar(antes, nuevos.filter((o) => o.op !== 'nombre')));      // lo elegido para este campeonato
+    const hay = (n.nuevo && n.ops0.length > 0) || c.nuevos > 0 || c.registros > 0 || c.codigos > 0 || cambiaNom;
+    const texto = hay ? [...NM.textoPlan(c, n.nuevo && n.ops0.length ? n.creado : null, E.modo === 'ranking' ? 'formas' : undefined), ...(cambiaNom ? ['Se guarda cómo sale cada persona que has cambiado en este campeonato.'] : [])] : [n.nuevo ? 'Todavía no hay nada que guardar en el archivo de nombres.' : 'El archivo de nombres no cambia.'];
+    return { texto, guardar: hay, ops: [...(n.nuevo ? n.ops0 : []), ...nuevos] };
   }
   function pintarPlanNombres() {
     const p = planNombres();
@@ -1512,17 +1548,22 @@
     const n = E.nom, j = jugadorDe(c.cod), s = c.s;
     const sinTexto = (x) => nombreCompleto(x.n, x.a, x.a2);
     // en la página de este campeonato
-    const ele = n.elegidos[s.clave], vale = ele && ele.cod === c.cod ? ele : null;
-    const selPag = !vale ? '' : vale.otro ? 'otro' : 'f:' + claveForma(vale.n, vale.a);
-    const paginaOps = [{ v: '', t: `${nombreCompleto(c.pagina[0], c.pagina[1], c.pagina[2])} · el que trae este archivo` },
+    const ele = n.elegidos[s.clave], vale = ele && ele.cod === c.cod ? ele : null, conflicto = c.corr && !c.igual;
+    const selPag = !vale ? (n.quitadas.has(s.clave) && conflicto ? 'olvidar' : c.corr && c.igual && !n.quitadas.has(s.clave) ? '' : '') : vale.guardada && conflicto ? 'g' : vale.otro ? 'otro' : 'f:' + claveForma(vale.n, vale.a);
+    const paginaOps = [{ v: '', t: `${nombreCompleto(c.pagina[0], c.pagina[1], c.pagina[2])} · el que trae este archivo${c.corr && c.igual ? ' (olvidar lo guardado)' : ''}` },
+      ...(conflicto ? [{ v: 'g', t: `${textoN(c.corr.a)} · el que guardaste para este campeonato` }, { v: 'olvidar', t: 'El del archivo, y olvidar lo guardado' }] : []),
       ...c.forms.filter((x) => x.k !== claveForma(c.pagina[0], c.pagina[1])).map((x) => ({ v: 'f:' + x.k, t: `${sinTexto(x)} · ${dondeForma(x)}` })), { v: 'otro', t: 'Escribir otro', campos: vale && vale.otro ? camposEscritos(`nom-pag-${idDe(s.clave)}-otro`, vale, () => refrescarNombres()) : null }];
     const alPag = (v) => {
-      if (v === '') delete n.elegidos[s.clave];
+      n.quitadas.delete(s.clave);
+      if (v === '') { delete n.elegidos[s.clave]; if (c.corr && c.igual) n.quitadas.add(s.clave); }
+      else if (v === 'olvidar') { delete n.elegidos[s.clave]; n.quitadas.add(s.clave); }
+      else if (v === 'g') n.elegidos[s.clave] = { cod: c.cod, n: c.corr.a.n, a: c.corr.a.a || '', a2: c.corr.a.a2 || '', guardada: true, otro: true };
       else if (v === 'otro') n.elegidos[s.clave] = { cod: c.cod, otro: true, n: c.pagina[0] || '', a: c.pagina[1] || '', a2: c.pagina[2] || '' };
       else { const f = c.forms.find((x) => 'f:' + x.k === v); if (f) n.elegidos[s.clave] = { cod: c.cod, n: f.n, a: f.a, a2: f.a2 || '' }; }
     };
     return el('div', { class: 'nom-tarjeta', 'data-cod': c.cod },
       el('h4', null, j ? etiquetaJ(j) : c.cod), el('p', { class: 'nota sin-margen' }, `Pareja ${s.num} (grupo ${s.grupo}), jugador ${s.quien}: en el archivo viene como «${s.texto}».`),
+      conflicto ? el('p', { class: 'nota caja', id: 'nom-conflicto-' + idDe(s.clave) }, `Ojo: para este campeonato tenías guardado que saliera como «${textoN(c.corr.a)}», pero el archivo ahora trae otro nombre (antes «${textoN(c.corr.de)}»). Elige cuál sale. Mientras no elijas, sale el del archivo y no se toca lo guardado.`) : null,
       grupoOpciones(`nom-pag-${idDe(s.clave)}`, 'En la página de este campeonato', paginaOps, selPag, alPag));
   }
   function refrescarNombres() {
@@ -1561,22 +1602,10 @@
   E.rev = null;
   async function revisarPublicados() {
     const caja = $('#revision-nombres'), falla = (t, extra) => poner(caja, el('p', { class: 'nota caja', id: 'rev-aviso' }, t), extra || null);
-    if (!M.token.obtener()) return falla('Pega primero el token en el paso 1.');
-    if (!M.claveAbierta) return falla('Abre antes la contraseña de la web (paso 2): hace falta para leer lo que está publicado.');
     poner(caja, el('p', { class: 'nota' }, 'Leyendo lo publicado…'));
     try {
-      E.prog = await M.acceso('prog');
-      if (!E.prog.ok) return falla(`No puedo mirar los nombres: el token no llega a programas-domino (${E.prog.msg || 'falta «Repository access»'}).`);
-      if (!E.prog.push) return falla('El token solo puede leer programas-domino. Para guardar los nombres le falta «Contents: Read and write».');
-      await asegurarRanking();
-      if (!E.ix || E.ix.errores.length) {
-        const campo = el('input', { type: 'file', id: 'rev-ranking-excel', accept: '.xlsx,.xlsm', 'aria-label': 'Elegir el Excel del ranking' });
-        campo.addEventListener('change', async (ev) => { await alElegirRanking(ev); await Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados); });
-        return falla('Hace falta el Excel del ranking para saber quién es cada jugador, y no lo encuentro en programas-domino. Elígelo aquí.', el('div', { class: 'acciones' }, campo));
-      }
-      await cargarNombres({});
+      if (!(await requisitosNombres(falla, () => Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados)))) return;
       const n = E.nom;
-      if (n.estado !== 'ok') return falla(`No puedo leer el archivo de nombres: ${n.msg}`);
       const web = await M.leer('web', 'datos/indice.json');
       const entradas = ((web && web.json.torneos) || []).filter((t) => M.ID_OK.test(t.id || ''));
       const torneos = [], rankings = [];
@@ -1628,6 +1657,244 @@
     const ok = await correr(pasos, { pre: $('#nombres-registro'), acc: $('#nombres-reintento') }, 'Nombres guardados y códigos repartidos. La web los usará en uno o dos minutos.', async () => { await Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados); });
     if (!ok && $('#rev-aplicar')) $('#rev-aplicar').disabled = false;
   }
+  /* ---------- apartado 6: una persona (buscarla, ver su código y cambiar cómo sale) ---------- */
+  // Lo que hace falta antes de tocar nombres: token con permiso, contraseña abierta, el Excel del ranking y el archivo de nombres leído. `falla` pinta el motivo; devuelve true si se puede seguir.
+  async function requisitosNombres(falla, reintentar) {
+    if (!M.token.obtener()) { falla('Pega primero el token en el paso 1.'); return false; }
+    if (!M.claveAbierta) { falla('Abre antes la contraseña de la web (paso 2): hace falta para leer lo que está publicado.'); return false; }
+    E.prog = await M.acceso('prog');
+    if (!E.prog.ok) { falla(`No puedo mirar los nombres: el token no llega a programas-domino (${E.prog.msg || 'falta «Repository access»'}).`); return false; }
+    if (!E.prog.push) { falla('El token solo puede leer programas-domino. Para guardar los nombres le falta «Contents: Read and write».'); return false; }
+    await asegurarRanking();
+    if (!E.ix || E.ix.errores.length) {
+      const campo = el('input', { type: 'file', id: 'rev-ranking-excel', accept: '.xlsx,.xlsm', 'aria-label': 'Elegir el Excel del ranking' });
+      campo.addEventListener('change', async (ev) => { await alElegirRanking(ev); await reintentar(); });
+      falla('Hace falta el Excel del ranking para saber quién es cada jugador, y no lo encuentro en programas-domino. Elígelo aquí.', el('div', { class: 'acciones' }, campo));
+      return false;
+    }
+    await cargarNombres({});
+    if (E.nom.estado !== 'ok') { falla(`No puedo leer el archivo de nombres: ${E.nom.msg}`); return false; }
+    return true;
+  }
+  const parteNombre = (p, q) => (p && p[`j${q}_nombre`] ? { n: p[`j${q}_nombre`], a: p[`j${q}_apellido1`] || '', a2: p[`j${q}_apellido2`] || '' } : null);
+  const publicadoComo = (json, u, q) => parteNombre(((json && json.participantes) || []).find((p) => p.id === u), q);
+  const textoN = (x) => (x ? nombreCompleto(x.n, x.a, x.a2) : '');
+  const mismoN = (x, y) => NM.norm(textoN(x)) === NM.norm(textoN(y));
+  const soloN = (x) => ({ n: x.n, a: x.a || '', a2: x.a2 || '' });
+  const aOp = (x) => ({ n: String(x.n || '').trim(), a: String(x.a || '').trim(), ...(String(x.a2 || '').trim() ? { a2: String(x.a2).trim() } : {}) });
+  const etiquetaPersona = (x) => { const n = NM.torneosDe(E.nom.datos, x.cod).length; return `${x.nombre || 'Sin nombre'} · ${x.lics.length ? 'licencia ' + String(x.lics[0]).padStart(4, '0') : 'sin licencia de la FVD'} · ${n === 1 ? '1 campeonato' : n + ' campeonatos'}`; };
+  const cajaP = () => $('#persona-ficha');
+  const avisoP = (t, id) => poner($('#persona-lista'), el('p', { class: 'nota caja', id: id || 'persona-aviso' }, t));
+  E.per = null;
+
+  async function buscarPersona() {
+    const caja = $('#persona-lista'), q = $('#persona-buscar').value.trim();
+    poner(cajaP());
+    const falla = (t, extra) => poner(caja, el('p', { class: 'nota caja', id: 'persona-aviso' }, t), extra || null);
+    if (!q) { poner(caja, el('p', { class: 'nota', id: 'persona-aviso' }, 'Escribe un nombre, una licencia o un código.')); return; }
+    poner(caja, el('p', { class: 'nota' }, 'Buscando…'));
+    try {
+      if (!(await requisitosNombres(falla, buscarPersona))) return;
+      const r = NM.buscarPersonas(E.nom.datos, E.ix, q, 20);
+      if (!r.length) { poner(caja, el('p', { class: 'nota', id: 'persona-aviso' }, 'No encuentro a nadie con eso. Prueba con un apellido, con la licencia (por ejemplo 0921) o con el código.')); return; }
+      poner(caja, el('p', { class: 'nota sin-margen', id: 'persona-aviso' }, r.length === 1 ? 'He encontrado a 1 persona.' : `He encontrado ${r.length} personas.`),
+        el('ul', { class: 'personas', id: 'persona-resultados' }, r.map((x) => el('li', null, el('button', { type: 'button', class: 'boton sec persona-op', 'data-cod': x.cod, onclick: () => Espera.tarea('abrir-persona', 'Leyendo su ficha…', () => abrirPersona(x.cod)) }, etiquetaPersona(x))))));
+      if (r.length === 1) await abrirPersona(r[0].cod);
+    } catch (e) { if (!siCaduco(e)) falla(e.message); }
+  }
+  // Los rankings publicados con la fila de esa persona: [{ t, fila }].
+  async function rankingsDe(cod, d) {
+    const web = await M.leer('web', 'datos/indice.json'), out = [];
+    for (const t of ((web && web.json.torneos) || []).filter((x) => x.tipo === 'ranking' && M.ID_OK.test(x.id || ''))) {
+      const a = await M.leer('web', `datos/${t.id}/actual.json`), fila = a && (a.json.ranking || []).find((f) => f.codigo && NM.codigoVigente(d, f.codigo) === cod);
+      if (fila) out.push({ t, fila: { n: fila.nombre || '', a: fila.apellido1 || '', a2: fila.apellido2 || '' } });
+    }
+    return out;
+  }
+  async function abrirPersona(cod, aviso) {
+    const caja = cajaP();
+    poner(caja, el('p', { class: 'nota' }, 'Leyendo su ficha…'));
+    try {
+      const d = E.nom.datos, x = NM.listaPersonas(d, E.ix).find((z) => z.cod === cod);
+      if (!x) { poner(caja, el('p', { class: 'nota caja', id: 'persona-aviso' }, 'Esa persona ya no existe: se unió a otra. Búscala otra vez.')); return; }
+      const torneos = NM.torneosDe(d, cod), pub = {};
+      for (const t of torneos) { const a = await M.leer('web', `datos/${t.w}/actual.json`); pub[t.w] = a ? publicadoComo(a.json, t.u, t.q) : null; }
+      const rk = await rankingsDe(cod, d);
+      E.per = { cod, x, torneos, pub, rk, form: {}, unir: null, sep: new Set(), aviso: aviso || '' };
+      pintarPersona();
+    } catch (e) { if (!siCaduco(e)) poner(caja, el('p', { class: 'nota caja', id: 'persona-aviso' }, e.message)); }
+  }
+  // Cómo sale ahora en un campeonato, cómo se apuntó, cómo lo manda la Federación (si es de la lista) y qué eligió el árbitro antes.
+  const federada = (S) => S.x.p.j !== undefined;
+  const nombreFed = (S) => (S.x.j ? { n: S.x.j.nombre, a: S.x.j.ap1 || '', a2: S.x.j.ap2 || '' } : null);
+  function formTorneo(S, t) {
+    const hoy = S.pub[t.w], orig = t.corr ? soloN(t.corr.de) : hoy, fed = nombreFed(S);
+    const sel0 = !t.corr || mismoN(t.corr.a, orig) ? 'orig' : fed && mismoN(t.corr.a, fed) ? 'fed' : 'otro';
+    const f = S.form[t.w] || (S.form[t.w] = { sel: sel0, ...(sel0 === 'otro' ? soloN(t.corr.a) : soloN(hoy || { n: '', a: '', a2: '' })) });
+    return { f, hoy, orig, fed };
+  }
+  const objetivoDe = (f, orig, fed) => (f.sel === 'orig' ? orig : f.sel === 'fed' ? fed : aOp(f));
+  function cajaOtro(id, f, alCambiar) {
+    const campo = (k, rot, ph) => { const inp = el('input', { type: 'text', id: `${id}-${k}`, maxlength: MAX_NOM, autocomplete: 'off', value: f[k] || '', placeholder: ph, 'aria-label': rot }); inp.addEventListener('input', () => { f[k] = inp.value; if (alCambiar) alCambiar(); }); return inp; };
+    return el('div', { class: 'nom-otro' }, campo('n', 'Nombre', 'Nombre'), campo('a', 'Primer apellido', 'Primer apellido'), campo('a2', 'Segundo apellido', 'Segundo apellido (si lo tiene)'));
+  }
+  function filaElegir(id, titulo, actual, f, opciones, guardar) {
+    const sel = el('select', { id: `${id}-sel`, 'aria-label': titulo }, opciones.map((o) => el('option', { value: o.v, selected: o.v === f.sel }, o.t)));
+    sel.addEventListener('change', () => { f.sel = sel.value; pintarPersona(`${id}-sel`); });
+    return el('div', { class: 'nom-tarjeta persona-fila', id, 'data-w': id }, el('h4', null, titulo), el('p', { class: 'nota sin-margen' }, `Ahora sale como: ${actual || 'no lo he podido leer'}.`),
+      el('div', { class: 'acciones sin-margen' }, sel), f.sel === 'otro' ? cajaOtro(id + '-otro', f) : null, el('div', { class: 'acciones' }, btn('Guardar', guardar, true)));
+  }
+  function pintarPersona(foco) {
+    const S = E.per, caja = cajaP(), d = E.nom.datos, fed = nombreFed(S);
+    const alias = S.x.p.alias || [];
+    const cab = el('div', { class: 'nom-tarjeta', id: 'persona-cabecera' }, el('h4', null, S.x.nombre || 'Sin nombre'),
+      el('p', { class: 'nota sin-margen' }, federada(S) ? 'Tiene licencia de la FVD: está en la lista del ranking.' : 'No tiene licencia de la FVD.'),
+      el('p', { class: 'sin-margen' }, 'Su código: ', el('b', { class: 'codigo', id: 'persona-codigo' }, window.Persona.mostrar(S.cod)), ' ', btn('Copiar el código', () => copiarCodigo(S.cod))),
+      el('p', { class: 'nota sin-margen', id: 'persona-copiado', 'aria-live': 'polite' }),
+      alias.length ? el('p', { class: 'nota sin-margen' }, `También valen: ${alias.map((a) => window.Persona.mostrar(a)).join(', ')} (eran de otra persona que se unió a esta).`) : null,
+      S.aviso ? el('p', { class: 'nota caja', id: 'persona-hecho' }, S.aviso) : null);
+    // licencias
+    const l = S.x.p.lic || {}, inLic = (k, rot) => el('input', { type: 'text', inputmode: 'numeric', id: `persona-lic-${k}`, maxlength: 5, value: l[k] ? String(l[k]).padStart(4, '0') : '', 'aria-label': rot, placeholder: rot });
+    const licA = inLic('actual', 'Licencia actual'), licB = inLic('anterior', 'Licencia anterior');
+    const lics = el('div', { class: 'nom-tarjeta', id: 'persona-lics' }, el('h4', null, 'Licencias'),
+      el('p', { class: 'nota sin-margen' }, `${S.x.lics.length ? `Ahora tiene: ${S.x.lics.map((n) => String(n).padStart(4, '0')).join(', ')}.` : 'No hay ninguna licencia apuntada.'} Escribe aquí solo lo que haya que corregir (el número sin «46/»). Si lo dejas vacío, vale lo de la lista.`),
+      el('div', { class: 'acciones sin-margen' }, licA, licB), el('div', { class: 'acciones' }, btn('Guardar las licencias', () => guardarLicencias(licA.value, licB.value), true)));
+    // nombre en cada campeonato
+    const filas = S.torneos.map((t) => {
+      const { f, hoy, orig, fed: fd } = formTorneo(S, t), id = `persona-t-${idDe(t.w)}`;
+      if (!hoy) return el('div', { class: 'nom-tarjeta persona-fila', id }, el('h4', null, dondeForma(t)), el('p', { class: 'nota sin-margen' }, 'Este campeonato ya no está en la web o no encuentro a esta persona en él.'));
+      const ops = [{ v: 'orig', t: `Como se apuntó: ${textoN(orig)}` }, ...(fd && !mismoN(fd, orig) ? [{ v: 'fed', t: `Como lo manda la Federación: ${textoN(fd)}` }] : []), { v: 'otro', t: 'Escribir otro' }];
+      return filaElegir(id, dondeForma(t), textoN(hoy), f, ops, () => guardarNombreTorneo(t));
+    });
+    // nombre en el ranking
+    const rkIn = S.rk[0], rcorr = S.x.p.nom && S.x.p.nom.rk;
+    let rkFila = null;
+    if (rkIn) {
+      const orig = rcorr ? soloN(rcorr.de) : rkIn.fila, f = S.form.rk || (S.form.rk = { sel: rcorr && !mismoN(rcorr.a, orig) ? 'otro' : 'orig', ...soloN(rcorr ? rcorr.a : rkIn.fila) });
+      rkFila = filaElegir('persona-rk', 'En el ranking', textoN(rkIn.fila), f, [{ v: 'orig', t: `Como viene en el Excel: ${textoN(orig)}` }, { v: 'otro', t: 'Escribir otro' }], () => guardarNombreRanking(rkIn, orig));
+    }
+    const hijos = [cab, lics, el('h3', { class: 'subtitulo' }, 'Cómo sale su nombre'),
+      el('p', { class: 'nota sin-margen' }, 'Cada campeonato y el ranking se cambian por separado. Cambiar uno no toca los otros ni los resultados.'),
+      filas.length ? filas : el('p', { class: 'nota' }, 'Todavía no sale en ningún campeonato de la web.'), rkFila || el('p', { class: 'nota', id: 'persona-sin-ranking' }, 'No sale en el ranking publicado.'),
+      uiUnir(S), uiSeparar(S)];
+    poner(caja, hijos);
+    const x = foco && document.getElementById(foco);
+    if (x) x.focus();
+  }
+  async function copiarCodigo(cod) {
+    const aviso = $('#persona-copiado'), t = window.Persona.mostrar(cod);
+    try { await navigator.clipboard.writeText(t); aviso.textContent = `Copiado: ${t}`; } catch (e) { aviso.textContent = `No he podido copiarlo. Es: ${t}`; }
+  }
+
+  // Unir con otra persona
+  function uiUnir(S) {
+    const campo = el('input', { type: 'text', id: 'persona-unir-buscar', 'aria-label': 'Buscar a la otra persona', placeholder: 'Nombre, licencia o código de la otra persona', autocomplete: 'off', value: S.unirQ || '' });
+    const lista = el('div', { id: 'persona-unir-lista' });
+    const buscar = () => {
+      S.unirQ = campo.value.trim();
+      const r = NM.buscarPersonas(E.nom.datos, E.ix, S.unirQ, 8).filter((x) => x.cod !== S.cod);
+      poner(lista, !S.unirQ ? null : r.length ? el('ul', { class: 'personas' }, r.map((x) => el('li', null, btn(etiquetaPersona(x), () => { S.unir = x.cod; pintarPersona('persona-unir-ok'); })))) : el('p', { class: 'nota' }, 'No encuentro a nadie con eso.'));
+    };
+    campo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); buscar(); } });
+    let confirmar = null;
+    if (S.unir) {
+      const o = NM.listaPersonas(E.nom.datos, E.ix).find((x) => x.cod === S.unir);
+      if (o) {
+        const dos = federada(S) && o.p.j !== undefined, op = { op: 'unir', a: S.cod, b: o.cod };
+        const queda = NM.codigoVigente(NM.aplicar(E.nom.datos, [op]), S.cod);
+        confirmar = el('div', { class: 'nom-tarjeta', id: 'persona-unir-confirmar' }, el('h4', null, 'Unir con ' + (o.nombre || 'otra persona')),
+          dos ? el('p', { class: 'nota caja', id: 'persona-unir-no' }, 'Las dos tienen licencia de la FVD y están en la lista del ranking: son dos personas y no se pueden unir.')
+            : [el('p', { class: 'nota sin-margen' }, `Quedará una sola persona, con el código ${window.Persona.mostrar(queda)}. El otro código seguirá valiendo para quien lo tenga guardado. Los nombres de las dos pasan a la que queda.`),
+              el('div', { class: 'acciones' }, btn('Unirlas', () => unirPersonas(op, o), true), btn('No unir', () => { S.unir = null; pintarPersona('persona-unir-buscar'); }))]);
+      }
+    }
+    return el('div', { class: 'nom-tarjeta', id: 'persona-unir' }, el('h4', null, 'Unir con otra persona'),
+      el('p', { class: 'nota sin-margen' }, 'Si es la misma persona y la web la tiene dos veces (por ejemplo, con el nombre mal escrito), búscala y únelas.'),
+      el('div', { class: 'acciones sin-margen' }, campo, btn('Buscar', buscar)), lista, confirmar ? el('div', { id: 'persona-unir-ok', tabindex: -1 }, confirmar) : null);
+  }
+  // Separar lo que se unió por error
+  function uiSeparar(S) {
+    // Un nombre por casilla: «Pepe Gil» en tres campeonatos es una sola casilla.
+    const por = new Map();
+    for (const { x } of NM.formasDePersona(E.nom.datos, S.cod)) { const k = NM.norm(x.t); (por.get(k) || por.set(k, { k, t: x.t, items: [] }).get(k)).items.push(x); }
+    const grupos = [...por.values()];
+    if (grupos.length < 2) return null;
+    const lista = grupos.map((g, i) => {
+      const id = `persona-sep-${i}`, c = el('input', { type: 'checkbox', id, checked: S.sep.has(g.k) });
+      c.addEventListener('change', () => { c.checked ? S.sep.add(g.k) : S.sep.delete(g.k); pintarPersona(id); });
+      return el('div', { class: 'nom-op' }, c, el('div', { class: 'nom-op-texto' }, el('label', { for: id }, `${g.t} · ${g.items.length === 1 ? dondeForma(g.items[0]) : g.items.length + ' veces: ' + g.items.map((x) => `«${x.c || 'otro campeonato'}»`).join(', ')}`)));
+    });
+    const marcados = grupos.filter((g) => S.sep.has(g.k)), todos = marcados.length === grupos.length;
+    return el('div', { class: 'nom-tarjeta', id: 'persona-separar' }, el('h4', null, 'Separar'),
+      el('p', { class: 'nota sin-margen' }, 'Si esta ficha mezcla a dos personas, marca los nombres que son de la otra. Pasarán a una persona nueva, con otro código.'),
+      lista, todos ? el('p', { class: 'nota caja', id: 'persona-sep-aviso' }, 'Deja al menos uno sin marcar: esta persona tiene que quedarse con alguno.') : null,
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'persona-separar-boton', disabled: !marcados.length || todos, onclick: () => separarPersona(marcados.flatMap((g) => g.items)) }, marcados.length === 1 ? 'Separar el nombre marcado' : 'Separar los nombres marcados')));
+  }
+
+  // Lo que se hace al guardar: los pasos se pueden repetir, y al terminar se vuelve a leer la ficha.
+  const MSG_PERSONA = 'Nombres y códigos de personas';
+  function pasosPersona({ ops = [], torneo = null, torneos = [], ranking = false, rkNombre = null }) {
+    const pasos = [];
+    if (ops.length) pasos.push({ txt: 'Guardar el cambio en el archivo de nombres (privado)', fn: async () => { const x = await M.guardarNombres(ops); Object.assign(E.nom, { datos: x.datos, nuevo: false, ops0: [] }); } });
+    // `de` es como sale al abrir la ficha: cada archivo del campeonato que ya salga como `a` no se toca, así que un reintento termina los que faltaban.
+    if (torneo) pasos.push({ txt: `Cambiar el nombre en «${torneo.c || torneo.w}»`, fn: async () => {
+      const pl = await M.planCambiarNombres(torneo.w, [{ u: torneo.u, q: torneo.q, de: textoN(torneo.de), a: torneo.a }], MSG_PERSONA);
+      for (const p of pl.pasos) await p.fn();
+    } });
+    if (torneos.length) pasos.push(M.pasoPersonasLote(async () => {
+      const items = [];
+      for (const w of torneos) { const a = await M.leer('web', `datos/${w}/actual.json`); if (a) items.push({ id: w, participantes: M.participantesDe(a.json) }); }
+      return items;
+    }, MSG_PERSONA));
+    if (ranking) pasos.push({ txt: 'Poner al día el ranking', fn: async () => {
+      const n = await M.leerNombres(), web = await M.leer('web', 'datos/indice.json');
+      if (!n) return;
+      for (const t of ((web && web.json.torneos) || []).filter((x) => x.tipo === 'ranking' && M.ID_OK.test(x.id || ''))) {
+        await M.reescribir('web', `datos/${t.id}/actual.json`, (doc) => {
+          let r = NM.aplicarARanking(doc, E.ix, n.datos).doc;
+          if (rkNombre) r = NM.conNombreEnRanking(r, n.datos, rkNombre.cod, rkNombre.a);
+          r = conVersionRanking(r);
+          return RK.aTexto(r) !== RK.aTexto(doc) ? RK.aTexto(r) : null;           // `publicado` se queda como estaba
+        }, MSG_PERSONA);
+      }
+    } });
+    return pasos;
+  }
+  async function correrPersona(cod, pasos, final) {
+    return correr(pasos, { pre: $('#nombres-registro'), acc: $('#nombres-reintento') }, final, async () => {
+      await cargarNombres({});
+      await abrirPersona(NM.codigoVigente(E.nom.datos, cod) || cod, final);
+    });
+  }
+  async function guardarNombreTorneo(t) {
+    const S = E.per, { f, hoy, orig, fed } = formTorneo(S, t), a = objetivoDe(f, orig, fed);
+    if (f.sel === 'otro' && !escritoValido(a)) { avisoP(AVISO_NOMBRE_MAL); return; }
+    const op = { op: 'nombre', cod: S.cod, en: t.w, de: soloN(orig), a: mismoN(a, orig) ? null : aOp(a) };
+    if (mismoN(a, hoy) && (!!t.corr === !!op.a)) { avisoP('Ya sale así: no hay nada que cambiar.'); return; }
+    await correrPersona(S.cod, pasosPersona({ ops: [op], torneo: { w: t.w, c: t.c, u: t.u, q: t.q, de: hoy, a: aOp(a) } }), `Listo: en «${t.c || t.w}» sale como ${textoN(a)}. La web lo enseñará en uno o dos minutos.`);
+  }
+  async function guardarNombreRanking(rkIn, orig) {
+    const S = E.per, f = S.form.rk, a = f.sel === 'orig' ? orig : aOp(f);
+    if (f.sel === 'otro' && !escritoValido(a)) { avisoP(AVISO_NOMBRE_MAL); return; }
+    const op = { op: 'nombre', cod: S.cod, en: 'rk', de: soloN(orig), a: mismoN(a, orig) ? null : aOp(a) };
+    await correrPersona(S.cod, pasosPersona({ ops: [op], ranking: true, rkNombre: { cod: S.cod, a: aOp(a) } }), `Listo: en el ranking sale como ${textoN(a)}.`);
+  }
+  async function guardarLicencias(a, b) {
+    const S = E.per, num = (v) => (String(v).trim() === '' ? { ok: true } : /^\d{1,5}$/.test(String(v).trim()) && Number(v) > 0 ? { ok: true, n: Number(v) } : { ok: false });
+    const x = num(a), y = num(b);
+    if (!x.ok || !y.ok) { avisoP('Una licencia son solo cifras (hasta cinco), sin «46/».'); return; }
+    await correrPersona(S.cod, pasosPersona({ ops: [{ op: 'lic', cod: S.cod, ...(x.n ? { actual: x.n } : {}), ...(y.n ? { anterior: y.n } : {}) }], ranking: true }), 'Licencias guardadas.');
+  }
+  const campeonatosDe = (d, cods) => [...new Set(cods.flatMap((c) => (d.personas && d.personas[c] ? NM.torneosDe(d, c).map((t) => t.w) : [])))];
+  async function unirPersonas(op, otra) {
+    const S = E.per, ws = campeonatosDe(E.nom.datos, [S.cod, otra.cod]);
+    await correrPersona(S.cod, pasosPersona({ ops: [op], torneos: ws, ranking: true }), 'Listo: ahora es una sola persona. Los códigos que ya había guardados siguen valiendo.');
+  }
+  async function separarPersona(formas) {
+    const S = E.per, ws = campeonatosDe(E.nom.datos, [S.cod]);
+    await correrPersona(S.cod, pasosPersona({ ops: [{ op: 'separar', cod: S.cod, formas: formas.map((x) => ({ t: x.t, c: x.c, f: x.f })) }], torneos: ws, ranking: true }), 'Listo: los nombres marcados son ahora otra persona, con su código.');
+  }
+
   // Al publicar un campeonato desde su Excel: lo que se reconoce solo se anota; lo dudoso se deja para el apartado 6 (no bloquea la publicación).
   function pasosReconocer(clave, esReciente, js) {
     if (clave !== 'web' || !esReciente) return [];
@@ -1951,6 +2218,8 @@
     $('#cancelar').addEventListener('click', cancelarSubida);
     $('#guardar-solo').addEventListener('click', () => ofrecerGuardar('Lo guardo sin publicarlo.'));
     $('#actualizar').addEventListener('click', cargarTorneos);
+    $('#persona-buscar-boton').addEventListener('click', () => Espera.tarea('buscar-persona', 'Buscando…', buscarPersona));
+    $('#persona-buscar').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); Espera.tarea('buscar-persona', 'Buscando…', buscarPersona); } });
     $('#revisar-publicados').addEventListener('click', () => Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados));
     cargarTorneos();
   });

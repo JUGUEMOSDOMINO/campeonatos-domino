@@ -195,6 +195,57 @@ const GENTE = { 1: ['Matilde Ruiz', 'Pepe Gil'], 2: ['Lola Mora', 'Rosa Gil'] };
     await assert.rejects(() => s.web('datos/personas.json', s.clave), 'con la clave de antes ya no abre');
   });
 
+  console.log('Cambiar cómo sale una persona en un campeonato publicado');
+  await ok('reescribe los archivos de ESE campeonato cambiando solo ese nombre: resultados, lista «jornadas» y fechas «publicado» quedan igual; el nombre corto se rehace; otro campeonato no se toca', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3], gente: GENTE, o: { publicado: '2026-12-05T10:00:00Z' } } });
+    for (const [f, t] of Object.entries(archivos([1], GENTE, { id: OTRO }))) await s.ponerWeb(`datos/${OTRO}/${f}`, t);
+    const antesOtro = s.repos[WEB].get(`datos/${OTRO}/actual.json`).texto;
+    const antes = await Promise.all(['jornada_01.json', 'jornada_02.json', 'jornada_03.json', 'actual.json'].map((f) => s.web(`datos/${ID}/${f}`)));
+    const plan = await M.planCambiarNombres(ID, [{ u: 1, q: 1, de: 'Matilde Ruiz', a: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' } }], 'Cambiar nombres');
+    assert.strictEqual(plan.archivos, 4);
+    await ejecutar(plan);
+    const despues = await Promise.all(['jornada_01.json', 'jornada_02.json', 'jornada_03.json', 'actual.json'].map((f) => s.web(`datos/${ID}/${f}`)));
+    despues.forEach((d, i) => {
+      const p = d.participantes.find((x) => x.id === 1);
+      assert.deepStrictEqual([p.j1_nombre, p.j1_apellido1, p.j1_apellido2, p.corto], ['Matilde', 'Ruiz', 'Soler', 'Ruiz-Gil'], `archivo ${i}`);
+      const { participantes: _a, ...resto0 } = antes[i], { participantes: _b, ...resto1 } = d;
+      assert.deepStrictEqual(resto1, resto0, 'todo lo demás igual (resultados, jornadas, publicado)');
+      assert.deepStrictEqual(d.participantes.find((x) => x.id === 2), antes[i].participantes.find((x) => x.id === 2), 'los otros participantes igual');
+      assert.deepStrictEqual([d.participantes.find((x) => x.id === 1).j2_nombre, d.participantes.find((x) => x.id === 1).j2_apellido1], ['Pepe', 'Gil']);
+    });
+    assert.strictEqual(s.repos[WEB].get(`datos/${OTRO}/actual.json`).texto, antesOtro, 'otro campeonato intacto');
+    const escrituras = s.llamadas.filter((x) => x.metodo === 'PUT').length;
+    await ejecutar(await M.planCambiarNombres(ID, [{ u: 1, q: 1, de: 'Matilde Ruiz', a: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' } }], 'otra vez'));
+    assert.strictEqual(s.llamadas.filter((x) => x.metodo === 'PUT').length, escrituras, 'repetirlo no escribe nada');
+    assert.deepStrictEqual(s.enClaro, []);
+  });
+  await ok('si se corta a mitad, «Reintentar» termina sin tocar lo ya hecho', async () => {
+    const s = await escenario({ web: { nums: [1, 2], gente: GENTE } });
+    const cambios = [{ u: 2, q: 2, de: 'Rosa Gil', a: { n: 'Rosa', a: 'Gil', a2: 'Sol' } }];
+    s.fallar = (m, repo, r) => (m === 'PUT' && r === `datos/${ID}/jornada_02.json` ? 500 : null);
+    const plan = await M.planCambiarNombres(ID, cambios, 'x'), r = await M.ejecutar(plan.pasos);
+    assert(r.error && r.hechos.length === 1 && r.pendientes.length >= 2, JSON.stringify([r.hechos, r.pendientes.map((p) => p.txt)]));
+    assert.strictEqual((await s.web(`datos/${ID}/jornada_01.json`)).participantes[1].j2_apellido2, 'Sol');
+    assert.strictEqual((await s.web(`datos/${ID}/actual.json`)).participantes[1].j2_apellido2, undefined, 'actual.json aún como estaba: se ve de las dos maneras, nunca un archivo roto');
+    s.fallar = null;
+    const antes = s.llamadas.filter((x) => x.metodo === 'PUT' && x.ruta.endsWith('jornada_01.json')).length;
+    const r2 = await M.ejecutar(r.pendientes); assert.strictEqual(r2.error, null);
+    assert.strictEqual(s.llamadas.filter((x) => x.metodo === 'PUT' && x.ruta.endsWith('jornada_01.json')).length, antes, 'lo ya hecho no se vuelve a escribir');
+    for (const f of ['jornada_01.json', 'jornada_02.json', 'actual.json']) assert.strictEqual((await s.web(`datos/${ID}/${f}`)).participantes[1].j2_apellido2, 'Sol', f);
+  });
+  await ok('un campeonato que no está en la web da un error claro', async () => {
+    const s = await escenario({ borr: { nums: [1], gente: GENTE } });
+    await assert.rejects(() => M.planCambiarNombres(ID, [], 'x'), /no está en la web/);
+  });
+  await ok('otra mesa cambia el archivo entre la lectura y la escritura: se relee y no se pisa su cambio', async () => {
+    const s = await escenario({ web: { nums: [1], gente: GENTE } });
+    let hecho = false;
+    s.trasLeer = async (repo, r) => { if (repo === WEB && r === `datos/${ID}/actual.json` && !hecho) { hecho = true; const j = await s.web(r); j.jornada = { ...j.jornada, mesas_pendientes: 3 }; await s.ponerWeb(r, C.aTexto(j)); } };
+    await ejecutar(await M.planCambiarNombres(ID, [{ u: 1, q: 1, de: 'Matilde Ruiz', a: { n: 'Mati', a: 'Ruiz' } }], 'x'));
+    const a = await s.web(`datos/${ID}/actual.json`);
+    assert(hecho); assert.strictEqual(a.jornada.mesas_pendientes, 3, 'el cambio de la otra mesa sigue ahí'); assert.strictEqual(a.participantes[0].j1_nombre, 'Mati');
+  });
+
   console.log(`\n${hechos} bien, ${fallos} mal.`);
   process.exit(fallos ? 1 : 0);
 })();

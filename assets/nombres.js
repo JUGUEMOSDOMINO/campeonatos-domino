@@ -167,7 +167,157 @@
     asegurarCodigos(d, gen);
     return d;
   }
-  const OPS_PERSONA = {};   // unir, separar, nombre y licencia (apartado «Nombres y jugadores»): más abajo
+  const OPS_PERSONA = {};
+
+  /* ---------- las personas: unir, separar, nombre y licencia (apartado «Nombres y jugadores») ---------- */
+  const nombreCompleto = (x) => [x.n, x.a, x.a2].filter(Boolean).join(' ');
+  const limpiaN = (x) => ({ n: String((x && x.n) || '').trim(), a: String((x && x.a) || '').trim(), ...(x && x.a2 && String(x.a2).trim() ? { a2: String(x.a2).trim() } : {}) });
+  // El código vigente de una persona: el de ahora o uno que se unió a ella. Acepta el código escrito de cualquier manera. null si no es de nadie.
+  function codigoVigente(d, c) {
+    const x = P.normalizar(c);
+    return x ? Object.keys(personas(d)).find((k) => k === x || (personas(d)[k].alias || []).includes(x)) || null : null;
+  }
+  const sitioForma = (x) => (x.w ? { w: x.w, u: x.u, q: x.q } : {});
+  // Todas las formas de una persona: [{ x (el registro), en: 'j' (en la ficha de su jugador) | 'nf' (no federado) }].
+  function formasDePersona(d, cod) {
+    const p = personas(d)[cod], out = [];
+    if (!p) return out;
+    if (p.j !== undefined && d.jugadores[p.j]) for (const x of d.jugadores[p.j].formas) out.push({ x, en: 'j' });
+    for (const x of d.no_federados) if (x.p === cod) out.push({ x, en: 'nf' });
+    return out;
+  }
+  // unir: { op: 'unir', a, b }. Queda un solo código: el del jugador de la lista del ranking si uno de los dos lo es, y si no el de `a`; el otro pasa a alias y sus nombres pasan al que queda.
+  // Dos jugadores de la lista del ranking son dos personas: no se unen nunca.
+  OPS_PERSONA.unir = (d, op) => {
+    const a = codigoVigente(d, op.a), b = codigoVigente(d, op.b);
+    if (!a || !b || a === b) return;
+    const pa = personas(d)[a], pb = personas(d)[b];
+    if (pa.j !== undefined && pb.j !== undefined) return;
+    const [k, perdedor] = pb.j !== undefined ? [b, a] : [a, b], x = personas(d)[k], y = personas(d)[perdedor];
+    for (const f of d.no_federados.filter((z) => z.p === perdedor)) {
+      if (x.j !== undefined) {
+        d.no_federados = d.no_federados.filter((z) => z !== f);
+        const q = partir(f.t, null);
+        (d.jugadores[x.j] || (d.jugadores[x.j] = { formas: [] })).formas.push({ t: f.t, n: q.n, a: q.a, c: f.c, f: f.f, ...(f.e ? { e: 1 } : {}), ...sitioForma(f) });
+      } else f.p = k;
+    }
+    x.alias = [...new Set([...(x.alias || []), perdedor, ...(y.alias || [])])].filter((c) => c !== k);
+    if (y.lic && !x.lic) x.lic = y.lic;
+    if (y.nom) {
+      x.nom = x.nom || {};
+      if (y.nom.rk && !x.nom.rk) x.nom.rk = y.nom.rk;
+      for (const [w, c] of Object.entries(y.nom.t || {})) { x.nom.t = x.nom.t || {}; if (!x.nom.t[w]) x.nom.t[w] = c; }
+    }
+    delete d.personas[perdedor];
+  };
+  // separar: { op: 'separar', cod, formas: [{ t, c, f }] }. Esas formas pasan a una persona nueva (no federada) con código nuevo. Los alias que ya había se quedan como estaban.
+  OPS_PERSONA.separar = (d, op, gen) => {
+    const cod = codigoVigente(d, op.cod);
+    if (!cod || !Array.isArray(op.formas) || !op.formas.length) return;
+    const elegidas = formasDePersona(d, cod).filter(({ x }) => op.formas.some((o) => o && mismaClave(x, o.t, o.c, o.f)));
+    if (!elegidas.length) return;
+    const n = generar(d, gen), j = personas(d)[cod].j;
+    (d.personas = d.personas || {})[n] = { nf: 1 };
+    for (const { x, en } of elegidas) {
+      if (en === 'j') d.jugadores[j].formas = d.jugadores[j].formas.filter((z) => z !== x); else d.no_federados = d.no_federados.filter((z) => z !== x);
+      d.no_federados.push({ t: x.t, c: x.c, f: x.f, ...(x.e ? { e: 1 } : {}), p: n, ...sitioForma(x) });
+    }
+    if (j !== undefined && d.jugadores[j] && !d.jugadores[j].formas.length && !d.jugadores[j].fijado) delete d.jugadores[j];
+  };
+  // nombre: { op: 'nombre', cod, en: 'rk' | <id del campeonato>, de: { n, a, a2 }, a: { n, a, a2 } | null }. Cómo sale esa persona en ese campeonato (o en el ranking): `de` es lo que traía el archivo,
+  // `a` lo que decide el árbitro. Con a: null (o igual que `de`) se quita la corrección.
+  OPS_PERSONA.nombre = (d, op) => {
+    const cod = codigoVigente(d, op.cod), p = cod && personas(d)[cod], en = op.en;
+    if (!p || (en !== 'rk' && !IDW.test(en || ''))) return;
+    const quitar = () => { if (!p.nom) return; if (en === 'rk') delete p.nom.rk; else if (p.nom.t) { delete p.nom.t[en]; if (!Object.keys(p.nom.t).length) delete p.nom.t; } if (!Object.keys(p.nom).length) delete p.nom; };
+    if (op.a === null || op.a === undefined) { quitar(); return; }
+    const c = { de: limpiaN(op.de), a: limpiaN(op.a) };
+    if (!correccionOk(c)) return;
+    if (norm(nombreCompleto(c.de)) === norm(nombreCompleto(c.a))) { quitar(); return; }
+    p.nom = p.nom || {};
+    if (en === 'rk') p.nom.rk = c; else (p.nom.t = p.nom.t || {})[en] = c;
+  };
+  // lic: { op: 'lic', cod, actual, anterior }. Las licencias de esa persona corregidas a mano (números; sin número, se quita).
+  OPS_PERSONA.lic = (d, op) => {
+    const cod = codigoVigente(d, op.cod), p = cod && personas(d)[cod];
+    if (!p) return;
+    const l = {};
+    for (const k of ['actual', 'anterior']) if (Number.isInteger(op[k]) && op[k] > 0 && op[k] < 100000) l[k] = op[k];
+    if (Object.keys(l).length) p.lic = l; else delete p.lic;
+  };
+
+  // Todas las personas con lo que hace falta para buscarlas y enseñarlas: el nombre de la lista del ranking (si es federada) o el de su forma más reciente, sus formas y sus licencias.
+  function listaPersonas(d, ix) {
+    const porJ = new Map(((ix && ix.jugadores) || []).map((j) => [j.codigo, j]));
+    return Object.entries(personas(d)).map(([cod, p]) => {
+      const j = p.j !== undefined ? porJ.get(p.j) || null : null, formas = formasDePersona(d, cod).map((f) => f.x);
+      const reciente = formas.slice().sort((u, v) => (v.f || '').localeCompare(u.f || ''))[0];
+      const ficha = j ? [j.nombre, j.ap1, j.ap2].filter(Boolean).join(' ') : '';
+      const lics = new Set([...(j ? j.lics.filter((l) => typeof l.lic === 'number').map((l) => l.lic) : []), ...(p.lic ? [p.lic.actual, p.lic.anterior].filter(Boolean) : [])]);
+      const nombre = ficha || (reciente ? reciente.t : '');
+      return { cod, p, j, nombre, ficha, formas, lics: [...lics], nombres: [...new Set([nombre, ...formas.map((x) => x.t)].filter(Boolean))] };
+    });
+  }
+  // Busca por nombre (palabras en cualquier orden, a medias), por licencia (46/ 0921, 0921 o 921) o por código (con o sin guiones, también uno que se unió a otro).
+  function buscarPersonas(d, ix, texto, max) {
+    const t = String(texto == null ? '' : texto).trim();
+    if (!t) return [];
+    const lista = listaPersonas(d, ix), ord = (a, z) => a.nombre.localeCompare(z.nombre, 'es');
+    const cod = codigoVigente(d, t);
+    if (cod) return lista.filter((x) => x.cod === cod);
+    const m = /^(?:\d{1,3}\s*[/-]\s*)?(\d{3,5})$/.exec(t);
+    if (m) return lista.filter((x) => x.lics.includes(Number(m[1]))).sort(ord).slice(0, max || 20);
+    const pal = norm(t).split(' ').filter(Boolean);
+    if (!pal.length) return [];
+    return lista.filter((x) => x.nombres.some((n) => { const w = norm(n).split(' '); return pal.every((q) => w.some((y) => y.startsWith(q))); })).sort(ord).slice(0, max || 20);
+  }
+  // Los campeonatos de la web donde sale una persona: uno por campeonato, el más reciente primero. { w, c, f, u, q, t (cómo se apuntó), n, a, corr ({ de, a } o null) }
+  function torneosDe(d, cod) {
+    const p = personas(d)[cod], por = new Map();
+    for (const { x } of formasDePersona(d, cod)) if (x.w) { const q = x.n === undefined ? partir(x.t, null) : x; por.set(x.w, { w: x.w, c: x.c, f: x.f, u: x.u, q: x.q, t: x.t, n: q.n, a: q.a, corr: (p.nom && p.nom.t && p.nom.t[x.w]) || null }); }
+    return [...por.values()].sort((u, v) => (v.f || '').localeCompare(u.f || ''));
+  }
+  // Cambia cómo sale el nombre de unas personas en un JSON de campeonato publicado (jornada_NN.json o actual.json). cambios: [{ u (nº de pareja o jugador), q (1 o 2), de (el nombre que sale ahora), a: { n, a, a2 } }].
+  // Solo toca a esa persona en esa pareja si hoy sale como `de` (si ya sale como `a`, o es otra, no hace nada: se puede repetir). El resultado, la lista «jornadas», las fechas «publicado» y todo lo demás quedan como estaban.
+  // Si el nombre es el de una sustitución, también se cambia ahí; el nombre corto de la pareja se rehace solo si era el que salía de los apellidos de antes. → { json, cambio }
+  function conNombresEnJson(j, cambios) {
+    if (!j || !Array.isArray(j.participantes) || !Array.isArray(cambios)) return { json: j, cambio: false };
+    const individual = j.torneo && j.torneo.tipo === 'individual';
+    const corto = (p) => (individual ? [p.j1_nombre, p.j1_apellido1].filter(Boolean).join(' ') : `${p.j1_apellido1 || ''}-${p.j2_apellido1 || ''}`);
+    let cambio = false;
+    const subs = (j.sustituciones || []).map((s) => ({ ...s }));
+    const participantes = j.participantes.map((p) => {
+      let o = p;
+      for (const c of cambios) {
+        if (!c || p.id !== c.u || (c.q !== 1 && c.q !== 2) || !c.a || !nombreOk(c.a)) continue;
+        const k = 'j' + c.q, texto = [o[k + '_nombre'], o[k + '_apellido1'], o[k + '_apellido2']].filter(Boolean).join(' ');
+        if (norm(texto) !== norm(c.de) || norm(texto) === norm(nombreCompleto(c.a))) continue;
+        const viejoCorto = corto(o), n = {};
+        for (const [clave, v] of Object.entries(o)) {
+          if (clave === k + '_nombre') n[clave] = c.a.n;
+          else if (clave === k + '_apellido1') { n[clave] = c.a.a || null; if (c.a.a2) n[k + '_apellido2'] = c.a.a2; }
+          else if (clave !== k + '_apellido2') n[clave] = v;
+        }
+        if (o.corto === viejoCorto) n.corto = corto(n);
+        for (const s of subs) if (s.id === p.id) for (const lado of ['entra', 'sale']) if (s[lado + '_nombre'] === o[k + '_nombre'] && s[lado + '_apellido1'] === o[k + '_apellido1']) { s[lado + '_nombre'] = c.a.n; s[lado + '_apellido1'] = c.a.a || null; }
+        o = n; cambio = true;
+      }
+      return o;
+    });
+    return cambio ? { json: { ...j, participantes, ...(j.sustituciones ? { sustituciones: subs } : {}) }, cambio: true } : { json: j, cambio: false };
+  }
+  // El ranking con el nombre de una persona cambiado en su fila (la que lleva su código, o un código que se unió a él). N: { n, a, a2 }. Solo toca el nombre y los apellidos de esa fila.
+  function conNombreEnRanking(doc, d, cod, N) {
+    return { ...doc, ranking: (doc.ranking || []).map((f) => (f.codigo && codigoVigente(d, f.codigo) === cod ? conNombreRk(f, N) : f)) };
+  }
+  // La corrección de nombre guardada para un sitio (campeonato w, pareja o jugador u, 1 o 2): { cod, de, a } o null.
+  function correccionDe(d, w, u, q) {
+    for (const [cod, p] of Object.entries(personas(d))) {
+      const c = p.nom && p.nom.t && p.nom.t[w];
+      if (c && formasDePersona(d, cod).some(({ x }) => x.w === w && x.u === u && x.q === q)) return { cod, de: c.de, a: c.a };
+    }
+    return null;
+  }
 
   /* ---------- consultas ---------- */
   // Las formas de un jugador, una por forma distinta, con su registro más reciente; la más reciente primero.
@@ -257,6 +407,8 @@
     const sitios = new Map();                                                                  // lo que el archivo ya sabe de cada sitio
     for (const [j, x] of Object.entries(datos.jugadores)) for (const f of x.formas) if (f.w) sitios.set(`${f.w}|${f.u}|${f.q}`, { cod: j, t: f.t, e: f.e });
     for (const x of datos.no_federados) if (x.w) sitios.set(`${x.w}|${x.u}|${x.q}`, { cod: null, t: x.t, e: x.e });
+    const corregido = new Map();                                                               // sitio → el nombre que el árbitro le puso en ese campeonato (también vale)
+    for (const [cod, p] of Object.entries(personas(datos))) for (const [w, c] of Object.entries((p.nom && p.nom.t) || {})) for (const { x } of formasDePersona(datos, cod)) if (x.w === w) corregido.set(`${w}|${x.u}|${x.q}`, norm(nombreCompleto(c.a)));
     const sabidos = new Map();                                                                 // forma → a quién se la apuntó el árbitro (si es siempre el mismo)
     const sabe = (k, v) => { const a = sabidos.get(k); sabidos.set(k, a === undefined || a === v ? v : false); };
     for (const [j, x] of Object.entries(datos.jugadores)) for (const f of x.formas) sabe(norm(f.t), j);
@@ -265,7 +417,7 @@
       const d = dec[s.clave], ya = sitios.get(`${s.w}|${s.num}|${s.quien}`);
       if (d === 'NO') { listos.push({ ...s, cod: null, elegido: true }); continue; }
       if (d && d !== '?' && porCodigo.has(d)) { listos.push({ ...s, cod: d, elegido: true }); continue; }
-      if (d !== '?' && ya && norm(ya.t) === norm(s.texto)) { listos.push({ ...s, cod: ya.cod, elegido: !!ya.e, ya: true }); continue; }
+      if (d !== '?' && ya && (norm(ya.t) === norm(s.texto) || corregido.get(`${s.w}|${s.num}|${s.quien}`) === norm(s.texto))) { listos.push({ ...s, cod: ya.cod, elegido: !!ya.e, ya: true }); continue; }
       const sab = d === '?' ? undefined : sabidos.get(norm(s.texto));
       if (sab !== undefined && sab !== false && (sab === 'NO' || porCodigo.has(sab))) { listos.push({ ...s, cod: sab === 'NO' ? null : sab, elegido: false }); continue; }
       const b = d === '?' ? { estado: 'revisar', candidatos: [], sugerencias: [] } : LP.buscar(s.texto, ix);
@@ -320,21 +472,44 @@
       return cods.size === 1 ? porCodigo.get([...cods][0]) : null;
     };
   }
-  function aplicarARanking(doc, ix, datos) {
-    const jugadorDe = filaDeJugador(ix);
+  const conNombreRk = (r, N) => { const { apellido2, ...resto } = r; return { ...resto, nombre: N.n, apellido1: N.a, ...(N.a2 ? { apellido2: N.a2 } : {}) }; };
+  const conLicRk = (r, lic) => {
+    const pref = (x) => (/^\s*(\d{1,3})\s*\//.exec(String(x == null ? '' : x)) || [0, '46'])[1], fmt = (n, ref) => `${pref(ref)}/ ${String(n).padStart(4, '0')}`;
+    let o = r;
+    if (lic.actual) o = { ...o, licencia: fmt(lic.actual, r.licencia) };
+    if (lic.anterior) o = { ...o, licencia_ant: fmt(lic.anterior, r.licencia_ant || r.licencia) };
+    return o;
+  };
+  // `elegidos` { <código de persona>: 'corr' } aplica la corrección guardada aunque el Excel traiga otro nombre del que corregiste. → { doc, conflictos: [{ cod, excel, de, a }] }: los que el Excel trae distinto de lo que
+  // corregiste (esos salen como el Excel, salvo que se elija la corrección: nunca se pisa en silencio).
+  function aplicarARanking(doc, ix, datos, elegidos) {
+    const jugadorDe = filaDeJugador(ix), conflictos = [];
     const ranking = (doc.ranking || []).map((f) => {
       const j = jugadorDe(f);
       if (!j) return f;
-      let r = j.ap2 && f.apellido2 === undefined ? { ...f, apellido2: j.ap2 } : f;
+      const cod0 = datos ? codigoDeJ(datos, j.codigo) : null, corr0 = cod0 && personas(datos)[cod0].nom && personas(datos)[cod0].nom.rk;
+      const yaCorregida = !!corr0 && norm(nombreCompleto({ n: f.nombre, a: f.apellido1, a2: f.apellido2 })) === norm(nombreCompleto(corr0.a));       // ya sale como lo corrigió el árbitro: no se le vuelve a añadir el apellido del Excel
+      let r = !yaCorregida && j.ap2 && f.apellido2 === undefined ? { ...f, apellido2: j.ap2 } : f;
       if (datos) {
-        const cod = codigoDeJ(datos, j.codigo);
+        const cod = cod0;
         if (cod) r = { ...r, codigo: cod };
-        const otros = otrosNombres(datos, j.codigo, [[f.nombre, f.apellido1].filter(Boolean).join(' '), [j.nombre, j.ap1, j.ap2].filter(Boolean).join(' ')]);
+        const p = cod ? personas(datos)[cod] : null, propios = [[f.nombre, f.apellido1].filter(Boolean).join(' '), [j.nombre, j.ap1, j.ap2].filter(Boolean).join(' ')];
+        const corr = p && p.nom && p.nom.rk;
+        if (corr) {
+          const ahora = norm(nombreCompleto({ n: r.nombre, a: r.apellido1, a2: r.apellido2 }));
+          if (ahora !== norm(nombreCompleto(corr.a))) {
+            if (ahora === norm(nombreCompleto(corr.de)) || (elegidos && elegidos[cod] === 'corr')) r = conNombreRk(r, corr.a);
+            else conflictos.push({ cod, excel: nombreCompleto({ n: r.nombre, a: r.apellido1, a2: r.apellido2 }), excelN: { n: r.nombre, a: r.apellido1 || '', a2: r.apellido2 || '' }, de: corr.de, a: corr.a });
+          }
+          propios.push(nombreCompleto(corr.a));
+        }
+        if (p && p.lic) r = conLicRk(r, p.lic);
+        const otros = otrosNombres(datos, j.codigo, propios);
         if (otros.length) r = { ...r, otros_nombres: otros };
       }
       return r;
     });
-    return { doc: { ...doc, ranking } };
+    return { doc: { ...doc, ranking }, conflictos };
   }
   // Las órdenes que dan código de persona a los jugadores del ranking que salen en esta subida (uno por jugador reconocido).
   function opsRanking(doc, ix) {
@@ -366,7 +541,6 @@
     }
     return { mapa, sin };
   }
-  const nombreCompleto = (x) => [x.n, x.a, x.a2].filter(Boolean).join(' ');
   // Los códigos que se unieron a otro: { antiguo: vigente } para datos/personas.json.
   function aliasMapa(d) {
     const m = {};
@@ -445,6 +619,6 @@
     return out;
   }
 
-  const API = { VERSION, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
+  const API = { conNombreEnRanking, conNombresEnJson, codigoVigente, buscarPersonas, listaPersonas, torneosDe, correccionDe, formasDePersona, nombreCompleto, VERSION, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Nombres = API;
 })(typeof window !== 'undefined' ? window : globalThis);
