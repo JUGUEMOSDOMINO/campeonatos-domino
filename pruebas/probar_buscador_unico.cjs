@@ -21,6 +21,18 @@ ok('el texto de ayuda dice nombre, apellido y número de licencia', () => {
   for (const w of ['nombre', 'apellido', 'licencia']) assert.ok(B.TEXTOS.ayuda.toLowerCase().includes(w), B.TEXTOS.ayuda);
   assert.ok(typeof B.TEXTOS.ejemplo === 'string' && /licencia/i.test(B.TEXTOS.ejemplo), 'Buscar.TEXTOS.ejemplo');
 });
+console.log('B2 · el texto de «no encuentro» sigue a lo que se entendió');
+ok('1–2 cifras: pareja (o jugador); 3 o más: licencia; el resto: texto', () => {
+  const T = B.TEXTOS.sinResultado;
+  assert.strictEqual(T('7'), 'No encuentro a la pareja 7.'); assert.strictEqual(T('77'), 'No encuentro a la pareja 77.');
+  assert.strictEqual(T('77', 'jugador'), 'No encuentro al jugador 77.');
+  assert.strictEqual(T('177'), 'No encuentro la licencia 177.'); assert.strictEqual(T('1702', 'pareja'), 'No encuentro la licencia 1702.');
+  assert.strictEqual(T(' 46/1702 '), 'No encuentro la licencia 46/1702.');
+  assert.strictEqual(T('zzzz'), 'No encuentro a nadie con «zzzz».');
+  assert.ok(/pareja \(1 o 2 cifras\)/.test(B.TEXTOS.ayudaTorneo('pareja')) && /jugador \(1 o 2 cifras\)/.test(B.TEXTOS.ayudaTorneo('jugador')));
+  assert.ok(!/pareja|jugador/.test(B.TEXTOS.ayuda));
+  assert.ok(B.suficiente('177') && !B.suficiente('77'), 'el umbral del motor es 3 cifras');
+});
 console.log('C · la persona del ranking va antes que quien solo está en campeonatos');
 ok('a igualdad, el elemento con prioridad va primero si coincide por su nombre de licencia', () => {
   const gente = [{ nombres: ['Matilde Ruiz Alonso'], id: 1 }, { nombres: ['Matilde Ruiz Soler', 'Maty Ruiz'], id: 2, prioridad: true }];
@@ -100,8 +112,9 @@ async function navegador() {
     await pg.goto(`${base}/ranking.html?r=ranking-une&${D}`); await pg.waitForSelector('table.rk'); const p2 = await ayuda();
     await pg.goto(`${base}/torneo.html?t=c-segle&${D}`); await pg.waitForSelector('#quien'); const p3 = await ayuda();
     for (const p of [p1, p2, p3]) { assert.ok(p.pista && /nombre/i.test(p.pista) && /apellido/i.test(p.pista) && /licencia/i.test(p.pista), JSON.stringify(p)); assert.ok(p.ph && /licencia/i.test(p.ph), JSON.stringify(p)); }
-    assert.deepStrictEqual(p2, p1); assert.deepStrictEqual(p3, p1);
+    assert.deepStrictEqual(p2, p1); assert.deepStrictEqual({ ...p3, pista: p1.pista }, p1);
     assert.strictEqual(p1.pista.trim(), B.TEXTOS.ayuda); assert.strictEqual(p1.ph, B.TEXTOS.ejemplo);
+    assert.strictEqual(p3.pista.trim(), B.TEXTOS.ayudaTorneo('pareja')); assert.ok(/pareja \(1 o 2 cifras\)/.test(p3.pista) && !/pareja/.test(p1.pista), p3.pista);
     bien('los tres buscadores (portada, ranking y torneo) dicen lo mismo: nombre, apellido o licencia');
     assert.deepStrictEqual(errs, [], errs.join(' | '));
     await ctx.close();
@@ -184,7 +197,7 @@ async function navegador() {
     const v = await tarjetaDe(pg, 'Matilde Ruiz Vidal'); assert.ok(!/ranking fvd|inscrito como|Ver ficha/i.test(await v.innerText()));
     await escribe(pg, 'maty'); assert.strictEqual((await titulos(pg))[0], 'Matilde Ruiz Soler');
     bien('portada: la homónima con otro segundo apellido sale aparte y sin ranking');
-    await escribe(pg, '9999'); assert.ok(/No hay nadie con esa licencia/.test(await pg.locator('#resultados').innerText())); assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0);
+    await escribe(pg, '9999'); assert.ok(/No encuentro la licencia 9999\./.test(await pg.locator('#resultados').innerText())); assert.strictEqual(await pg.locator('.aviso.alerta').count(), 0);
     bien('portada: una licencia que no está da un aviso claro');
     await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await escribe(pg, 'ruiz');
     await sinDesborde(pg, 'portada con varias tarjetas');
@@ -223,6 +236,43 @@ async function navegador() {
     await busca('1'); assert.strictEqual((await fichas()).length, 1); assert.strictEqual(await pg.locator('#quien-res > li.ficha').first().getAttribute('data-id'), '1');
     await busca('m'); assert.deepStrictEqual(await fichas(), []);
     bien('torneo: el número de pareja sigue valiendo y con una letra no busca');
+    assert.deepStrictEqual(errs, [], errs.join(' | '));
+    await ctx.close();
+  }
+
+  /* ---- texto según lo entendido, y quien no está en este torneo pero sí en otros ---- */
+  for (const w of [320, 390]) {
+    const { ctx, pg, errs } = await nueva(w);
+    await pg.goto(`${base}/torneo.html?t=c-segle&${D}`); await pg.waitForSelector('#quien');
+    const aviso = async (q) => { await pg.fill('#quien', q); await pg.waitForTimeout(600); return (await pg.locator('.quien > .nota').innerText()).trim(); };
+    assert.strictEqual(await aviso('77'), 'No encuentro a la pareja 77.');
+    assert.strictEqual(await aviso('1702'), 'No encuentro la licencia 1702.');
+    assert.strictEqual(await aviso('46/1702'), 'No encuentro la licencia 46/1702.');
+    assert.strictEqual(await aviso('zzzz'), 'No encuentro a nadie con «zzzz».');
+    assert.strictEqual(await aviso('zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz'), 'No encuentro a nadie con «zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz».');
+    await sinDesborde(pg, 'torneo · aviso largo ' + w);
+    assert.strictEqual(await pg.locator('#quien-otros > *').count(), 0);
+    bien(`torneo ${w}: pareja si son 1–2 cifras, licencia si son 3 o más, y el texto entre «» (sin desbordar)`);
+    // Pau Nadal solo está en otro torneo; Berta Gil, solo en el ranking (licencia inventada)
+    for (const [q, tit, camp] of [['pau nadal', 'Pau Nadal Mas', 'TORNEO NADAL'], ['berta gil', 'Berta Gil', null], ['46/7002', 'Berta Gil', null]]) {
+      await pg.fill('#quien', q); await pg.waitForSelector('#quien-otros .persona h3', { timeout: 4000 });
+      assert.strictEqual((await pg.locator('#quien-otros > .nota').first().innerText()).trim(), B.TEXTOS.noEstaAqui);
+      assert.strictEqual((await pg.locator('#quien-otros .persona h3').first().innerText()).trim(), tit);
+      assert.strictEqual(await pg.locator('#quien-res > *').count(), 0, 'ninguna ficha de este torneo');
+      assert.strictEqual(await pg.locator('.quien > .nota').innerText(), '');
+      const enlaces = await pg.locator('#quien-otros a').evaluateAll((x) => x.map((e) => e.getAttribute('href')));
+      assert.ok(!enlaces.some((h) => /[?&]t=c-segle\b/.test(h)), 'ningún enlace a este torneo: ' + enlaces);
+      if (camp) assert.ok((await pg.locator('#quien-otros').innerText()).includes(camp));
+      assert.ok(!/7002/.test(await pg.locator('#quien-otros').innerHTML()), 'la licencia no se ve');
+      await sinDesborde(pg, 'torneo · en otros ' + q);
+    }
+    assert.strictEqual(await pg.locator('.quien mark, tr.encontrada, .ficha').count(), await pg.locator('#quien-otros mark').count(), 'nada se resalta en este torneo');
+    // quien sí está aquí: como siempre, sin la línea
+    await pg.fill('#quien', 'maty ruiz'); await pg.waitForSelector('#quien-res > li.ficha');
+    assert.strictEqual(await pg.locator('#quien-otros > *').count(), 0);
+    // si alguien lo borra, la línea desaparece
+    await pg.fill('#quien', ''); await pg.waitForTimeout(300); assert.strictEqual(await pg.locator('#quien-otros > *').count(), 0);
+    bien(`torneo ${w}: «No aparece en este torneo, pero sí en otros:» y sus tarjetas, sin fichas ni enlaces de este torneo; si está aquí, no cambia`);
     assert.deepStrictEqual(errs, [], errs.join(' | '));
     await ctx.close();
   }

@@ -432,13 +432,13 @@ async function navegador() {
     bien('resultados sin pasar de 10');
     // A8 sin resultados + sugerencia
     await escribe('zzzz');
-    assert.strictEqual((await pg.locator('.buscar-vacio').innerText()).split('\n')[0].trim(), 'No hay nadie con eso en el ranking.'); assert.strictEqual(await pg.locator('.quizas').count(), 0);
+    assert.strictEqual((await pg.locator('.buscar-vacio').innerText()).split('\n')[0].trim(), 'No encuentro a nadie con «zzzz».'); assert.strictEqual(await pg.locator('.quizas').count(), 0);
     await escribe('matxlxe ruiz');
-    assert.ok(/No hay nadie con eso en el ranking\./.test(await pg.locator('.buscar-vacio').innerText()));
+    assert.ok(/No encuentro a nadie con «matxlxe ruiz»\./.test(await pg.locator('.buscar-vacio').innerText()));
     assert.ok(/¿Quizás Matilde Ruiz\?/.test(await pg.locator('.quizas').innerText()));
     await pg.click('.quizas'); await pg.waitForTimeout(300);
     assert.strictEqual(await pg.inputValue('#buscar-rk'), 'Matilde Ruiz'); assert.ok(/Matilde Ruiz/.test((await filas())[0]));
-    bien('sin resultados: «No hay nadie con eso en el ranking.» y, si hay alguien a 2 errores, «¿Quizás …?» que se puede tocar');
+    bien('sin resultados: «No encuentro a nadie con «texto».» y, si hay alguien a 2 errores, «¿Quizás …?» que se puede tocar');
     // A7 tocar: lleva a su fila, la resalta y abre su ficha; Intro; × y Esc
     await escribe('josep');
     await pg.click('#buscar-resultados li button'); await pg.waitForSelector('#ficha:not([hidden])');
@@ -549,7 +549,7 @@ async function navegador() {
     await esc('mas'); await pg.waitForSelector('.persona h3'); assert.ok((await pg.locator('.persona h3').allInnerTexts()).some((x) => /Ballester Mas/.test(x)));
     bien('portada: busca también en el segundo apellido, sin tildes y con errata, y el nombre sale entero');
     assert.ok(await pg.locator('.persona mark').count() >= 1, 'resalta');
-    await esc('zzzz'); assert.ok(/No hay nadie con ese nombre en los campeonatos publicados\./.test(await pg.locator('#resultados').innerText()));
+    await esc('zzzz'); assert.ok(/No encuentro a nadie con «zzzz»\./.test(await pg.locator('#resultados').innerText()));
     await esc('matxlxe soler'); assert.ok(/¿Quizás Matilde Ruiz Soler\?/.test(await pg.locator('#resultados').innerText()), await pg.locator('#resultados').innerText());
     await pg.click('#resultados .quizas'); await pg.waitForSelector('.persona h3'); assert.strictEqual(await pg.inputValue('#buscar'), 'Matilde Ruiz Soler');
     bien('portada: sin resultados, el texto de siempre y «¿Quizás …?» tocable');
@@ -562,7 +562,7 @@ async function navegador() {
     assert.ok(/Matilde Ruiz/.test(await pg.locator('#ficha h2').innerText())); assert.ok(/ranking\.html/.test(pg.url()));
     assert.ok(!/1537/.test(pg.url()), 'la dirección no lleva la licencia');
     bien('portada: una licencia se busca en el ranking y sale la tarjeta con «Ver ficha completa», que abre su ficha');
-    await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('9999'); assert.ok(/No hay nadie con esa licencia\./.test(await pg.locator('#resultados').innerText()));
+    await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('9999'); assert.ok(/No encuentro la licencia 9999\./.test(await pg.locator('#resultados').innerText()));
     await esc('46/ 0101'); await pg.waitForSelector('#resultados a'); assert.ok(/puesto 2/i.test(await pg.locator('#resultados').innerText()));
     // los campeonatos no tienen licencias: nada de licencias entre los resultados de nombres
     await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('ruiz'); await pg.waitForSelector('.persona h3'); assert.ok(!/\b46\s*\//.test(await pg.locator('#resultados').innerText()));

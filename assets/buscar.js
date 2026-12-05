@@ -16,8 +16,20 @@
   'use strict';
 
   const MAX_RESULTADOS = 10, MIN_LETRAS = 2, MIN_CIFRAS = 3;
-  // Los textos de los tres buscadores (portada, ranking y dentro de un torneo): se definen aquí y solo aquí, para que no vuelvan a diferir.
-  const TEXTOS = { ayuda: 'Puedes buscar por nombre, apellido o número de licencia.', ejemplo: 'Nombre, apellido o licencia' };
+  // Los textos de los buscadores (portada, ranking y dentro de un torneo): se definen aquí y solo aquí, para que no vuelvan a diferir.
+  // `unidad` es 'pareja' o 'jugador' (torneo individual). Un número de menos de MIN_CIFRAS cifras es de pareja; de MIN_CIFRAS o más, una licencia (así lo entiende `consultar`).
+  const TEXTOS = {
+    ayuda: 'Puedes buscar por nombre, apellido o número de licencia.',                                // portada y ranking: no hay números de pareja que buscar
+    ayudaTorneo: (unidad) => `Puedes buscar por nombre, apellido, número de ${unidad === 'jugador' ? 'jugador' : 'pareja'} (1 o ${MIN_CIFRAS - 1} cifras) o número de licencia.`,
+    ejemplo: 'Nombre, apellido o licencia',
+    noEstaAqui: 'No aparece en este torneo, pero sí en otros:',
+    // Sin resultado: el texto sigue a lo que se entendió (número de pareja, licencia o texto).
+    sinResultado(texto, unidad) {
+      const t = String(texto == null ? '' : texto).trim();
+      if (!esNumerica(t)) return `No encuentro a nadie con «${t}».`;
+      return cifras(t) < MIN_CIFRAS ? `No encuentro ${unidad === 'jugador' ? 'al jugador' : 'a la pareja'} ${t}.` : `No encuentro la licencia ${t}.`;
+    },
+  };
   const APOSTROFOS = /[’‘`´ʼ′ʹ]/g, PUNTO_VOLADO = /(?<=l)[·•⋅∙.](?=l)/g;
 
   // Minúsculas, sin tildes ni diéresis (ñ→n, ç→c), «l·l» como «ll» y todos los apóstrofos como «'».

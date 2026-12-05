@@ -106,6 +106,9 @@ h2.seccion { font-size: 1.05rem; text-transform: uppercase; letter-spacing: .08e
 .jornadas button.curso::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; border: 2px solid var(--papel); border-radius: 50%; background: var(--marca); }
 .grupos { display: flex; gap: 6px; margin: 0 0 12px; }
 .nota { color: var(--tinta2); font-size: .9rem; margin: 0 0 12px; }
+.nota, .aviso, .buscar-vacio p { overflow-wrap: anywhere; }                       /* lo escrito en el buscador sale dentro de los avisos: no desborda a 320 px */
+#quien-otros { display: grid; gap: 10px; }
+#quien-otros .nota { margin: 0; color: var(--tinta); font-weight: 700; }                           /* «No aparece en este torneo, pero sí en otros:» */
 .nota.caja { background: var(--papel); border-left: 4px solid var(--marca); padding: 10px 12px; border-radius: 0 var(--radio) var(--radio) 0; }
 h2.sub { font-size: 1.15rem; margin: 6px 0 10px; }
 /* clasificación */
