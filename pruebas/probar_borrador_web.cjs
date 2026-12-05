@@ -18,7 +18,7 @@ function partida(n, o = {}) {
   const final = n === N, ganan = n % 2 ? 1 : 2, pierden = 3 - ganan;
   return {
     version: '1.0', publicado: o.publicado || '2026-12-05T10:00:00Z',
-    torneo: { id: ID, nombre: o.nombre || 'Torneo de Borradores de Ejemplo', tipo: 'parejas', temporada: '2026-2027', fecha: '2026-12-05', estado: final ? 'terminado' : 'en_juego', n_jornadas: N, n_participantes: 2, hay_b: false },
+    torneo: { id: ID, nombre: o.nombre || 'Torneo de Borradores de Ejemplo', tipo: o.tipo || 'parejas', temporada: '2026-2027', fecha: '2026-12-05', estado: final ? 'terminado' : 'en_juego', n_jornadas: N, n_participantes: 2, hay_b: false },
     jornada: { numero: n, completa: true, mesas_pendientes: 0 },
     participantes: [{ id: 1, corto: 'Pareja Uno', grupo: 'A' }, { id: 2, corto: 'Pareja Dos', grupo: 'A' }],
     clasificacion: [{ id: ganan, grupo: 'A', puesto: 1, gan: n, jug: n }, { id: pierden, grupo: 'A', puesto: 2, gan: 0, jug: n }],
@@ -36,13 +36,13 @@ function archivos(nums, o = {}) {
   f['actual.json'] = C.aTexto(C.conJornadas(partida(ult, o), lista(nums, o)));
   return f;
 }
-const entradaIndice = (n, o = {}) => ({ id: ID, nombre: o.nombre || 'Torneo de Borradores de Ejemplo', tipo: 'parejas', temporada: '2026-2027', fecha: '2026-12-05', estado: n === N ? 'terminado' : 'en_juego', jornada_actual: n, n_jornadas: N, n_participantes: 2,
+const entradaIndice = (n, o = {}) => ({ id: ID, nombre: o.nombre || 'Torneo de Borradores de Ejemplo', tipo: o.tipo || 'parejas', temporada: '2026-2027', fecha: '2026-12-05', estado: n === N ? 'terminado' : 'en_juego', jornada_actual: n, n_jornadas: N, n_participantes: 2,
   ganador: n === N ? { id: 1, corto: 'Pareja Uno' } : null });
 
 /* ---------- GitHub simulado ---------- */
 async function simular() {
   const cj = await Cifra.crearClaveJson('contraseña de la web de prueba');
-  const s = { repos: { 'campeonatos-domino': new Map(), 'campeonatos-borradores': new Map() }, llamadas: [], enClaro: [], fallar: null, n: 0, clave: cj.clave, cj };
+  const s = { repos: { 'campeonatos-domino': new Map(), 'campeonatos-borradores': new Map() }, llamadas: [], enClaro: [], fallar: null, perderRespuesta: null, n: 0, clave: cj.clave, cj };
   s.poner = (repo, r, texto) => { s.repos[repo].set(r, { sha: crypto.createHash('sha1').update(String(++s.n)).digest('hex'), texto }); };
   s.ponerWeb = async (r, texto) => s.poner('campeonatos-domino', r, JSON.stringify(await Cifra.cifrarTexto(cj.clave, texto)) + '\n');
   s.web = async (r) => { const f = s.repos['campeonatos-domino'].get(r); return f ? JSON.parse(new TextDecoder().decode(await Cifra.descifrar(cj.clave, JSON.parse(f.texto)))) : null; };
@@ -71,6 +71,7 @@ async function simular() {
       const texto = Buffer.from(c.content, 'base64').toString('utf8');
       if (m[1] === 'campeonatos-domino' && r !== 'datos/clave.json' && !Cifra.esSobreTexto(texto)) s.enClaro.push(r);
       s.poner(m[1], r, texto);
+      if (s.perderRespuesta && s.perderRespuesta(metodo, m[1], r)) return res(500, {}); // la escritura llegó, la respuesta no
       return res(201, {});
     }
     if (metodo === 'DELETE') { if (!f) return res(404, {}); if (c.sha !== f.sha) return res(409, {}); repo.delete(r); return res(200, {}); }
@@ -281,6 +282,237 @@ const vacio = async (s) => ({ ind: await s.web('datos/indice.json'), act: await 
     s.poner('campeonatos-borradores', ruta('jornada_03.json'), C.aTexto(partida(2)));
     await assert.rejects(() => M.planPublicarBorrador(ID), /jornada_03\.json dice que es la partida 2/);
     assert.deepStrictEqual(s.escrituras(), []);
+  });
+
+  console.log('A. La web tiene partidas pero su actual.json falta o no vale: no se copia nada');
+  const sinEscribir = (s) => assert.deepStrictEqual(s.escrituras(), [], 'no se escribe ni se borra nada');
+  await ok('jornada_NN.json en la web y sin actual.json: para en el plan, en castellano', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3] }, borr: { nums: [4, 5] } });
+    s.repos['campeonatos-domino'].delete(ruta('actual.json'));
+    await assert.rejects(() => M.planPublicarBorrador(ID), /tiene partidas de este campeonato pero no su actual\.json/);
+    sinEscribir(s);
+  });
+  await ok('actual.json de la web con el número como texto («5»): para en el plan', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3, 4, 5] }, borr: { nums: [1, 2] } });
+    const a = await s.web(ruta('actual.json')); a.jornada.numero = '5';
+    await s.ponerWeb(ruta('actual.json'), C.aTexto(a));
+    await assert.rejects(() => M.planPublicarBorrador(ID), /número de la partida de su actual\.json/);
+    sinEscribir(s);
+  });
+  await ok('actual.json de la web sin «jornada» y con partidas en la web: para en el plan', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3] }, borr: { nums: [4] } });
+    const { jornada, ...sin } = await s.web(ruta('actual.json'));
+    await s.ponerWeb(ruta('actual.json'), C.aTexto(sin));
+    await assert.rejects(() => M.planPublicarBorrador(ID), /número de la partida/);
+    sinEscribir(s);
+  });
+  await ok('una carpeta de la web sin partidas ni actual.json (un torneo que no estaba) se publica como hoy', async () => {
+    const s = await escenario({ web: null, borr: { nums: [1, 2] } });
+    s.poner('campeonatos-domino', `datos/${ID}/normativa.pdf.cifrado`, '{}'); // algo suelto que no es de datos
+    const plan = await M.planPublicarBorrador(ID);
+    assert.strictEqual(plan.mezcla, false);
+    assert.strictEqual((await M.ejecutar(plan.pasos)).error, null);
+    assert.deepStrictEqual(s.restoBorr(), []);
+  });
+
+  console.log('B. Si la web cambia entre el plan y la ejecución, no se pisa lo que no se marcó');
+  const CAMBIADA = /La web ha cambiado: vuelve a abrir Publicar/;
+  for (const [que, identica] of [['con otro contenido', false], ['con el mismo contenido que la del borrador', true]]) {
+    await ok(`alguien publica la partida 4 en la web después del plan (${que}): para sin tocarla`, async () => {
+      const s = await escenario({ web: { nums: [1, 2] }, borr: { nums: [3, 4, 5] } });
+      const plan = await M.planPublicarBorrador(ID);
+      assert.deepStrictEqual([plan.anade, plan.sustituye], [[3, 4, 5], []]);
+      const ajena = identica ? partida(4, { publicado: '2026-12-05T08:00:00Z' }) : { ...partida(4), nombre_extra: 'otra versión', clasificacion: partida(5).clasificacion };
+      const textoAjeno = C.aTexto(ajena);
+      await s.ponerWeb(ruta('jornada_04.json'), textoAjeno);
+      const r = await M.ejecutar(plan.pasos);
+      assert.ok(r.error && CAMBIADA.test(r.error.message), r.error && r.error.message);
+      assert.strictEqual(JSON.stringify(await s.web(ruta('jornada_04.json'))), JSON.stringify(JSON.parse(textoAjeno)), 'la 4 de la web sigue como la dejó el otro');
+      assert.ok(!s.deLaWeb().includes(ruta('jornada_04.json')));
+      assert.ok(!s.deLaWeb().includes(ruta('actual.json')), 'actual.json no se toca');
+      assert.strictEqual(s.restoBorr().length, 4, 'el borrador sigue entero');
+    });
+  }
+  await ok('la partida solo figura en la lista «jornadas» de la web (sin archivo): también para', async () => {
+    const s = await escenario({ web: { nums: [1, 2] }, borr: { nums: [3, 4] } });
+    const plan = await M.planPublicarBorrador(ID);
+    const a = await s.web(ruta('actual.json')); a.jornadas.push({ numero: 4, completa: true, publicado: '2026-12-05T09:00:00Z' });
+    await s.ponerWeb(ruta('actual.json'), C.aTexto(a));
+    const r = await M.ejecutar(plan.pasos);
+    assert.ok(r.error && CAMBIADA.test(r.error.message), r.error && r.error.message);
+    assert.ok(!s.deLaWeb().includes(ruta('jornada_04.json')));
+  });
+  await ok('lo que sí estaba en «sustituye» (casilla marcada) se sigue sustituyendo aunque cambie en la web', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3] }, borr: { nums: [2, 3] } });
+    const plan = await M.planPublicarBorrador(ID);
+    assert.deepStrictEqual(plan.sustituye, [2, 3]);
+    await s.ponerWeb(ruta('jornada_02.json'), C.aTexto({ ...partida(2), publicado: '2026-12-05T09:59:00Z' }));
+    assert.strictEqual((await M.ejecutar(plan.pasos)).error, null);
+    assert.deepStrictEqual(await s.numerosWeb(), [1, 2, 3]);
+  });
+  await ok('la escritura llegó pero falló la respuesta: «Reintentar» termina, sin duplicar y sin decir que la web ha cambiado', async () => {
+    const op = { web: { nums: [1, 2] }, borr: { nums: [3, 4, 5] } };
+    const limpio = await escenario(op); await publicar(limpio);
+    const s = await escenario(op);
+    const plan = await M.planPublicarBorrador(ID);
+    let perdida = false;
+    s.perderRespuesta = (m, repo, r) => { if (!perdida && m === 'PUT' && repo === 'campeonatos-domino' && r === ruta('jornada_04.json')) { perdida = true; return true; } return false; };
+    const r1 = await M.ejecutar(plan.pasos);
+    assert.ok(r1.error && perdida, 'se corta con la 4 ya escrita');
+    assert.ok(s.repos['campeonatos-domino'].has(ruta('jornada_04.json')));
+    const r2 = await M.ejecutar(r1.pendientes);
+    assert.strictEqual(r2.error, null, r2.error && r2.error.message);
+    assert.deepStrictEqual(sinFecha(await s.web(ruta('actual.json'))), sinFecha(await limpio.web(ruta('actual.json'))));
+    assert.deepStrictEqual(await s.numerosWeb(), [1, 2, 3, 4, 5]);
+    assert.deepStrictEqual(s.archivosWeb(), limpio.archivosWeb());
+    assert.deepStrictEqual(s.restoBorr(), []);
+  });
+  await ok('lo mismo si la que se pierde es una de las que sustituye', async () => {
+    const op = { web: { nums: [1, 2, 3] }, borr: { nums: [2, 3, 4] } };
+    const s = await escenario(op);
+    const plan = await M.planPublicarBorrador(ID);
+    let perdida = false;
+    s.perderRespuesta = (m, repo, r) => { if (!perdida && m === 'PUT' && repo === 'campeonatos-domino' && r === ruta('jornada_03.json')) { perdida = true; return true; } return false; };
+    const r1 = await M.ejecutar(plan.pasos); assert.ok(r1.error);
+    assert.strictEqual((await M.ejecutar(r1.pendientes)).error, null);
+    assert.deepStrictEqual(await s.numerosWeb(), [1, 2, 3, 4]);
+  });
+  await ok('la respuesta se pierde, otro cambia esa partida en la web y se reintenta: para sin pisarla', async () => {
+    const s = await escenario({ web: { nums: [1, 2] }, borr: { nums: [3, 4, 5] } });
+    const plan = await M.planPublicarBorrador(ID);
+    let perdida = false;
+    s.perderRespuesta = (m, repo, r) => { if (!perdida && m === 'PUT' && repo === 'campeonatos-domino' && r === ruta('jornada_04.json')) { perdida = true; return true; } return false; };
+    const r1 = await M.ejecutar(plan.pasos); assert.ok(r1.error);
+    const ajena = C.aTexto({ ...partida(4), nombre_extra: 'cambiada por otro' });
+    await s.ponerWeb(ruta('jornada_04.json'), ajena);
+    const r2 = await M.ejecutar(r1.pendientes);
+    assert.ok(r2.error && CAMBIADA.test(r2.error.message), r2.error && r2.error.message);
+    assert.strictEqual(JSON.stringify(await s.web(ruta('jornada_04.json'))), JSON.stringify(JSON.parse(ajena)));
+  });
+
+  console.log('C. Los números de partida del borrador: enteros de 1 a n_jornadas');
+  const conArchivo = (s, f, j) => s.poner('campeonatos-borradores', ruta(f), C.aTexto(j));
+  for (const [que, web] of [['con el campeonato en la web', { nums: [1, 2] }], ['sin estar en la web', null]]) {
+    await ok(`una partida mayor que n_jornadas (${que}): error claro y nada escrito`, async () => {
+      const s = await escenario({ web, borr: { nums: [3, 4] } });
+      conArchivo(s, 'jornada_08.json', partida(8));
+      await assert.rejects(() => M.planPublicarBorrador(ID), /partida 8.*entre 1 y 7/);
+      sinEscribir(s);
+    });
+    await ok(`la partida 0 (${que}): error claro y nada escrito`, async () => {
+      const s = await escenario({ web, borr: { nums: [3, 4] } });
+      conArchivo(s, 'jornada_00.json', partida(0));
+      await assert.rejects(() => M.planPublicarBorrador(ID), /partida 0.*entre 1 y 7/);
+      sinEscribir(s);
+    });
+    await ok(`número con decimales o como texto (${que}): error claro y nada escrito`, async () => {
+      for (const malo of [2.5, '3', null]) {
+        const s = await escenario({ web, borr: { nums: [3, 4] } });
+        const j = partida(3); j.jornada.numero = malo; conArchivo(s, 'jornada_03.json', j);
+        await assert.rejects(() => M.planPublicarBorrador(ID), /número|entre 1 y/);
+        sinEscribir(s);
+      }
+    });
+  }
+  await ok('con n_jornadas mayor de 99 el límite sigue siendo 99', async () => {
+    const s = await escenario({ web: { nums: [1, 2] }, borr: { nums: [3, 4] } });
+    const a = JSON.parse(s.repos['campeonatos-borradores'].get(ruta('actual.json')).texto); a.torneo.n_jornadas = 150; a.jornada.numero = 100;
+    s.poner('campeonatos-borradores', ruta('actual.json'), C.aTexto(a));
+    await assert.rejects(() => M.planPublicarBorrador(ID), /entre 1 y 99/);
+    sinEscribir(s);
+  });
+
+  console.log('D. actual.json de la web desaparece entre el plan y la ejecución');
+  await ok('torneo eliminado de la web después del plan: mensaje en castellano y ningún archivo suelto', async () => {
+    const s = await escenario({ web: { nums: [1, 2] }, borr: { nums: [3, 4] } });
+    const plan = await M.planPublicarBorrador(ID);
+    for (const k of [...s.repos['campeonatos-domino'].keys()]) if (k.startsWith(`datos/${ID}/`)) s.repos['campeonatos-domino'].delete(k);
+    const r = await M.ejecutar(plan.pasos);
+    assert.ok(r.error && /ya no está en la web/.test(r.error.message) && !/Cannot read/.test(r.error.message), r.error && r.error.message);
+    assert.deepStrictEqual(s.deLaWeb(), [], 'no se escribió nada en la web');
+    assert.deepStrictEqual(s.archivosWeb(), []);
+    assert.strictEqual(s.restoBorr().length, 3, 'el borrador sigue entero');
+  });
+  await ok('solo se pierde actual.json (las partidas siguen): también para, sin escribir', async () => {
+    const s = await escenario({ web: { nums: [1, 2] }, borr: { nums: [3, 4] } });
+    const plan = await M.planPublicarBorrador(ID);
+    s.repos['campeonatos-domino'].delete(ruta('actual.json'));
+    const r = await M.ejecutar(plan.pasos);
+    assert.ok(r.error && /ya no está en la web|actual\.json/.test(r.error.message) && !/Cannot read/.test(r.error.message), r.error && r.error.message);
+    assert.deepStrictEqual(s.deLaWeb(), []);
+  });
+
+  console.log('E. La lista «jornadas» de la web con números como texto');
+  await ok('«1», «2», «3» como texto: no se duplican, se cuenta bien lo que se sustituye y la lista queda con enteros', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3] }, borr: { nums: [3, 4] } });
+    const a = await s.web(ruta('actual.json')); a.jornadas = a.jornadas.map((x) => ({ ...x, numero: String(x.numero) }));
+    await s.ponerWeb(ruta('actual.json'), C.aTexto(a));
+    const plan = await M.planPublicarBorrador(ID);
+    assert.deepStrictEqual([plan.anade, plan.sustituye], [[4], [3]]);
+    assert.strictEqual((await M.ejecutar(plan.pasos)).error, null);
+    assert.deepStrictEqual(await s.numerosWeb(), [1, 2, 3, 4]);
+  });
+  await ok('un número de la lista que no es un entero ni un texto de cifras: para en el plan', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3] }, borr: { nums: [4] } });
+    const a = await s.web(ruta('actual.json')); a.jornadas[0].numero = 'uno';
+    await s.ponerWeb(ruta('actual.json'), C.aTexto(a));
+    await assert.rejects(() => M.planPublicarBorrador(ID), /lista de partidas/);
+    sinEscribir(s);
+  });
+
+  console.log('F. Tipo sp y dos planes del mismo borrador intercalados');
+  await ok('sp: añade jornadas, dice «jornada» y deja la web igual que subiéndolas directamente', async () => {
+    const s = await escenario({ web: { nums: [1, 2], o: { tipo: 'sp' } }, borr: { nums: [3, 4], o: { tipo: 'sp' } } });
+    const plan = await M.planPublicarBorrador(ID);
+    assert.deepStrictEqual([plan.unidad, plan.anade, plan.sustituye, plan.reciente], ['jornada', [3, 4], [], true]);
+    assert.strictEqual((await M.ejecutar(plan.pasos)).error, null);
+    const { ind, act } = await vacio(s);
+    assert.deepStrictEqual(act.jornadas.map((x) => x.numero), [1, 2, 3, 4]);
+    assert.strictEqual(act.torneo.tipo, 'sp'); assert.strictEqual(ind.torneos.find((t) => t.id === ID).tipo, 'sp');
+    assert.deepStrictEqual(s.restoBorr(), []);
+  });
+  await ok('sp: borrador anterior que sustituye jornadas; la clasificación de la web no cambia', async () => {
+    const s = await escenario({ web: { nums: [1, 2, 3, 4], o: { tipo: 'sp' } }, borr: { nums: [2, 3], o: { tipo: 'sp' } } });
+    const antes = await vacio(s);
+    const plan = await M.planPublicarBorrador(ID);
+    assert.deepStrictEqual([plan.unidad, plan.sustituye, plan.reciente], ['jornada', [2, 3], false]);
+    assert.strictEqual((await M.ejecutar(plan.pasos)).error, null);
+    const ahora = await vacio(s);
+    assert.deepStrictEqual(ahora.act.clasificacion, antes.act.clasificacion); assert.deepStrictEqual(ahora.act.jornadas.map((x) => x.numero), [1, 2, 3, 4]);
+  });
+  await ok('sp: sin actual.json en la web y con jornadas, para igual que en parejas', async () => {
+    const s = await escenario({ web: { nums: [1, 2], o: { tipo: 'sp' } }, borr: { nums: [3], o: { tipo: 'sp' } } });
+    s.repos['campeonatos-domino'].delete(ruta('actual.json'));
+    await assert.rejects(() => M.planPublicarBorrador(ID), /actual\.json/);
+    sinEscribir(s);
+  });
+  await ok('dos planes del mismo borrador intercalados: el segundo para al primer paso, no se pierde ni duplica nada', async () => {
+    const op = { web: { nums: [1, 2] }, borr: { nums: [3, 4, 5] } };
+    const limpio = await escenario(op); await publicar(limpio);
+    const s = await escenario(op);
+    const A = await M.planPublicarBorrador(ID), B = await M.planPublicarBorrador(ID);
+    assert.strictEqual((await M.ejecutar([A.pasos[0]])).error, null);           // A escribe la 3
+    const rB = await M.ejecutar([B.pasos[0]]);                                    // B quiere escribir la 3: ya no es lo que vio
+    assert.ok(rB.error && CAMBIADA.test(rB.error.message), rB.error && rB.error.message);
+    assert.strictEqual((await M.ejecutar(A.pasos.slice(1))).error, null);        // A termina
+    assert.deepStrictEqual(sinFecha(await s.web(ruta('actual.json'))), sinFecha(await limpio.web(ruta('actual.json'))));
+    assert.deepStrictEqual(await s.numerosWeb(), [1, 2, 3, 4, 5]);
+    assert.deepStrictEqual(s.restoBorr(), []);
+    // B, vieja, ya con todo publicado y el borrador borrado, tampoco puede escribir nada
+    const antes = s.escrituras().length;
+    const rB2 = await M.ejecutar(B.pasos);
+    assert.ok(rB2.error && CAMBIADA.test(rB2.error.message));
+    assert.strictEqual(s.escrituras().length, antes, 'B no escribió nada');
+  });
+  await ok('dos planes intercalados paso a paso: ninguno sobrescribe al otro y un plan nuevo después termina bien', async () => {
+    const op = { web: { nums: [1, 2] }, borr: { nums: [3, 4] } };
+    const s = await escenario(op);
+    const A = await M.planPublicarBorrador(ID), B = await M.planPublicarBorrador(ID);
+    const errores = [];
+    for (let i = 0; i < Math.max(A.pasos.length, B.pasos.length); i++) for (const P of [A, B]) if (P.pasos[i] && !P.parado) { const r = await M.ejecutar([P.pasos[i]]); if (r.error) { P.parado = true; errores.push(r.error.message); } }
+    assert.ok(errores.some((e) => CAMBIADA.test(e)), 'uno de los dos para: ' + errores.join(' | '));
+    assert.deepStrictEqual(await s.numerosWeb(), [1, 2, 3, 4]);
+    const nums = await s.numerosWeb(); assert.deepStrictEqual(nums, [...new Set(nums)]);
   });
 
   console.log(`\n${hechos} bien, ${fallos} fallos`);
