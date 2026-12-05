@@ -13,7 +13,7 @@
 <script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
 <script src="assets/contrato.js?v=20261128c" defer></script>
 <script src="assets/ranking.js?v=20261128c" defer></script>
-<script src="assets/resumen.js?v=20261128c" defer></script>
+<script src="assets/resumen.js?v=20261205a" defer></script>
 <script src="assets/formato.js?v=20261128c" defer></script>
 <script src="assets/clasifpdf.js?v=20261128c" defer></script>
 <script src="assets/clasifaccess.js?v=20261128c" defer></script>
@@ -25,10 +25,10 @@
 <script src="assets/cifra.js?v=20261128c" defer></script>
 <script src="assets/mesa.js?v=20261201x" defer></script>
 <script src="assets/extras.js?v=20261201x" defer></script>
-<script src="assets/web.js?v=20261201x" defer></script>
+<script src="assets/web.js?v=20261205a" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
 <script src="assets/archivos.js?v=20261128c" defer></script>
-<script src="assets/publicar.js?v=20261201x" defer></script>
+<script src="assets/publicar.js?v=20261205a" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -37,7 +37,7 @@
 </div></header>
 <main>
   <h1 class="tit-publicar">Mesa de control</h1>
-  <p class="nota">Aquí se gestionan los campeonatos y los archivos. Con «Subir archivo» eliges un archivo y la mesa dice qué ha reconocido y qué va a hacer antes de tocar nada: un Excel de campeonato (parejas, individual o Súper Prestigio), el Excel del ranking, la Hoja de resumen de un organizador, el Excel que sale de Access, el PDF «Clasificación Partida», el contenido de una de las páginas del libro o de la federación (su .html o el retos.js) u otro archivo cualquiera. Lo reconoce por lo que lleva dentro, no por su nombre. Con el PDF o el Excel de Access de otra mesa, antes de leerlo te enseña cómo ha entendido el formato (miles, fecha, grupos, jugadores, licencias, descanso) y tú lo confirmas o lo cambias. Todo se lee en tu ordenador. A la web sube solo lo que se ve en ella (la hoja WEB, o la clasificación del organizador, sin licencias; del ranking, también sus licencias), siempre cifrado con la contraseña. El archivo original nunca va a la web: se guarda como copia en programas-domino, que es privado. El contenido de las páginas del libro y de la federación se revisa (sin código, sin estilos dentro y sin enlaces a otras webs) y sube siempre cifrado. Los borradores no van cifrados. Guarda el Excel antes de elegirlo.</p>
+  <p class="nota">Aquí se gestionan los campeonatos y los archivos. Con «Subir archivo» eliges un archivo y la mesa dice qué ha reconocido y qué va a hacer antes de tocar nada: un Excel de campeonato (parejas, individual o Súper Prestigio), el Excel del ranking, la Hoja de resumen de un organizador, el Excel que sale de Access, el PDF «Clasificación Partida», el contenido de una de las páginas del libro o de la federación (su .html o el retos.js) u otro archivo cualquiera. Lo reconoce por lo que lleva dentro, no por su nombre. Si el organizador te da un archivo por cada partida (cada uno con la clasificación hasta ella), puedes elegir varias partidas de un torneo a la vez: la mesa saca el número de cada una, las ordena, te enseña la lista y las publica todas, sin borrar las que ya estaban. Con el PDF o el Excel de Access de otra mesa, antes de leerlo te enseña cómo ha entendido el formato (miles, fecha, grupos, jugadores, licencias, descanso) y tú lo confirmas o lo cambias. Todo se lee en tu ordenador. A la web sube solo lo que se ve en ella (la hoja WEB, o la clasificación del organizador, sin licencias; del ranking, también sus licencias), siempre cifrado con la contraseña. El archivo original nunca va a la web: se guarda como copia en programas-domino, que es privado. El contenido de las páginas del libro y de la federación se revisa (sin código, sin estilos dentro y sin enlaces a otras webs) y sube siempre cifrado. Los borradores no van cifrados. Guarda el Excel antes de elegirlo.</p>
 
   <section class="paso" id="paso-token" aria-labelledby="t-token">
     <h2 id="t-token">1. Conexión con GitHub</h2>
@@ -76,7 +76,7 @@
   <section class="paso" id="paso-excel" aria-labelledby="t-excel">
     <h2 id="t-excel">4. Subir archivo</h2>
     <label for="archivo" class="etiqueta-campo">Subir archivo</label>
-    <input id="archivo" type="file">
+    <input id="archivo" type="file" multiple>
     <div id="lectura" aria-live="polite"></div>
   </section>
 

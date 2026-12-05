@@ -14,7 +14,8 @@
   const $ = (s) => document.querySelector(s);
   const NOMBRE_REPO = { web: 'la web', borr: 'borradores' };
   const E = { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(), dest: null, indices: { web: null, borr: null }, acceso: { web: null, borr: null }, archivo: '',
-  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '', cols: null, fmt: null, nom: null };
+  orig: null, tipo: null, prog: null, copia: null, ix: null, ixNombre: '', ixDe: '', ixIntentado: false, dec: {}, titulo: '', cols: null, fmt: null, nom: null,
+  items: null, lote: null, pubRs: null, destListo: null, finalLote: null };
   const tp = (t) => TIPOS[t] || TIPOS.parejas;
 
   /* ---------- paso 1: token ---------- */
@@ -380,7 +381,7 @@
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
   function reiniciar() {
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
-      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null });
+      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
     poner($('#copia')); poner($('#nombres-plan'));
   }
@@ -421,13 +422,14 @@
     } catch (e) { return { tipo: 'error', motivo: 'No se ha podido leer ese archivo. ¿Está dañado o es de otro programa?' }; }
   }
 
-  const alElegirArchivo = (ev) => Espera.tarea('leer-archivo', 'Leyendo el archivo…', () => leerElegido(ev));
+  const alElegirArchivo = (ev) => Espera.tarea('leer-archivo', ev.target.files.length > 1 ? 'Leyendo los archivos…' : 'Leyendo el archivo…', () => leerElegido(ev));
   async function leerElegido(ev) {
-    const f = ev.target.files[0];
+    const fs = [...ev.target.files], f = fs[0];
     ev.target.value = ''; // así se puede volver a elegir el mismo archivo tras guardarlo de nuevo
     reiniciar();
     if (!f) { poner($('#lectura')); return; }
     const aviso = (t) => poner($('#lectura'), el('p', { class: 'nota caja' }, t));
+    if (fs.length > 1) { await leerLote(fs, aviso); return; }
     if (f.size > MAX_BYTES) { aviso(`Ese archivo pesa ${Math.round(f.size / 1048576)} MB y es demasiado grande (el máximo son ${MAX_BYTES / 1048576} MB).`); return; }
     if (!M.token.obtener()) { aviso('Primero pega el token de GitHub en el paso 1.'); return; }
     poner($('#lectura'), el('p', { class: 'nota' }, 'Mirando qué archivo es…'));
@@ -439,7 +441,7 @@
     if (r.tipo === 'campeonato') await revisar(r.ws, r.wb, bytes.buffer);
     else if (r.tipo === 'ranking') await revisarRanking(r.ws);
     else if (r.tipo === 'hoja') await revisarResumen(r.wb);
-    else if (r.tipo === 'access' || r.tipo === 'pdf') pedirFormato(r.o);
+    else if (r.tipo === 'access' || r.tipo === 'pdf') await formatoDeUno(r);
     else if (r.tipo === 'columnas') pedirColumnas(r.tabla);
     else if (r.tipo === 'extra') pedirExtra(r);
     else await ofrecerGuardar(r.tipo === 'error' ? `No he podido reconocerlo: ${r.motivo}` : r.motivo ? `No es un archivo que la mesa publique. ${r.motivo}` : 'No es un archivo que la mesa publique: no es un Excel de campeonato ni del ranking, ni una Hoja de resumen, ni lo que sale de Access, ni el PDF «Clasificación Partida».');
@@ -507,14 +509,14 @@
     if (!x || !x.r) return;
     E.tipo = x.r.origen === 'pdf' ? 'pdf' : 'access';      // desde aquí, igual que si el archivo se hubiera reconocido solo
     E.cols = null;
-    pedirFormato(CC.origen(c.tabla, c.asig, c.datos));
+    await formatoDeUno({ tipo: E.tipo, o: CC.origen(c.tabla, c.asig, c.datos) });
   }
 
   /* ---------- «Comprobar el formato»: cómo ha entendido el panel el PDF o el Excel de Access (assets/formato.js) ---------- */
   // Va después de reconocer el archivo (y de «¿Dónde está cada dato?», si hizo falta) y antes de la revisión de siempre. Cada punto sale con lo detectado ya marcado, las
   // opciones frecuentes y «Otro», con una casilla para escribirlo a mano (siempre como texto). Nada de esto se guarda: la próxima subida se pregunta otra vez.
   const OP = (v, t) => ({ v, t });
-  function puntosDe(o) {
+  function puntosDe(o, ctx) {
     const txt = (id, et, leer, poner, extra) => Object.assign({ id, et, leer, poner, max: FM.MAX_OTRO }, extra);
     const P = [
       { id: 'miles', t: 'Separador de miles', ops: [OP('punto', 'Punto (1.994)'), OP('coma', 'Coma (1,994)'), OP('espacio', 'Espacio (1 994)'), OP('ninguno', 'Ninguno (1994)')], leer: (f) => f.miles.v, poner: (f, v) => { f.miles.v = v; },
@@ -533,18 +535,21 @@
       otros: [txt('txt', 'Una licencia tal como sale en el archivo', (f) => f.licencias.txt, (f, v) => { f.licencias.txt = v; }, { ph: '46/0921' })] });
     P.push({ id: 'descanso', t: 'Descanso', ops: [OP('xxx', 'XXX XXX - ZZZ ZZZ'), OP('descanso', 'DESCANSO'), OP('vacia', 'Fila vacía'), OP('ninguno', 'No hay descanso')], leer: (f) => f.descanso.v, poner: (f, v) => { f.descanso.v = v; },
       ayuda: 'Cuenta como una pareja más, es la última del grupo A y no puntúa.', otros: [txt('txt', 'Texto que marca el descanso', (f) => f.descanso.txt, (f, v) => { f.descanso.txt = v; }, { ph: 'Bye' })] });
-    P.push({ id: 'final', t: '¿Es la clasificación final?', ops: [OP('si', 'Sí, es la final'), OP('no', 'No, es intermedia')], leer: (f) => (f.final ? 'si' : 'no'), poner: (f, v) => { f.final = v === 'si'; }, otros: null });
+    // Con varios archivos la pregunta va después, en la lista de partidas (una sola vez, y solo afecta a la más alta).
+    if (!(ctx && ctx.lote)) P.push({ id: 'final', t: '¿Es la clasificación final?', ops: [OP('si', 'Sí, es la final'), OP('no', 'No, es intermedia')], leer: (f) => (f.final ? 'si' : 'no'), poner: (f, v) => { f.final = v === 'si'; },
+      ayuda: ctx && ctx.k ? `El archivo llega hasta la partida ${ctx.k}.${ctx.ult > ctx.k ? ` Ya está publicada la partida ${ctx.ult}: esta se publica como intermedia, diga lo que diga esta casilla.` : ''}` : null, otros: null });
     P.push({ id: 'retiradas', t: 'Retiradas y abandonos', ops: [OP('no', 'El archivo no los marca'), OP('asterisco', 'Los marca con «*»'), OP('pr', 'Los marca con «(R)»'), OP('r', 'Los marca con «R»'), OP('ret', 'Los marca con «Ret.»')],
       leer: (f) => f.retiradas.v, poner: (f, v) => { f.retiradas.v = v; }, ayuda: 'Se busca junto al nombre de los jugadores.', otros: [txt('txt', 'Otra marca de retirada', (f) => f.retiradas.txt, (f, v) => { f.retiradas.txt = v; }, { ph: '[baja]' })], conLista: true });
     return P;
   }
   const CASOS_RET = [['10', 'Se retiró la pareja por causa mayor o avisando (caso 10)'], ['9', 'Abandonaron los dos, o se retiró la pareja entera sin avisar (caso 9)'], ['9J1', 'Abandonó o fue expulsado el jugador 1 (caso 9J1)'],
     ['9J2', 'Abandonó o fue expulsado el jugador 2 (caso 9J2)'], ['E', 'Jugó otra persona en su lugar y el titular sigue (caso E)']];
-  function pedirFormato(o) {
+  function pedirFormato(o, ctx) {
     const f = FM.detectar(o);
+    if (ctx && ctx.ult > ctx.k) f.final = false;      // ya hay publicada una partida posterior: viene marcada «No»
     E.modo = 'formato';
     E.fmt = { o, f, a: null, puntos: [], clave: '' };
-    const puntos = puntosDe(o);
+    const puntos = puntosDe(o, ctx);
     let num = 0, numJug = 0;
     const campos = puntos.map((p) => {
       p.numero = p.n === 'jug' ? (numJug = numJug || ++num) : ++num;
@@ -567,7 +572,8 @@
     });
     poner($('#lectura'), el('div', { class: 'formato', id: 'formato' },
       el('h3', { class: 'subtitulo' }, 'Comprobar el formato'),
-      el('p', { class: 'nota' }, `Así he entendido ${o.tipo === 'pdf' ? 'el PDF' : 'el Excel'}. Mira cada punto y cámbialo si no es así. Esto no se guarda: la próxima vez se pregunta otra vez.`),
+      el('p', { class: 'nota' }, (ctx && ctx.lote ? `Así he entendido los ${ctx.n} archivos (me fijo en el de la partida ${ctx.k}, el más completo; el mismo formato vale para todos).` : `Así he entendido ${o.tipo === 'pdf' ? 'el PDF' : 'el Excel'}.`)
+        + ' Mira cada punto y cámbialo si no es así. Esto no se guarda: la próxima vez se pregunta otra vez.'),
       campos,
       el('h4', { class: 'subtitulo' }, 'Las tres primeras filas'),
       el('p', { class: 'nota sin-margen' }, el('b', null, 'Así vienen en el archivo'), ':'), el('div', { class: 'tabla-caja sep-12', id: 'formato-crudo' }),
@@ -634,15 +640,123 @@
   async function aceptarFormato() {
     const c = E.fmt, a = c && c.a;
     if (!a || !a.r || a.fallos.length) return;
+    if (E.lote) { await aceptarFormatoLote(c); return; }
     E.tipo = c.o.destino;
     E.fmt = null;
+    E.destListo = null;                                           // lo publicado se vuelve a leer al revisar: pasó tiempo desde que se preguntó el formato
     await revisarResumen(null, a.r);
+  }
+
+  /* ---------- las partidas de un torneo de organizador: lo que ya está publicado y varios archivos a la vez ---------- */
+  // Cada archivo del organizador es la clasificación acumulada hasta una partida; el número no viene en el archivo: es el de ganadas + perdidas (r.datos.partidas).
+  const numPartida = (rs) => { const n = Number(rs && rs.datos.partidas); return Number.isInteger(n) && n >= 1 ? n : null; };
+  // Lectura con el formato que parece tener el archivo (sin preguntar): { rs, k, id }. rs null si no se lee.
+  function lecturaPrevia(r) {
+    let rs = null;
+    try { rs = r.tipo === 'hoja' ? RS.leer(r.wb) : FM.analizar(r.o, FM.detectar(r.o)).r; } catch (e) { rs = null; }
+    return { rs, k: rs ? numPartida(rs) : null, id: rs ? RS.identificador(rs.datos) : null };
+  }
+  // Índices, destino por defecto (la web si el torneo ya está en ella; si no, borradores) y lo que hay publicado de ese torneo en ese destino.
+  async function cargarDestino(id, ks) {
+    if (E.destListo !== id) {
+      const web = await M.leer('web', 'datos/indice.json'); E.indices.web = web ? web.json : null;
+      E.acceso.borr = await M.acceso('borr');
+      if (E.acceso.borr.ok) { const b = await M.leer('borr', 'datos/indice.json'); E.indices.borr = b ? b.json : null; }
+      E.dest = enWeb(id) ? 'web' : E.acceso.borr.ok ? 'borr' : null;
+      E.destListo = id;
+    }
+    E.pubRs = E.dest ? await estadoPublicado(id, E.dest, ks) : sinPub0;
+  }
+  const ultimaPublicada = (id) => Math.max(0, ...publicadas(E.pubRs || sinPub0, id).keys());
+  // Un solo archivo de Access o PDF: antes de preguntar el formato se mira qué hay publicado, para decir hasta qué partida llega y marcar «No» si ya hay una posterior.
+  async function formatoDeUno(r) {
+    const pre = lecturaPrevia(r);
+    let ctx = null;
+    if (pre.rs && pre.id && pre.k) {
+      try { await cargarDestino(pre.id, [pre.k]); ctx = { k: pre.k, ult: ultimaPublicada(pre.id) }; }
+      catch (e) { if (siCaduco(e)) return; E.destListo = null; ctx = { k: pre.k, ult: 0 }; }       // sin saber lo publicado: la revisión de después lo vuelve a intentar y lo dice
+    }
+    pedirFormato(r.o, ctx);
+  }
+  const MAX_LOTE = 16;
+  const TXT_TIPO = { campeonato: 'es un Excel de campeonato', ranking: 'es el Excel del ranking', columnas: 'parece una clasificación, pero sus columnas no son las que conozco (súbela sola y di dónde está cada dato)', otro: 'no es un archivo que la mesa publique', error: 'no se ha podido leer' };
+  const NOMBRE_VARIOS = { access: 'Excel de Access', pdf: 'PDF', hoja: 'Hoja de resumen' };
+  function bloquearLote(razones) {
+    Object.assign(E, { modo: null, lote: null, items: null, fmt: null });
+    for (const id of ['#paso-revision', '#paso-publicar']) $(id).hidden = true;
+    poner($('#lectura'), el('div', { id: 'lote-bloqueo' }, el('p', { class: 'nota caja' }, el('b', null, 'No se publica nada. '), razones.length > 1 ? 'Hay varios problemas:' : 'El problema:'),
+      el('ul', { class: 'vals' }, razones.map((t) => el('li', { class: 'bloquea' }, t))), el('p', { class: 'nota' }, 'Elige otra vez los archivos, todos de una misma clasificación de un organizador.')));
+  }
+  // Lo que impide publicar el lote entero: torneos distintos o dos archivos de la misma partida.
+  function comprobarLote(items) {
+    const out = [], listos = items.filter((i) => i.rs);
+    const ids = new Map();
+    for (const i of listos) { const id = RS.identificador(i.rs.datos); if (!ids.has(id)) ids.set(id, []); ids.get(id).push(i); }
+    if (ids.size > 1) out.push('Los archivos son de torneos distintos (el nombre o la fecha no coinciden): ' + [...ids.values()].map((g) => `«${g[0].rs.datos.nombre || 'sin nombre'}»${g[0].rs.datos.fecha ? ' del ' + aFechaEs(g[0].rs.datos.fecha) : ''} (${g.map((i) => i.nombre).join(', ')})`).join('; ') + '. Sube juntos solo los de un mismo torneo.');
+    const ks = new Map();
+    for (const i of listos) if (i.k) { if (!ks.has(i.k)) ks.set(i.k, []); ks.get(i.k).push(i); }
+    for (const [k, g] of ks) if (g.length > 1) out.push(`${enumerar(g.map((i) => i.nombre))} son de la misma partida, la ${k}. Cada partida solo puede venir en un archivo.`);
+    return out;
+  }
+  // Ordena por número de partida (no por el nombre ni por el orden en que se eligieron) y da a cada uno su clave.
+  function ordenarLote(items) {
+    items.sort((a, b) => (a.k || 1e9) - (b.k || 1e9) || a.nombre.localeCompare(b.nombre));
+    items.forEach((i, n) => { i.key = i.k ? String(i.k) : 'x' + n; });
+    return items;
+  }
+  const masAlto = (items) => items.filter((i) => i.rs && i.k).slice(-1)[0] || items[0];
+  async function leerLote(fs, aviso) {
+    if (fs.length > MAX_LOTE) { aviso(`Has elegido ${fs.length} archivos y el máximo son ${MAX_LOTE}: una partida por archivo.`); return; }
+    for (const f of fs) if (f.size > MAX_BYTES) { aviso(`«${f.name}» pesa ${Math.round(f.size / 1048576)} MB y es demasiado grande (el máximo son ${MAX_BYTES / 1048576} MB).`); return; }
+    if (!M.token.obtener()) { aviso('Primero pega el token de GitHub en el paso 1.'); return; }
+    poner($('#lectura'), el('p', { class: 'nota' }, `Mirando qué son los ${fs.length} archivos…`));
+    try { E.prog = await M.acceso('prog'); } catch (e) { if (siCaduco(e)) return; E.prog = { ok: false }; }
+    const items = [];
+    for (const f of fs) {
+      const bytes = new Uint8Array(await f.arrayBuffer()), r = await reconocer(bytes);
+      items.push({ nombre: f.name, bytes, tipo: r.tipo, o: r.o, wb: r.wb, motivo: r.motivo, fallos: [], rs: null, k: null });
+    }
+    const buenos = ['access', 'pdf', 'hoja'], tipos = [...new Set(items.map((i) => i.tipo))];
+    const razones = items.filter((i) => !buenos.includes(i.tipo)).map((i) => `«${i.nombre}» ${TXT_TIPO[i.tipo] || TXT_TIPO.otro}${i.tipo === 'error' && i.motivo ? ': ' + i.motivo : ''}.`);
+    if (!razones.length && tipos.length > 1) razones.push(`Hay archivos de distinto tipo (${tipos.map((t) => NOMBRE_VARIOS[t]).join(' y ')}). Sube juntos solo archivos del mismo tipo.`);
+    if (razones.length) { bloquearLote(razones); return; }
+    for (const i of items) {
+      const p = lecturaPrevia(i);
+      i.rs = p.rs; i.k = p.k;
+      if (!p.rs) i.fallos.push('No se ha podido leer con el formato que parece tener.'); else if (!p.k) i.fallos.push('No he podido deducir el número de partida de este archivo.');
+    }
+    const globales = comprobarLote(items);
+    if (globales.length) { bloquearLote(globales); return; }
+    ordenarLote(items);
+    E.lote = { items };
+    E.tipo = items[0].tipo;
+    const ref = masAlto(items);
+    if (E.tipo === 'hoja') { await revisarResumen(null, ref.rs, items); return; }
+    let ult = 0;
+    try { await cargarDestino(RS.identificador(ref.rs.datos), items.map((i) => i.k).filter(Boolean)); ult = ultimaPublicada(RS.identificador(ref.rs.datos)); } catch (e) { if (siCaduco(e)) return; E.destListo = null; }
+    pedirFormato(ref.o, { lote: true, n: items.length, k: ref.k, ult });
+  }
+  // «Está bien, seguir» del formato de un lote: se lee cada archivo con el formato confirmado y lo que no encaja se dice en su fila.
+  async function aceptarFormatoLote(c) {
+    const items = E.lote.items;
+    E.tipo = c.o.destino; E.fmt = null;
+    for (const it of items) {
+      const a = FM.analizar(it.o, c.f);
+      const vacia = !a.r || !(a.r.grupos && ((a.r.grupos.A || []).length + (a.r.grupos.B || []).length));      // ni una pareja leída: este archivo no encaja con el formato y no cuenta como un torneo aparte
+      it.rs = vacia ? null : a.r; it.k = it.rs ? numPartida(a.r) : null; it.fallos = [...a.fallos];
+      if (vacia && !it.fallos.length) it.fallos.push('No se ha podido leer con este formato.');
+      else if (it.rs && !it.k) it.fallos.push('No he podido deducir el número de partida de este archivo.');
+    }
+    const globales = comprobarLote(items);
+    if (globales.length) { bloquearLote(globales); return; }
+    ordenarLote(items);
+    await revisarResumen(null, masAlto(items).rs, items);
   }
 
   /* ---------- la copia del original en programas-domino ---------- */
   const motivoSinCopia = () => (!E.prog || !E.prog.ok ? 'el token no llega a programas-domino (hay que añadirlo en «Repository access»).'
     : !E.prog.push ? 'el token solo puede leer programas-domino (falta «Contents: Read and write»).'
-      : !AR.nombreValido(E.orig.nombre) ? 'el nombre del archivo no vale (más de 100 letras, o lleva barras, dos puntos, comillas, «?», «#» o «%», o empieza por un punto).' : '');
+      : !(copiasVarias() ? E.items.every((i) => AR.nombreValido(i.copia)) : AR.nombreValido(E.orig.nombre)) ? 'el nombre del archivo no vale (más de 100 letras, o lleva barras, dos puntos, comillas, «?», «#» o «%», o empieza por un punto).' : '');
   // Monta los campos de la copia. `guardar`: el archivo no se publica, solo se guarda, y hay que elegir categoría y escribir qué es.
   async function montarCopia(guardar, propuesta, sugerida) {
     const c = E.copia = { motivo: motivoSinCopia(), categoria: guardar ? (sugerida ? sugerida.categoria : '') : CARPETA_COPIA[E.tipo], existe: false, guardar };
@@ -656,7 +770,8 @@
       nota.className = 'nota sin-margen' + (c.motivo ? ' caja' : '');
       nota.textContent = c.motivo ? (guardar ? 'No se puede guardar: ' : 'No se guardará copia del original: ') + c.motivo
         : guardar ? (c.categoria ? `Se guarda en programas-domino (privado), en entregables/${ruta}.` : '')
-          : `Se guarda una copia del original en programas-domino (privado), en entregables/${ruta}.` + (c.existe ? ' Sustituye a la que ya hay.' : '');
+          : copiasVarias() ? `Se guarda una copia de cada original en programas-domino (privado), en entregables/${ruta.replace(/[^/]+$/, '')}, con la partida en el nombre.`
+            : `Se guarda una copia del original en programas-domino (privado), en entregables/${ruta}.` + (c.existe ? ' Sustituye a la que ya hay.' : '');
       cajaPisar.hidden = !(guardar && c.existe);
       actualizarBoton();
     };
@@ -688,8 +803,24 @@
     }
     return !c.motivo && !AR.descripcionValida(c.campos.desc.value) ? 'Escribe una descripción para la copia del original.' : '';
   }
-  const pasosCopia = () => (E.copia && !E.copia.motivo && E.copia.categoria ? M.planCopia(E.orig.bytes, E.orig.nombre, E.copia.categoria, E.copia.campos.desc.value) : { pasos: [], ruta: '' });
-  const conCopia = (final) => (E.copia && !E.copia.motivo && E.copia.categoria ? `${final} Copia del original guardada en programas-domino (entregables/${M.rutaCopia(E.copia.categoria, E.orig.nombre)}).` : final);
+  // Con varios archivos del organizador: una copia por cada partida marcada, con la partida en el nombre (así una no sustituye a la de otra aunque se llamen igual).
+  const copiasVarias = () => E.modo === 'resumen' && !!E.items && E.items.length > 1;
+  const hayCopia = () => !!E.copia && !E.copia.motivo && !!E.copia.categoria;
+  function pasosCopia() {
+    if (!hayCopia()) return { pasos: [], ruta: '' };
+    if (!copiasVarias()) return M.planCopia(E.orig.bytes, E.orig.nombre, E.copia.categoria, E.copia.campos.desc.value);
+    const base = AR.limpiarDescripcion(E.copia.campos.desc.value).replace(/\.$/, '');
+    const planes = itemsSel().map((i) => M.planCopia(i.bytes, i.copia, E.copia.categoria, `${base}, partida ${i.k}.`.slice(0, 200)));
+    return { pasos: planes.flatMap((x) => x.pasos), ruta: planes.map((x) => x.ruta).join(', ') };
+  }
+  const conCopia = (final) => (!hayCopia() ? final : copiasVarias() ? `${final} Copia de cada original guardada en programas-domino (entregables/${M.rutaCopia(E.copia.categoria, 'x').replace(/[^/]+$/, '')}).`
+    : `${final} Copia del original guardada en programas-domino (entregables/${M.rutaCopia(E.copia.categoria, E.orig.nombre)}).`);
+  // El nombre de la copia lleva la partida: «clasificacion.xlsx» de la partida 3 → «clasificacion_partida-03.xlsx».
+  function nombreCopia(nombre, k) {
+    if (!Number.isInteger(k) || k < 1) return nombre;
+    const m = /^(.*?)(\.[A-Za-z0-9]{1,5})?$/.exec(nombre), ext = m[2] || '', suf = `_partida-${String(k).padStart(2, '0')}`;
+    return m[1].slice(0, Math.max(1, 100 - ext.length - suf.length)).replace(/\s+$/, '') + suf + ext;
+  }
   const propuestaDe = (que) => `${que} de «${E.titulo || E.orig.nombre}».`;
 
   // La frase de antes de actuar: qué ha reconocido y qué va a hacer.
@@ -697,7 +828,8 @@
     access: () => 'el Excel de Access (el que exporta la clasificación)', pdf: () => 'el PDF «Clasificación Partida»' };
   function frase() {
     const c = E.copia, bloque = ['hoja', 'access', 'pdf'].includes(E.tipo), hayCopia = c && !c.motivo && c.categoria;
-    const que = E.titulo ? `${QUE[E.tipo]()}: «${E.titulo}»` : QUE[E.tipo]();
+    const que = copiasVarias() ? `${E.items.length} archivos: ${QUE[E.tipo]()} de «${E.titulo}», partidas ${enumerar(E.items.filter((i) => i.k).map((i) => i.k))}`
+      : E.titulo ? `${QUE[E.tipo]()}: «${E.titulo}»` : QUE[E.tipo]();
     const hace = E.dest === 'web' ? 'Voy a publicarlo en la web, cifrado' : E.dest === 'borr' ? 'Voy a guardarlo como borrador (privado)' : 'Elige abajo dónde guardarlo';
     const dest = hayCopia ? M.rutaCopia(c.categoria, E.orig.nombre).replace(/[^/]+$/, '') : '';
     return `He reconocido ${que}. ${hace}${hayCopia ? ` y a guardar una copia del original en programas-domino (entregables/${dest})` : ''}${bloque ? ' y a dejar listo el bloque para copiar al ranking' : ''}.`
@@ -726,6 +858,7 @@
 
   // Lo que no se publica (otro archivo, uno que no se reconoce o uno con errores): solo se guarda, con categoría y descripción obligatorias.
   async function ofrecerGuardar(motivo) {
+    if (E.archivo && E.orig && E.items) E.orig = { ...E.orig, nombre: E.archivo };       // solo guardar: con el nombre que tenía, sin la partida
     E.modo = 'guardar'; E.tipo = E.tipo || 'otro';
     poner($('#lectura'), el('p', { class: 'nota' }, motivo + ' No se publica nada. Si quieres, puedo guardarlo en programas-domino (privado): elige su categoría y escribe qué es.'));
     $('#paso-revision').hidden = true;
@@ -822,7 +955,12 @@
   async function cambiarDestino(d) {
     E.dest = d;
     if (E.modo === 'ranking') { pintarFrase(); pintarRanking(); return; }
-    if (E.modo === 'resumen') { pintarFrase(); pintarResumen(); return; }
+    if (E.modo === 'resumen') {
+      poner($('#lectura'), el('p', { class: 'nota' }, 'Comprobando lo que ya está publicado…'));
+      try { E.pubRs = await estadoPublicado(RS.identificador(E.rs.datos), d, E.items.map((i) => i.k).filter(Boolean)); } catch (e) { if (!siCaduco(e)) poner($('#lectura'), el('p', { class: 'nota caja' }, e.message)); return; }
+      E.sel = new Set(E.items.filter((i) => i.rs && i.k).map((i) => i.key)); E.confirmadasRs = new Set();
+      pintarFrase(); pintarResumen(); return;
+    }
     poner($('#lectura'), el('p', { class: 'nota' }, 'Comprobando lo que ya está publicado…'));
     try { E.pub = await estadoPublicado(E.json.torneo.id, d, E.partidas.map((p) => p.k)); } catch (e) { if (!siCaduco(e)) poner($('#lectura'), el('p', { class: 'nota caja' }, e.message)); return; }
     leido();
@@ -1125,16 +1263,17 @@
   /* ---------- la Hoja de resumen de un organizador (assets/resumen.js) ---------- */
   // Del mismo archivo salen dos cosas. A la web va un campeonato de parejas con solo Clasificación, sin licencias. El bloque para el ranking lleva
   // licencias: se copia al portapapeles en este ordenador y no se sube a ningún sitio.
-  async function revisarResumen(wb, rs) {
+  // items: las partidas que se ofrecen (un solo archivo, o los de un lote ya ordenados). Cada una: { key, k, nombre, bytes, rs, fallos, finalElegido }.
+  async function revisarResumen(wb, rs, items) {
     try {
       E.modo = 'resumen';
       E.rs = rs || RS.leer(wb);
+      E.items = items || [{ key: String(numPartida(E.rs) || 'x0'), k: numPartida(E.rs), nombre: E.orig.nombre, bytes: E.orig.bytes, rs: E.rs, fallos: [] }];
+      for (const i of E.items) { i.copia = nombreCopia(i.nombre, i.k); if (i.rs) i.finalElegido = i.rs.final !== false; }
+      E.sel = new Set(E.items.filter((i) => i.rs && i.k).map((i) => i.key)); E.finalLote = null;
       E.confirmadasRs = new Set();
       poner($('#lectura'), el('p', { class: 'nota' }, 'Comprobando lo que ya está publicado…'));
-      const web = await M.leer('web', 'datos/indice.json'); E.indices.web = web ? web.json : null;
-      E.acceso.borr = await M.acceso('borr');
-      if (E.acceso.borr.ok) { const b = await M.leer('borr', 'datos/indice.json'); E.indices.borr = b ? b.json : null; }
-      E.dest = enWeb(RS.identificador(E.rs.datos)) ? 'web' : E.acceso.borr.ok ? 'borr' : null;
+      await cargarDestino(RS.identificador(E.rs.datos), E.items.map((i) => i.k).filter(Boolean));
       await asegurarRanking();
       await cargarNombres();
     } catch (e) {
@@ -1144,15 +1283,42 @@
       return;
     }
     E.titulo = E.rs.datos.nombre || '';
+    const foco0 = E.items.find((i) => i.rs === E.rs) || E.items[0];
+    E.orig = { nombre: foco0.copia, bytes: foco0.bytes };           // la copia del original lleva la partida en el nombre
     await montarCopia(false, propuestaDe(NOMBRE_TIPO[E.tipo]));
     pintarFrase();
     pintarDestino();
     pintarResumen();
     $('#registro').hidden = true; $('#reintento').hidden = true; $('#resultado').hidden = true;
   }
+  // Lo que hay que avisar de una partida: lo que no encaja con el formato (F) y la validación de siempre, sabiendo qué partidas hay ya publicadas.
+  function valsDe(it) {
+    const f = it.fallos.map((msg) => ({ cod: 'F', gravedad: 'bloquea', msg }));
+    if (!it.rs) return f;
+    const id = RS.identificador(it.rs.datos);
+    return [...f, ...RS.validar(it.rs === E.rs ? rsConNombres() : it.rs, { indice: E.dest ? E.indices[E.dest] : E.indices.web, publicadas: [...publicadas(E.pubRs || sinPub0, id).keys(), ...Object.keys((E.pubRs || sinPub0).existentes).map(Number)] })];
+  }
+  const claveConf = (it, cod) => it.key + ':' + cod;
+  const esBloqueo = (x) => x.gravedad === 'bloquea';
+  const itemsSel = () => (E.items.length === 1 ? E.items.slice() : E.items.filter((i) => E.sel.has(i.key)).sort((a, b) => a.k - b.k));
+  const yaEsta = (it) => it.k && (publicadas(E.pubRs || sinPub0, RS.identificador(E.rs.datos)).has(it.k) || !!(E.pubRs || sinPub0).existentes[it.k]);
+  const ultPub = () => ultimaPublicada(RS.identificador(E.rs.datos));
+  // La partida más alta de las marcadas es la que se enseña abajo (clasificación, bloque del ranking, nombres). La final solo puede ser la más alta del lote y nunca una anterior a la última publicada.
+  function fijarFoco() {
+    const sel = itemsSel().filter((i) => i.rs), foco = sel.length ? sel[sel.length - 1] : masAlto(E.items);
+    E.rs = foco.rs;
+    const ult = ultPub(), alto = masAlto(E.items).k;
+    for (const i of E.items) if (i.rs) i.rs.final = (i.k < ult || (E.items.length > 1 && i.k !== alto)) ? false : E.items.length > 1 ? (E.finalLote === null ? !(ult > alto) : E.finalLote) : i.finalElegido;
+    return foco;
+  }
   function valsResumen() {
     const id = RS.identificador(E.rs.datos);
-    const v = RS.validar(rsConNombres(), { indice: E.dest ? E.indices[E.dest] : E.indices.web });
+    const v = (E.items.find((i) => i.rs === E.rs) || { vals: valsDe({ rs: E.rs, fallos: [] }) }).vals.slice();
+    if (E.items.length > 1) {
+      const sel = new Set(itemsSel().map((i) => i.k)), pub = publicadas(E.pubRs || sinPub0, id), faltan = [];
+      for (let n = 1; n < Math.max(0, ...sel); n++) if (!sel.has(n) && !pub.has(n) && !(E.pubRs || sinPub0).existentes[n]) faltan.push(n);
+      if (faltan.length) v.push({ cod: 'L01', gravedad: 'avisa', msg: `${faltan.length === 1 ? 'Falta la partida' : 'Faltan las partidas'} ${enumerar(faltan)}: ni se ${faltan.length === 1 ? 'sube' : 'suben'} ahora ni ${faltan.length === 1 ? 'está publicada' : 'están publicadas'}. La web no ${faltan.length === 1 ? 'la' : 'las'} tendrá.` });
+    }
     if (E.dest === 'borr' && enWeb(id)) v.push({ cod: 'M01', gravedad: 'avisa', msg: 'Este campeonato ya está en la web. El borrador es una copia aparte: la web no cambia hasta que lo publiques.' });
     if (E.dest === 'web' && !enWeb(id)) v.push({ cod: 'M02', gravedad: 'avisa', msg: 'Este campeonato todavía no está en la web: se publica ahora y lo ve todo el mundo.' });
     return v;
@@ -1473,19 +1639,62 @@
   }
   // En la vista previa del PDF, los nombres como vienen (el PDF no separa nombre y apellidos); en la Hoja, el nombre corto.
   const nombreVista = (p, id, pdf) => (!p ? '#' + id : pdf ? [[p.j1_nombre, p.j1_apellido1], [p.j2_nombre, p.j2_apellido1]].map((x) => x.join(' ')).join(' - ') : p.corto || '#' + id);
-  function pintarResumen() {
-    const d = E.rs.datos;
-    E.valsRs = valsResumen();
-    const bloquea = E.valsRs.some((x) => x.gravedad === 'bloquea');
-    const lista = E.valsRs.map((x) => {
+  // Las avisos de una partida; los que piden confirmar llevan su casilla (la clave incluye la partida: cada una se confirma por separado).
+  function listaValsRs(it, vals) {
+    const lista = vals.map((x) => {
       if (x.gravedad === 'confirma') {
-        const c = el('input', { type: 'checkbox', checked: E.confirmadasRs.has(x.cod) });
-        c.addEventListener('change', () => { c.checked ? E.confirmadasRs.add(x.cod) : E.confirmadasRs.delete(x.cod); actualizarBotonResumen(); });
+        const clave = claveConf(it, x.cod), c = el('input', { type: 'checkbox', checked: E.confirmadasRs.has(clave) });
+        c.addEventListener('change', () => { c.checked ? E.confirmadasRs.add(clave) : E.confirmadasRs.delete(clave); actualizarBotonResumen(); });
         return el('li', { class: 'confirma' }, el('label', null, c, el('span', null, el('span', { class: 'cod' }, x.cod), x.msg + ' ', el('b', null, 'Marca la casilla si quieres seguir.'))));
       }
       return el('li', { class: x.gravedad }, el('span', { class: 'cod' }, x.cod), el('b', null, ETIQ[x.gravedad] + ': '), x.msg);
     });
     if (!lista.length) lista.push(el('li', { class: 'ok' }, 'Todo en orden: no hay nada que avisar.'));
+    return lista;
+  }
+  // «Partidas N, M de «nombre». Ya publicadas: … Se añaden … Se sustituyen …»: lo que ha entendido el panel, antes de publicar.
+  function entendidoUI() {
+    const id = RS.identificador(E.rs.datos), pub = [...new Set([...publicadas(E.pubRs || sinPub0, id).keys(), ...Object.keys((E.pubRs || sinPub0).existentes).map(Number)])].sort((a, b) => a - b);
+    const sel = itemsSel().filter((i) => i.k), ks = sel.map((i) => i.k), nuevas = ks.filter((k) => !pub.includes(k)), cambian = ks.filter((k) => pub.includes(k));
+    const partes = [`${ks.length > 1 ? 'Partidas' : 'Partida'} ${ks.length ? enumerar(ks) : '—'} de «${E.rs.datos.nombre || 'sin nombre'}».`, `Ya publicadas: ${pub.length ? enumerar(pub) : 'ninguna'}.`];
+    if (nuevas.length) partes.push(`${nuevas.length > 1 ? 'Se añaden las partidas' : 'Se añade la partida'} ${enumerar(nuevas)}.`);
+    if (cambian.length) partes.push(`${cambian.length > 1 ? 'Se sustituyen las partidas' : 'Se sustituye la partida'} ${enumerar(cambian)}.`);
+    if (!ks.length) partes.push('No hay ninguna partida marcada.');
+    const ult = Math.max(0, ...pub);
+    if (ks.length && ult > Math.max(...ks)) partes.push(`La web sigue enseñando la partida ${ult}, la más reciente: su clasificación no cambia.`);
+    return el('p', { class: 'nota caja', id: 'entendido' }, partes.join(' '));
+  }
+  // Con varios archivos: una casilla por partida (archivo, número, si se añade o se sustituye y sus avisos) y la pregunta de la clasificación final, una sola vez.
+  function loteUI() {
+    if (E.items.length < 2) return null;
+    const ult = ultPub(), alto = masAlto(E.items).k, defecto = !(ult > alto), si = E.finalLote === null ? defecto : E.finalLote;
+    const filas = E.items.map((it) => {
+      const bloq = it.vals.some(esBloqueo);
+      const c = el('input', { type: 'checkbox', 'data-k': it.key, checked: E.sel.has(it.key) && !bloq, disabled: bloq });
+      c.addEventListener('change', () => { c.checked ? E.sel.add(it.key) : E.sel.delete(it.key); pintarResumen(); const x = document.querySelector(`input[data-k="${it.key}"]`); if (x) x.focus(); });
+      return el('li', { class: 'partida', 'data-k': it.key },
+        el('label', { class: 'opcion' }, c, el('span', null, el('b', null, it.k ? `Partida ${it.k}` : 'Partida sin número'), ` · ${it.nombre} · `,
+          el('span', { class: 'lote-que' }, bloq ? 'no se puede publicar' : yaEsta(it) ? 'se sustituye' : 'se añade'))),
+        el('ul', { class: 'vals' }, listaValsRs(it, it.vals)));
+    });
+    const radio = (v, t, dis) => { const r = el('input', { type: 'radio', name: 'lote-final', id: 'lote-final-' + v, value: v, checked: (si ? 'si' : 'no') === v, disabled: !!dis });
+      r.addEventListener('change', () => { if (r.checked) { E.finalLote = v === 'si'; pintarResumen(); const x = $('#lote-final-' + v); if (x) x.focus(); } });
+      return el('div', { class: 'op-f' }, el('label', { for: 'lote-final-' + v }, r, ' ', t)); };
+    return [el('fieldset', { class: 'destino', id: 'lote' }, el('legend', null, 'Qué partidas subir'), el('ul', { class: 'partidas' }, filas)),
+      el('fieldset', { class: 'punto', id: 'lote-pregunta' }, el('legend', null, '¿Es la clasificación final?'),
+        el('p', { class: 'nota sin-margen' }, `Los archivos llegan hasta la partida ${alto}. La respuesta solo vale para esa; las demás se publican como intermedias.`
+          + (ult > alto ? ` Ya está publicada la partida ${ult}: esta tanda se publica como intermedia.` : '')),
+        el('div', { class: 'ops-f' }, radio('si', 'Sí, es la final', ult > alto), radio('no', 'No, es intermedia')))];
+  }
+  function pintarResumen() {
+    fijarFoco();
+    for (const it of E.items) it.vals = valsDe(it);
+    if (E.items.length > 1) for (const it of E.items) if (it.vals.some(esBloqueo)) E.sel.delete(it.key);      // lo que no se puede publicar queda desmarcado
+    const d = E.rs.datos;
+    E.valsRs = valsResumen();
+    const varios = E.items.length > 1, generales = varios ? E.valsRs.filter((x) => ['M01', 'M02', 'L01'].includes(x.cod)) : E.valsRs;      // con varios, los avisos de cada partida van en su fila
+    const bloquea = generales.some(esBloqueo) || (varios && !itemsSel().length);
+    const lista = generales.length || !varios ? listaValsRs(E.items.find((i) => i.rs === E.rs) || E.items[0], generales) : [];
     let vista = null;
     const pdf = E.rs.origen === 'pdf', deAccess = !!E.rs.origen;    // del informe de Access (PDF o Excel): el nombre sale como viene
     if (!bloquea) {
@@ -1505,7 +1714,7 @@
     poner($('#revision'),
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
         cuadro(E.rs.grupos.A.length + E.rs.grupos.B.length, 'parejas'), cuadro(E.rs.grupos.B.length ? 'Con grupo B' : 'Sin grupo B', 'grupos')),
-      el('ul', { class: 'vals' }, lista),
+      entendidoUI(), loteUI(), lista.length ? el('ul', { class: 'vals' }, lista) : null,
       el('p', { class: 'nota sep-12' }, (pdf ? 'Es el PDF de la clasificación de un organizador.' : deAccess ? 'Es el Excel exportado de Access por un organizador.' : 'Es la Hoja de resumen de un organizador.') + ' A la web sube un campeonato de parejas con solo la clasificación, sin licencias. El bloque para el ranking sale abajo.'), vista);
     $('#paso-revision').hidden = false;
     $('#paso-publicar').hidden = false;
@@ -1513,32 +1722,38 @@
     actualizarBotonResumen();
   }
   function actualizarBotonResumen() {
-    const v = E.valsRs || [];
-    const bloquea = v.some((x) => x.gravedad === 'bloquea'), falta = v.some((x) => x.gravedad === 'confirma' && !E.confirmadasRs.has(x.cod));
-    $('#publicar').textContent = E.dest === 'borr' ? 'Guardar como borrador' : 'Publicar en la web';
-    $('#guardar-solo').hidden = !bloquea;
+    const sel = itemsSel(), varios = E.items.length > 1;
+    const bloquea = varios ? (E.valsRs || []).some(esBloqueo) || sel.some((i) => (i.vals || []).some(esBloqueo)) : (E.valsRs || []).some(esBloqueo);
+    const falta = sel.some((i) => (i.vals || []).some((x) => x.gravedad === 'confirma' && !E.confirmadasRs.has(claveConf(i, x.cod))));
+    $('#publicar').textContent = (E.dest === 'borr' ? 'Guardar como borrador' : 'Publicar en la web') + (varios && sel.length > 1 ? ` (${sel.length} partidas)` : '');
+    $('#guardar-solo').hidden = !bloquea || varios;
     const fc = faltaDeCopia();
     const mal = nombresEscritosMal();
-    $('#publicar').disabled = !E.dest || bloquea || falta || !!fc || mal;
-    $('#pub-nota').textContent = mal ? 'Corrige el nombre que has escrito en «Nombres de los jugadores».' : !E.dest ? 'Elige dónde guardarlo.' : bloquea ? (E.rs && E.rs.origen ? 'Hay algo en rojo en el archivo del organizador. Pide que lo corrija o que lo exporte otra vez y vuelve a elegirlo, o guarda solo el archivo.' : 'Corrige lo que se marca en rojo en la Hoja de resumen, guárdala y elígela otra vez, o guarda solo el archivo.') : falta ? 'Marca las casillas para poder publicar.' : fc;
+    $('#publicar').disabled = !E.dest || bloquea || falta || !!fc || mal || (varios && !sel.length);
+    $('#pub-nota').textContent = varios && !sel.length ? 'Marca al menos una partida.' : mal ? 'Corrige el nombre que has escrito en «Nombres de los jugadores».' : !E.dest ? 'Elige dónde guardarlo.' : bloquea ? (E.rs && E.rs.origen ? 'Hay algo en rojo en el archivo del organizador. Pide que lo corrija o que lo exporte otra vez y vuelve a elegirlo, o guarda solo el archivo.' : 'Corrige lo que se marca en rojo en la Hoja de resumen, guárdala y elígela otra vez, o guarda solo el archivo.') : falta ? 'Marca las casillas para poder publicar.' : fc;
   }
   async function publicarResumen() {
     const boton = $('#publicar');
     const clave = E.dest, ahora = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const j = { ...RS.construir(rsConNombres(), null), publicado: ahora }, id = j.torneo.id, nn = String(j.jornada.numero).padStart(2, '0');
-    const msg = `${clave === 'web' ? 'Publicar' : 'Borrador'} ${id}: clasificación ${E.rs && E.rs.final === false ? 'intermedia' : 'final'}`;
+    const sel = itemsSel().filter((i) => i.rs && i.k);
+    if (!sel.length) return;
+    // Cada partida es un archivo propio; actual.json e indice.json se escriben una sola vez, al final (planExcel). Si la más alta es anterior a la última publicada, actual.json solo apunta las jornadas.
+    const js = sel.map((i) => ({ ...RS.construir(i.rs === E.rs ? rsConNombres() : i.rs, null), publicado: ahora }));
+    const id = js[0].torneo.id, ultimo = js[js.length - 1];
+    const act = E.pubRs && E.pubRs.actual;
+    const esReciente = !act || act.torneo.id !== id || ultimo.jornada.numero >= act.jornada.numero;
     const plan = planNombres();
     boton.disabled = true;
-    const pasos = [
-      { txt: `Escribir jornada_${nn}.json`, fn: () => M.poner(clave, `datos/${id}/jornada_${nn}.json`, C.aTexto(j), msg) },
-      { txt: 'Escribir actual.json', fn: () => M.poner(clave, `datos/${id}/actual.json`, C.aTexto(C.conJornadas(j, [{ numero: j.jornada.numero, completa: true, publicado: ahora }])), msg) },
-      { txt: 'Escribir indice.json', fn: async () => { const i = await M.leer(clave, 'datos/indice.json'); await M.poner(clave, 'datos/indice.json', C.aTexto(C.indiceNuevo(i && i.json, j)), msg); } },
-    ];
-    const final = clave === 'web' ? 'Publicado. La web lo mostrará en uno o dos minutos.' : 'Guardado como borrador. Solo lo ves tú, con el token de este navegador.';
-    const ok = await correr([...pasos, ...pasosNombres(plan), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
+    const varias = js.length > 1, lista = enumerar(js.map((j) => j.jornada.numero));
+    const final = clave === 'web'
+      ? (esReciente ? (varias ? `Publicadas las partidas ${lista}. La web las mostrará en uno o dos minutos.` : 'Publicado. La web lo mostrará en uno o dos minutos.')
+        : (varias ? `Publicadas las partidas ${lista}. Eran anteriores a la última publicada: la clasificación que ve la web no ha cambiado.` : 'Publicado. Era una partida anterior a la última publicada: la clasificación que ve la web no ha cambiado.'))
+      : (varias ? `Guardadas las partidas ${lista} como borrador. Solo las ves tú, con el token de este navegador.` : 'Guardado como borrador. Solo lo ves tú, con el token de este navegador.');
+    const ok = await correr([...planExcel(clave, js, esReciente), ...pasosNombres(plan), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
       refrescarArchivos();
       poner($('#resultado'), el('a', { href: clave === 'web' ? `torneo.html?t=${encodeURIComponent(id)}` : `torneo.html?t=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' }, clave === 'web' ? 'Abrir el campeonato en la web' : 'Ver el borrador'));
       $('#resultado').hidden = false;
+      if (varias) { E.pubRs = await estadoPublicado(id, clave, E.items.map((i) => i.k).filter(Boolean)).catch(() => E.pubRs); pintarResumen(); boton.disabled = true; }      // la lista pasa a decir «se sustituye»
       desplegar(clave);
       await cargarTorneos();
     });
