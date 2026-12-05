@@ -1947,7 +1947,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       await pg.check('input[name=destino][value=borr]');
       await pg.click('#publicar');
       await pg.waitForSelector('#registro:has-text("Copia del original guardada")');
-      assert(copiaDe(api, 'del_arbitro/torneos/access-unico.xlsx').equals(fs.readFileSync(path.join(tmp, 'access-unico.xlsx'))));
+      assert(copiaDe(api, 'del_arbitro/torneos/access-unico_partida-07.xlsx').equals(fs.readFileSync(path.join(tmp, 'access-unico.xlsx'))));
       assert(!JSON.stringify(api.json('borr', 'datos/torneo-de-access-de-ejemplo-2026-11-22/actual.json')).includes('5553'), 'las licencias no van a lo publicado');
       assert(soloDatos(api));
       bien('access: publica la clasificación sin licencias y guarda copia del original en torneos/');
@@ -2041,7 +2041,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       await pg.check('input[name=destino][value=borr]');
       await pg.click('#publicar');
       await pg.waitForSelector('#registro:has-text("Copia del original guardada")');
-      assert(copiaDe(api, 'del_arbitro/torneos/clasif-unico.pdf').equals(fs.readFileSync(path.join(tmp, 'clasif-unico.pdf'))));
+      assert(copiaDe(api, 'del_arbitro/torneos/clasif-unico_partida-07.pdf').equals(fs.readFileSync(path.join(tmp, 'clasif-unico.pdf'))));
       bien('pdf: se publica y la copia del PDF original (con sus nombres) va a programas-domino');
       await ctx.close();
     }
