@@ -5,6 +5,8 @@ const assert = require('assert');
 const crypto = require('crypto');
 globalThis.Cifra = require('../assets/cifra.js');
 globalThis.Contrato = require('../assets/contrato.js');
+globalThis.Persona = require('../assets/persona.js');
+globalThis.Nombres = require('../assets/nombres.js');
 const M = require('../assets/mesa.js');
 const C = globalThis.Contrato;
 

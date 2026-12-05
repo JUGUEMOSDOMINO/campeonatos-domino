@@ -12,23 +12,24 @@
 <link rel="stylesheet" href="assets/estilo.css?v=20261128c">
 <script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
 <script src="assets/contrato.js?v=20261128c" defer></script>
-<script src="assets/ranking.js?v=20261128c" defer></script>
+<script src="assets/persona.js?v=20261205f" defer></script>
+<script src="assets/ranking.js?v=20261205f" defer></script>
 <script src="assets/resumen.js?v=20261205a" defer></script>
 <script src="assets/formato.js?v=20261128c" defer></script>
 <script src="assets/clasifpdf.js?v=20261128c" defer></script>
 <script src="assets/clasifaccess.js?v=20261128c" defer></script>
 <script src="assets/columnas.js?v=20261128c" defer></script>
 <script src="assets/leerpdf.js?v=20261128c" defer></script>
-<script src="assets/nombres.js?v=20261128c" defer></script>
+<script src="assets/nombres.js?v=20261205f" defer></script>
 <script src="assets/partidas.js?v=20261128c" defer></script>
 <script src="assets/palabras.js?v=20261128c" defer></script>
 <script src="assets/cifra.js?v=20261128c" defer></script>
-<script src="assets/mesa.js?v=20261205c" defer></script>
+<script src="assets/mesa.js?v=20261205f" defer></script>
 <script src="assets/extras.js?v=20261205a" defer></script>
 <script src="assets/web.js?v=20261205a" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
 <script src="assets/archivos.js?v=20261128c" defer></script>
-<script src="assets/publicar.js?v=20261205b" defer></script>
+<script src="assets/publicar.js?v=20261205f" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -88,14 +89,23 @@
     <div id="archivos-lista" class="categorias-archivos"></div>
   </section>
 
+  <section class="paso" id="paso-nombres" aria-labelledby="t-nombres">
+    <h2 id="t-nombres">6. Nombres y jugadores</h2>
+    <p class="nota">Cada jugador tiene un código interno, que no sale del archivo de nombres. Aquí revisas los campeonatos que ya están en la web: quién es cada jugador y con qué nombre sale.</p>
+    <div class="acciones sin-margen"><button class="boton sec" id="revisar-publicados" type="button">Revisar nombres de los campeonatos publicados</button></div>
+    <div id="revision-nombres" class="sep-10" aria-live="polite"></div>
+    <pre class="registro" id="nombres-registro" hidden></pre>
+    <div class="acciones" id="nombres-reintento" hidden></div>
+  </section>
+
   <section class="paso" id="paso-revision" aria-labelledby="t-rev" hidden>
-    <h2 id="t-rev">6. Destino y revisión</h2>
+    <h2 id="t-rev">7. Destino y revisión</h2>
     <fieldset class="destino" id="destino"></fieldset>
     <div id="revision"></div>
   </section>
 
   <section class="paso" id="paso-publicar" aria-labelledby="t-pub" hidden>
-    <h2 id="t-pub">7. Confirmar</h2>
+    <h2 id="t-pub">8. Confirmar</h2>
     <div id="copia"></div>
     <div id="nombres-plan" aria-live="polite"></div>
     <div class="acciones"><button class="boton" id="publicar" type="button" disabled>Publicar en la web</button><button class="boton sec" id="guardar-solo" type="button" hidden>Guardar solo el archivo</button><button class="boton sec" id="cancelar" type="button">Cancelar</button><span id="pub-nota" class="nota sin-margen"></span></div>

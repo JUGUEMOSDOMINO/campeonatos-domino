@@ -1,10 +1,12 @@
-/* Contrato de datos 1.5, tipo «ranking» (Ranking FVD Jaume I): lee la hoja WEB del Excel del ranking, valida (VR0 a VR6) y
+/* Contrato de datos 1.6, tipo «ranking» (Ranking FVD Jaume I): lee la hoja WEB del Excel del ranking, valida (VR0 a VR6) y
    construye el JSON. Es el mismo que escribe tools/ranking/web_export.py de programas-domino. No toca el contrato 1.0 de
    los campeonatos (assets/contrato.js). Sin dependencias del navegador: lo usan publicar.html y las pruebas en Node.
    Es el único JSON que lleva licencias, y a la web solo sube cifrado (assets/mesa.js). */
 (function (raiz) {
   'use strict';
 
+  // 1.6: cada jugador puede llevar `apellido2` (el segundo apellido, tal como viene en la hoja Jugadores del Excel: el ranking enseña «nombre apellido1 apellido2» como lo manda la Federación) y `codigo` (su código de persona,
+  // 9 caracteres sin guiones: assets/persona.js). Los dos son opcionales y los pone el panel al publicar; un ranking 1.5 (sin ellos) se ve igual.
   // 1.5: cada jugador puede llevar `otros_nombres`: las otras formas en que se registró (distintas del nombre que sale en el ranking), [{ nombre, campeonatos: [...] }], tal como se registró (con segundo apellido si lo puso), nunca «no federado». Es opcional: un ranking 1.4 (sin el campo) se ve igual. Lo añade el panel al publicar (assets/nombres.js); la hoja WEB del Excel no lo trae.
   // 1.4: cada jugador lleva `abandonos`: los torneos (posición en `torneos`, desde 0) en que no puntuó por abandono o expulsión (caso 9 del reglamento). Es opcional al leer: los rankings ya
   // publicados en 1.3 no lo traen y se ven igual. Su compañero, que no abandonó, puntúa con normalidad.
@@ -21,6 +23,7 @@
   const NT = 20, COL_TOR = 3, COL_RK = 11, COL_PUNTOS = 25, COL_ABANDONOS = 45, FILA_MAX = 603; // D, L, Z y AT (base 0); 600 jugadores
   const MAX_OTROS = 20;
   const LIC = /^46\/ \d{4}$/;
+  const P = typeof module !== 'undefined' && module.exports ? require('./persona.js') : raiz.Persona;
   const ID = /^[a-z0-9][a-z0-9-]{2,59}$/;
 
   const letra = (c) => { let s = ''; c++; while (c > 0) { const r = (c - 1) % 26; s = String.fromCharCode(65 + r) + s; c = Math.floor((c - 1) / 26); } return s; };
@@ -29,7 +32,7 @@
   // La hoja WEB es la del ranking si A1 dice 1.2, 1.3 o 1.4 y su META, tipo «ranking».
   function es(hoja) {
     const v = (a) => { const x = hoja && hoja[a]; return x ? String(x.v).trim() : ''; };
-    return ['1.2', '1.3', '1.4', '1.5'].includes(v('A1')) && v('A6') === 'tipo' && v('B6') === 'ranking';
+    return ['1.2', '1.3', '1.4', '1.5', '1.6'].includes(v('A1')) && v('A6') === 'tipo' && v('B6') === 'ranking';
   }
 
   function leer(hoja) {
@@ -86,7 +89,7 @@
     pub = pub || {};
     const v = [], d = r.doc, t = d.torneo;
     const add = (cod, msg) => v.push({ cod, gravedad: 'bloquea', msg });
-    if (!['1.4', '1.5'].includes(d.version) || t.tipo !== 'ranking') add('VR0', 'Esta hoja WEB no es la del Excel del ranking (versión 1.4). Pide el Excel del ranking actualizado.');
+    if (!['1.4', '1.5', '1.6'].includes(d.version) || t.tipo !== 'ranking') add('VR0', 'Esta hoja WEB no es la del Excel del ranking (versión 1.4). Pide el Excel del ranking actualizado.');
     if (r.estructura.length) add('VR0', `La hoja WEB no tiene el formato esperado: mira la celda ${r.estructura[0]}.`);
     if (r.celdasError.length) add('VR0', `Hay un error en la hoja WEB, en la celda ${r.celdasError[0]}${r.celdasError.length > 1 ? ' y otras ' + (r.celdasError.length - 1) : ''}.`);
     if (!ID.test(t.id || '')) add('VR0', 'El identificador del ranking no vale. Usa solo letras minúsculas, números y guiones (de 3 a 60 caracteres), en la hoja INICIO.');
@@ -94,7 +97,7 @@
       const e = pub.indice && (pub.indice.torneos || []).find((x) => x.id === t.id);
       if (e && e.tipo !== 'ranking') add('VR0', 'El identificador del ranking ya lo usa un campeonato. Cambia el de la hoja INICIO.');
       const palabras = new Set();
-      for (const f of d.ranking) for (const x of [f.nombre, f.apellido1]) for (const w of sinTilde(x).split(/[^a-zñ]+/)) if (w.length >= 3) palabras.add(w);
+      for (const f of d.ranking) for (const x of [f.nombre, f.apellido1, f.apellido2]) for (const w of sinTilde(x).split(/[^a-zñ]+/)) if (w.length >= 3) palabras.add(w);
       const delata = t.id.split('-').filter((x) => palabras.has(x));
       if (delata.length) add('VR0', `El identificador del ranking (${t.id}) lleva «${delata[0]}», que es el nombre o el apellido de un jugador. Las carpetas de la web no se cifran: cámbialo en la hoja INICIO.`);
     }
@@ -102,7 +105,9 @@
       const n = i + 1;
       if (f.puntos.length !== d.torneos.length) add('VR0', `Fila ${n}: no hay una columna de puntos por torneo.`);
       for (const k of ['licencia', 'licencia_ant']) if (f[k] != null && !LIC.test(String(f[k]))) add('VR1', `Fila ${n}: la licencia no tiene la forma «46/ 0000».`);
-      for (const k of ['nombre', 'apellido1', 'asociacion']) { const x = f[k]; if (x != null && (/\d|@/.test(String(x)) || String(x).length > 60)) add('VR2', `Fila ${n}: el nombre, el apellido o la asociación lleva cifras, «@» o más de 60 letras.`); }
+      for (const k of ['nombre', 'apellido1', 'apellido2', 'asociacion']) { const x = f[k]; if (x != null && (/\d|@/.test(String(x)) || String(x).length > 60)) add('VR2', `Fila ${n}: el nombre, el apellido o la asociación lleva cifras, «@» o más de 60 letras.`); }
+      if (f.codigo !== undefined && !P.esCodigo(f.codigo)) add('VR0', `Fila ${n}: el código de persona no tiene la forma esperada.`);
+      if (f.apellido2 !== undefined && typeof f.apellido2 !== 'string') add('VR0', `Fila ${n}: el segundo apellido no es un texto.`);
       if (f.otros_nombres !== undefined) {
         const o = f.otros_nombres, txt = (x, max) => typeof x === 'string' && x.length <= max;
         if (!Array.isArray(o) || o.length > MAX_OTROS || !o.every((x) => x && typeof x === 'object' && Object.keys(x).sort().join() === 'campeonatos,nombre' && txt(x.nombre, 400) && x.nombre !== '' && Array.isArray(x.campeonatos) && x.campeonatos.length <= MAX_OTROS && x.campeonatos.every((c) => txt(c, 120))))
