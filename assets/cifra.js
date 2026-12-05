@@ -89,7 +89,13 @@
   function guardarQuien(torneo, id) { try { raiz.localStorage.setItem(QUIEN + torneo, String(+id)); return true; } catch (e) { return false; } }
   function olvidarQuien(torneo) { try { raiz.localStorage.removeItem(QUIEN + torneo); } catch (e) { /* nada */ } }
 
+  // «Soy yo» de toda la web: solo el código de persona (9 caracteres, nunca nombres ni licencias), en este navegador y sin cookies. Si el navegador lo impide, no pasa nada.
+  const YO = 'tumesa.yo', CODIGO_YO = /^[2-9A-HJKMNP-Z]{9}$/;
+  function yoGuardado() { try { const v = raiz.localStorage.getItem(YO); return CODIGO_YO.test(v) ? v : null; } catch (e) { return null; } }
+  function guardarYo(codigo) { if (!CODIGO_YO.test(codigo)) return false; try { raiz.localStorage.setItem(YO, codigo); return true; } catch (e) { return false; } }
+  function olvidarYo() { try { raiz.localStorage.removeItem(YO); } catch (e) { /* nada */ } }
+
   const Cifra = { ITERACIONES, MIN_CARACTERES, esSobre, esSobreTexto, cifrar, descifrar, cifrarTexto, descifrarTexto, crearClaveJson, abrir, comprobar, claveJsonValido,
-    exportar, importar, frase, contrasenaValida, guardarClave, cargarClave, olvidarClave, hayClaveGuardada, quienGuardado, guardarQuien, olvidarQuien, guardarPendiente, cargarPendiente, olvidarPendiente, get PALABRAS() { return lista(); } };
+    exportar, importar, frase, contrasenaValida, guardarClave, cargarClave, olvidarClave, hayClaveGuardada, quienGuardado, guardarQuien, olvidarQuien, yoGuardado, guardarYo, olvidarYo, guardarPendiente, cargarPendiente, olvidarPendiente, get PALABRAS() { return lista(); } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Cifra; else raiz.Cifra = Cifra;
 })(typeof window !== 'undefined' ? window : globalThis);

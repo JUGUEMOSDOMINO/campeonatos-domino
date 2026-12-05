@@ -568,9 +568,9 @@ fieldset.punto { border: 1px solid var(--linea); border-radius: var(--radio); ma
 .nom-grupo legend { font-weight: 700; padding: 0; max-width: 100%; overflow-wrap: anywhere; }
 .nom-op { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; min-width: 0; }
 .nom-op input[type=radio] { margin-top: 5px; flex: none; }
-.personas { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
-.personas li { min-width: 0; }
-.personas .boton { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.personas-lista { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.personas-lista li { min-width: 0; }
+.personas-lista .boton { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .persona-fila select { max-width: 100%; min-width: 0; }
 #persona-buscar { flex: 1 1 14rem; min-width: 0; max-width: 100%; }
 .codigo { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; overflow-wrap: anywhere; }
@@ -669,3 +669,11 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .rk tr.encontrada td { background-color: var(--papel); background-image: linear-gradient(var(--marca-suave), var(--marca-suave)); box-shadow: inset 0 3px 0 var(--marca), inset 0 -3px 0 var(--marca); }
 .persona h3 mark, .persona .quizas { overflow-wrap: anywhere; }
 .personas .aviso .quizas, .personas .buscar-mas { margin-top: 8px; }
+
+/* «Soy yo»: el botón va junto al nombre (portada y ficha completa) y baja a la línea de abajo si no cabe; nada se corta desde 320 px */
+.persona-cab, .ficha-titulo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; }
+.persona-cab h3, .ficha-titulo h2 { margin: 0 0 6px; min-width: 0; overflow-wrap: anywhere; flex: 1 1 10rem; }
+.soy-yo { min-width: 0; max-width: 100%; margin-bottom: 6px; }
+.pregunta-yo { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--linea); border-radius: var(--radio); min-width: 0; }
+.pregunta-yo[hidden] { display: none; }
+.pregunta-yo .elige-yo { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
