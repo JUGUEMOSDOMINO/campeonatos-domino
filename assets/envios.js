@@ -33,15 +33,20 @@
   const CANONICO = /^J\|(2-0|2-1|1-2|0-2)\|(\d{1,4})-(\d{1,4})$/;
   const NO_JUGADA = 'NO-JUGADA';
 
+  // Lo máximo posible en un 2-1 es 899 tantos para la pareja que gana y 898 para la que pierde. Esa cota vale para todos los resultados (en un 2-0 el máximo real es menor, pero no se discute aquí).
+  const TOPE_GANA = 899, TOPE_PIERDE = 898;
+  function tantosValen(partidas, izq, dcha) {   // la que gana es la que tiene las 2 partidas: la izquierda en 2-0 y 2-1, la derecha en 1-2 y 0-2
+    const [gana, pierde] = partidas[0] === '2' ? [izq, dcha] : [dcha, izq];
+    return Number.isInteger(gana) && gana >= 0 && gana <= TOPE_GANA && Number.isInteger(pierde) && pierde >= 0 && pierde <= TOPE_PIERDE;
+  }
   // partidas: '2-1' (izquierda-derecha); tantos: [izquierda, derecha]. null si no vale.
   function resultado(partidas, izq, dcha) {
-    const ok = (n) => Number.isInteger(n) && n >= 0 && n <= 9999;
-    return PARTIDAS.includes(partidas) && ok(izq) && ok(dcha) ? `J|${partidas}|${izq}-${dcha}` : null;
+    return PARTIDAS.includes(partidas) && tantosValen(partidas, izq, dcha) ? `J|${partidas}|${izq}-${dcha}` : null;
   }
   function leerResultado(texto) {
     if (texto === NO_JUGADA) return { noJugada: true };
     const m = CANONICO.exec(texto || '');
-    return m ? { partidas: m[1].split('-').map(Number), tantos: [+m[2], +m[3]] } : null;
+    return m && tantosValen(m[1], +m[2], +m[3]) ? { partidas: m[1].split('-').map(Number), tantos: [+m[2], +m[3]] } : null;
   }
 
   // K_env: la clave aleatoria del campeonato (los 32 bytes de envios.json). No se deriva de nada.
@@ -54,20 +59,21 @@
     try {
       const f = await leer(ruta, true);
       if (!f || typeof f !== 'object' || Array.isArray(f) || f.version !== 1 || typeof f.k_env !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(f.k_env)) return null;
-      const k = deB64(f.k_env.replace(/-/g, '+').replace(/_/g, '/') + '=');
-      return k.length === 32 ? k : null;
+      return deB64(f.k_env.replace(/-/g, '+').replace(/_/g, '/') + '=');   // 43 caracteres base64url son siempre 32 bytes
     } catch (e) { return null; }
   }
   const marca = async (k, t, j, grupo, mesa, res) => aB64url(new Uint8Array(await sutil.sign('HMAC', k.hmac, enc.encode(`m|${t}|${j}|${grupo}|${mesa}|${res}`))).slice(0, 16));
+  // El texto se rellena con espacios hasta 32 bytes antes de cifrar: así todos los sobres miden igual y no se nota por el tamaño si es un resultado o «no se ha jugado». abrir() quita el relleno (y abre también los de antes, sin relleno).
+  const RELLENO = 32;
   async function sobre(k, t, j, grupo, mesa, sello, res) {
     const iv = raiz.crypto.getRandomValues(new Uint8Array(12));
-    const ct = new Uint8Array(await sutil.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, enc.encode(res)));
+    const ct = new Uint8Array(await sutil.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, enc.encode(res.padEnd(RELLENO, ' '))));
     return { v: 1, iv: aB64(iv), ct: aB64(ct) };
   }
   // El resultado de un sobre, o null si no es de esta clave o no cuadra con su marca (la web descarta lo que no descifre o cuya marca no recalcule).
   async function abrir(k, s, marcaDada, t, j, grupo, mesa, sello) {
     try {
-      const res = new TextDecoder('utf-8', { fatal: true }).decode(await sutil.decrypt({ name: 'AES-GCM', iv: deB64(s.iv), additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, deB64(s.ct)));
+      const res = new TextDecoder('utf-8', { fatal: true }).decode(await sutil.decrypt({ name: 'AES-GCM', iv: deB64(s.iv), additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, deB64(s.ct))).replace(/ +$/, '');
       return leerResultado(res) && (await marca(k, t, j, grupo, mesa, res)) === marcaDada ? res : null;
     } catch (e) { return null; }
   }
@@ -85,7 +91,10 @@
     pausa: 'La entrada con código está en pausa. Avisa a la mesa de control.',
     red: 'Ahora mismo no se puede enviar desde aquí. La web sigue funcionando. Avisa al árbitro y dale el resultado, o prueba otra vez dentro de un rato.',
     intentos: 'Demasiados intentos. Espera un rato y prueba otra vez.',
+    tantos: 'Esos números no valen. La pareja que gana puede tener de 0 a 899 tantos y la que pierde, de 0 a 898.',
     limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado al árbitro.',
+    marco: 'Esta página no se puede abrir dentro de otra. Ábrela directamente desde el enlace de la mesa de control.',
+    jornada: 'La jornada de este campeonato no está bien publicada. Dale el resultado al árbitro.',
     sinAbrir: (j) => `El árbitro todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado a él.`,
   };
 
@@ -93,6 +102,7 @@
     const { el, poner, instante } = raiz.TuMesa, $ = (s) => raiz.document.querySelector(s);
     const qs = new URLSearchParams(raiz.location.search), t = qs.get('t'), app = $('#app');
     const aviso = (txt, clase) => poner(app, el('p', { class: clase || 'aviso alerta', role: 'status' }, txt));
+    if (raiz.top !== raiz.self) return aviso(T.marco);   // dentro de otra página (clickjacking): ni formulario ni nada que enviar
     if (!ID.test(t || '')) return aviso('Falta el campeonato. Pide a la mesa de control el enlace de esta página.');
 
     let a;
@@ -100,7 +110,9 @@
       return aviso(/ 404$/.test(e.message) ? 'Este campeonato no está en la web.' : 'No se ha podido abrir el campeonato. Comprueba la conexión y prueba otra vez dentro de un minuto.');
     }
     if (!a.torneo || a.torneo.tipo !== 'sp') return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado al árbitro.');
-    const j = a.jornada.numero, partidas = a.emparejamientos || [], porId = new Map((a.participantes || []).map((p) => [p.id, p]));
+    const j = a.jornada && a.jornada.numero;   // va a la ruta del intermediario: solo un entero de 1 a 99
+    if (!Number.isInteger(j) || j < 1 || j > 99) return aviso(T.jornada);
+    const partidas = a.emparejamientos || [], porId = new Map((a.participantes || []).map((p) => [p.id, p]));
     const cab = $('#cab-resultado');
     poner(cab, el('p', { class: 'linea' }, `${a.torneo.nombre} · Jornada ${j}`),
       el('p', { class: 'linea' }, el('a', { href: 'torneo.html?t=' + t + (det.base !== 'datos' ? '&d=' + det.base : '') }, 'Ver el campeonato')));
@@ -161,7 +173,7 @@
     const nombres = (ids) => ids.map((id) => (porId.get(id) || {}).corto || 'Pareja ' + id).join(' y ');
     const dosPartes = (n, m) => `tu pareja ${n}, la otra pareja ${m}`;
     function textoEstado(e) {
-      const motivo = e.motivo && !['falta_pareja', 'discrepancia', 'reclamacion', 'lista_cambiada'].includes(e.motivo) ? e.motivo : null;
+      const motivo = typeof e.motivo === 'string' && e.motivo && !['falta_pareja', 'discrepancia', 'reclamacion', 'lista_cambiada'].includes(e.motivo) ? e.motivo : null;
       const dice = motivo ? ` El árbitro dice: «${motivo}».` : '';
       if (e.reclamacion) {
         if (e.estado === 'aceptado') return ['Aceptado', 'Tu reclamación está aceptada. Ahora es el resultado oficial.'];
@@ -182,8 +194,8 @@
     // Pide a /yo lo mío y lo pinta. Devuelve true, o el texto del fallo (lo pinta quien llama).
     async function cargar(antes) {
       const r = await llamar('yo', { codigo });
-      if (r.status !== 200 || !r.json) return textoFallo(r);
-      await pintar(r.json, antes);
+      if (r.status !== 200 || !r.json || typeof r.json !== 'object' || Array.isArray(r.json)) return textoFallo(r.status === 200 ? { status: 0 } : r);
+      try { await pintar(r.json, antes); } catch (err) { return T.red; }   // un Worker que devuelve algo que no se puede pintar: el aviso de siempre, nunca un «Comprobando…» eterno
       return true;
     }
     function pintarFallo(txt) { poner(app, el('p', { class: 'aviso alerta', role: 'status' }, txt), botones()); }
@@ -197,6 +209,7 @@
       const hecho = [antes ? el('p', { class: 'aviso', role: 'status' }, antes) : null, aviso0];
       const fin = (...kids) => poner(app, hecho, kids, botones());
       if (info.jornada === 'sin_abrir') return fin(el('p', { class: 'aviso alerta' }, T.sinAbrir(j)));
+      if (info.mesa != null && !(typeof info.mesa === 'string' && typeof info.grupo === 'string' && typeof info.sello === 'string' && (info.lado === 'i' || info.lado === 'd'))) throw new Error('respuesta rara');
       if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu código es correcto, pero no estás en ninguna mesa de la jornada ${j}. Avisa al árbitro.`));
       const m = partidas.find((x) => x.grupo === info.grupo && String(x.mesa_grupo != null ? x.mesa_grupo : x.mesa) === info.mesa);
       if (!m) return fin(el('p', { class: 'aviso alerta' }, `Tu mesa (grupo ${info.grupo}, mesa ${info.mesa}) no sale en los emparejamientos publicados. Avisa al árbitro.`));
@@ -223,7 +236,7 @@
             : lec ? el('p', { class: 'envio-res' }, `Partidas: ${dosPartes(lec.partidas[yo], lec.partidas[1 - yo])}.`, el('br'), `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`)
             : el('p', { class: 'nota' }, 'No se puede leer lo que enviaste desde este navegador. Puedes enviarlo otra vez.'),
           el('p', null, el('span', { class: 'etq' + (e.estado === 'descartado' ? ' alerta' : '') }, etq), ' ', txt),
-          Number.isFinite(e.hora) ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
+          Number.isFinite(e.hora) && e.hora >= 0 && e.hora < 8.64e15 ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
       } else if (m.estado === 'nd') {
         return fin(tarjeta, el('p', { class: 'aviso' }, 'El árbitro ha marcado esta partida como no jugada. Si no es correcto, díselo a él.'));
       } else if (m.estado !== 'pendiente') {
@@ -266,7 +279,7 @@
           const [pm, po] = p.value.split('-').map(Number), [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
           res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
         }
-        if (!res) { msg.className = 'nota caja'; msg.textContent = 'Esos números no valen. Los tantos tienen que ser de 0 a 9999.'; return; }
+        if (!res) { msg.className = 'nota caja'; msg.textContent = T.tantos; return; }
         boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Enviando…';
         const r = await llamar('envio', { codigo, grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });
         if (r.status === 200) { const ok = await cargar('Enviado.'); if (ok !== true) pintarFallo('Enviado, pero no se ha podido volver a leer. ' + ok); return; }
@@ -285,5 +298,7 @@
     pedirCodigo();
   }
 
-  raiz.document.addEventListener('resultado-listo', (ev) => { pantalla(ev.detail); });
+  raiz.document.addEventListener('resultado-listo', (ev) => {
+    pantalla(ev.detail).catch(() => { const app = raiz.document.querySelector('#app'); if (app) raiz.TuMesa.poner(app, raiz.TuMesa.el('p', { class: 'aviso alerta', role: 'status' }, T.red)); });
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

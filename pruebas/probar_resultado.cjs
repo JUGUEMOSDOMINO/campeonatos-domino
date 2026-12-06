@@ -48,7 +48,7 @@ async function mundo() {
   w.abrirSobre = (e) => { // lo que haría la web: descifrar con la clave de envíos, comprobar la marca y el AAD
     const c = Buffer.from(e.sobre.ct, 'base64'), d = crypto.createDecipheriv('aes-256-gcm', kEnv, Buffer.from(e.sobre.iv, 'base64'));
     d.setAAD(Buffer.from(`${T}|${J}|${e.grupo}|${e.mesa}|${e.sello}`)); d.setAuthTag(c.subarray(c.length - 16));
-    const res = Buffer.concat([d.update(c.subarray(0, c.length - 16)), d.final()]).toString();
+    const res = Buffer.concat([d.update(c.subarray(0, c.length - 16)), d.final()]).toString().replace(/ +$/, '');   // el navegador rellena con espacios hasta 32 bytes
     assert.strictEqual(hmac16(`m|${T}|${J}|${e.grupo}|${e.mesa}|${res}`), e.marca, 'la marca no recalcula');
     return res;
   };
@@ -75,7 +75,8 @@ async function mundo() {
     if (m[2] === 'yo') {
       const v = rec ? { version: e.version, sobre: rec.sobre, marca: rec.marca, estado: rec.estado, motivo: rec.motivo, hora: rec.hora, reclamacion: true }
         : e ? { version: e.version, sobre: e.sobre, marca: e.marca, estado: e.estado, motivo: e.motivo, hora: e.hora, reclamacion: false } : null;
-      return json(200, { jornada: w.jornada, sello: p.sello, grupo: g, mesa: mm, lado, envio: v });
+      const resp = { jornada: w.jornada, sello: p.sello, grupo: g, mesa: mm, lado, envio: v };
+      return json(200, w.tuerce ? w.tuerce(resp) : resp);   // w.tuerce: un Worker hostil o estropeado que devuelve JSON raro
     }
     if (w.limiteDiario) return err(429, 'limite_diario');
     assert(typeof b.mesa === 'string' && typeof b.grupo === 'string' && Number.isInteger(b.version), 'tipos del envío');
@@ -103,7 +104,7 @@ async function mundo() {
 // ---------- el navegador ----------
 const ANCHO = 320;
 // envios: el contenido de envios.json (un objeto, que se cifra con la clave de la web), 'falta' (404), 'sinCifrar' (JSON en claro) o 'otraClave' (cifrado con otra clave).
-async function abrirPagina(b, w, { datosActual = datos(), ancho = ANCHO, conClave = true, envios = ENVIOS_BUENO, url = `resultado.html?t=${T}&d=datos/_prueba` } = {}) {
+async function abrirPagina(b, w, { datosActual = datos(), ancho = ANCHO, conClave = true, envios = ENVIOS_BUENO, enMarco = false, url = `resultado.html?t=${T}&d=datos/_prueba` } = {}) {
   const ctx = await b.newContext({ viewport: { width: ancho, height: 700 }, acceptDownloads: true });
   if (conClave) await K.recordarPrueba(ctx);
   const pg = await ctx.newPage(), r = { ctx, pg, malos: [], externas: [] };
@@ -119,7 +120,10 @@ async function abrirPagina(b, w, { datosActual = datos(), ancho = ANCHO, conClav
     return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(K.cifrar(clave, typeof envios === 'string' ? envios : JSON.stringify(envios))) });
   });
   await pg.route(`${SERVIDOR}/**`, (rt) => w.atender(rt));
-  await pg.goto(`${base}/${url}`);
+  if (enMarco) {   // la pantalla dentro de otra página del mismo sitio (como la metería quien quiere engañar al jugador con un marco)
+    await pg.route(`${base}/_marco.html`, (rt) => rt.fulfill({ status: 200, contentType: 'text/html', body: `<!DOCTYPE html><html><body><iframe id="marco" title="marco" width="${ancho}" height="700" src="${url}"></iframe></body></html>` }));
+    await pg.goto(`${base}/_marco.html`); r.marco = pg.frameLocator('#marco'); r.dentro = async () => { for (let i = 0; i < 100 && !pg.frames().find((f) => /resultado\.html/.test(f.url())); i++) await pg.waitForTimeout(50); return pg.frames().find((f) => /resultado\.html/.test(f.url())); };
+  } else await pg.goto(`${base}/${url}`);
   r.cerrar = async () => { assert.deepStrictEqual([await pg.evaluate(() => window.__csp), r.malos, r.externas], [[], [], []], 'CSP, consola y peticiones externas'); await ctx.close(); };
   return r;
 }
@@ -384,6 +388,79 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
     const t14 = await texto(p14.pg); assert(/El árbitro ha marcado esta partida como no jugada\. Si no es correcto, díselo a él\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
     await sinCortes(p14.pg, 'partida marcada como no jugada por el árbitro'); await p14.cerrar(); }
   bien('«No se ha jugado»: opción clara que quita los tantos; se envía (sale cifrado como NO-JUGADA), se ve su estado y se recuerda; coincide con la otra pareja (provisional), no coincide con un resultado (en revisión); si el árbitro la marcó como no jugada, lo dice con su texto; todo a 320 px sin cortes');
+
+  // --- M1: un Worker que devuelve JSON hostil o raro no deja la pantalla en «Comprobando…» ni rompe nada ---
+  {
+    const ROJO = /Ahora mismo no se puede enviar desde aquí\. La web sigue funcionando\. Avisa al árbitro y dale el resultado/;
+    const w = await mundo(), p = await abrirPagina(b, w), pg = p.pg;
+    // (a) motivo que no es texto y hora imposible: se pinta igual, sin esa hora
+    w.tuerce = (r) => ({ ...r, envio: r.envio && { ...r.envio, motivo: { toString: 1 }, hora: 1e20 } });
+    await pg.waitForSelector('#codigo'); await entrar(pg, w.personas.P1.codigo); await pg.waitForSelector('#form-envio');
+    await enviar(pg, 'Ganamos 2 a 1', 640, 590); await pg.waitForSelector('#t-envio');
+    let t = await texto(pg);
+    assert(/Tantos: tu pareja 640, la otra pareja 590/.test(t) && /EN REVISIÓN/i.test(t) && !/Enviado el/.test(t) && !ROJO.test(t), 'motivo {toString:1} y hora 1e20: se pinta lo que hay, sin la hora: ' + t);
+    for (const raro of [{ motivo: 7 }, { motivo: ['x'] }, { motivo: null, hora: 'ayer' }, { hora: 8.64e15 }, { hora: -1e20 }, { hora: null }]) {
+      w.tuerce = (r) => ({ ...r, envio: r.envio && { ...r.envio, ...raro } }); await pg.click('button:has-text("Actualizar")'); await pg.waitForSelector('#t-envio'); await pg.waitForTimeout(80);
+      assert(!ROJO.test(await texto(pg)) && await pg.locator('#t-envio').count() === 1 && ('hora' in raro ? !/Enviado el/.test(await texto(pg)) : /Enviado el/.test(await texto(pg))), 'valores raros: ' + JSON.stringify(raro));
+    }
+    // (b) lo que no se puede pintar o enviar (grupo, mesa o sello que no son texto, una respuesta que no es un objeto): el aviso de error de siempre, con botones, y el formulario ya no está
+    for (const [nombre, tuerce] of [['grupo y mesa', (r) => ({ ...r, grupo: { toString: 1 }, mesa: { toString: 1 } })], ['sello', (r) => ({ ...r, sello: { toString: 1 } })], ['lado', (r) => ({ ...r, lado: 'x' })], ['no es un objeto', () => 7]]) {
+      w.tuerce = null; await pg.click('button:has-text("Actualizar")'); await pg.waitForSelector('#form-envio');   // se parte siempre de la pantalla bien pintada
+      w.tuerce = tuerce; await pg.click('button:has-text("Actualizar")');
+      await pg.waitForFunction(() => !document.querySelector('#form-envio') && /Ahora mismo no se puede enviar/.test(document.body.innerText), null, { timeout: 5000 }).catch(() => assert.fail(nombre + ' raro: se sigue pintando el formulario'));
+      assert(ROJO.test(await texto(pg)) && await pg.locator('button:has-text("Actualizar")').isEnabled(), nombre + ': aviso de error y botones');
+    }
+    w.tuerce = null; await pg.click('button:has-text("Actualizar")'); await pg.waitForSelector('#form-envio');
+    await sinCortes(pg, 'después de respuestas raras'); await p.cerrar();
+    // (c) al entrar con el código: nunca se queda en «Comprobando…» con el botón apagado
+    for (const [nombre, tuerce] of [['grupo y mesa raros', (r) => ({ ...r, grupo: { toString: 1 }, mesa: { toString: 1 } })], ['lado raro', (r) => ({ ...r, lado: { toString: 1 }, envio: { version: 1, sobre: 7, marca: [], estado: {}, motivo: { toString: 1 }, hora: 1e20, reclamacion: 1 } })], ['no es un objeto', () => 'hola']]) {
+      const w2 = await mundo(); w2.tuerce = tuerce; const p2 = await abrirPagina(b, w2); await p2.pg.waitForSelector('#codigo'); await entrar(p2.pg, w2.personas.P1.codigo);
+      await p2.pg.waitForFunction(() => /Ahora mismo no se puede enviar|Tu partida/.test(document.body.innerText)); await p2.pg.waitForTimeout(100);
+      const tt = await texto(p2.pg), pintada = /Tu partida/.test(tt);
+      if (!pintada) { assert(/Ahora mismo no se puede enviar/.test(tt) && !/Comprobando/.test(tt) && await p2.pg.locator('#form-codigo button[type=submit]').isEnabled(), nombre + ': ' + tt); }
+      assert(!/Comprobando…/.test(tt), nombre + ': sigue en «Comprobando…»'); await p2.cerrar();
+    }
+  }
+  bien('JSON hostil del Worker (motivo {"toString":1}, hora 1e20, valores que no son texto ni número, grupo o mesa raros, respuesta que no es un objeto): se pinta lo que se puede o sale el aviso de error de siempre; nunca se queda en «Comprobando…» con el botón apagado');
+
+  // --- M4: la jornada de los datos va a la ruta del Worker: solo un entero de 1 a 99 ---
+  for (const [nombre, jornada] of [['0', 0], ['100', 100], ['decimal', 1.5], ['en texto', '3'], ['ruta', '3/../x'], ['null', null], ['negativa', -1], ['sin jornada', undefined]]) {
+    const w = await mundo(), d = datos(); d.jornada = jornada === undefined ? undefined : { ...d.jornada, numero: jornada }; if (jornada === undefined) delete d.jornada;
+    const p = await abrirPagina(b, w, { datosActual: d }); await p.pg.waitForSelector('#app .aviso');
+    const t = await texto(p.pg);
+    assert(/La jornada de este campeonato no está bien publicada\. Dale el resultado al árbitro\./.test(t) && !/Cargando/.test(t) && await p.pg.locator('#codigo, #form-envio').count() === 0, nombre + ': ' + t);
+    assert.deepStrictEqual(w.peticiones, [], nombre + ': ninguna petición con una jornada que no vale'); await sinCortes(p.pg, 'jornada ' + nombre); await p.cerrar();
+  }
+  { const w = await mundo(), d = datos(); d.jornada = { ...d.jornada, numero: 99 }; const p = await abrirPagina(b, w, { datosActual: d }); await p.pg.waitForSelector('#codigo'); assert(/Jornada 99/.test(await p.pg.locator('#cab-resultado').innerText())); await p.cerrar(); }
+  bien('jornada que no es un entero de 1 a 99 (0, 100, decimal, texto, ruta, null, sin jornada): aviso, ninguna petición y no se queda en «Cargando…»; la 99 sí vale');
+
+  // --- M5: dentro de un marco (clickjacking) no se pinta el formulario ---
+  {
+    const w = await mundo(), p = await abrirPagina(b, w, { enMarco: true }); const f = await p.dentro();
+    await f.waitForSelector('#app .aviso'); const t = await f.locator('main').innerText();
+    assert(/Esta página no se puede abrir dentro de otra\. Ábrela directamente desde el enlace de la mesa de control\./.test(t) && await f.locator('#codigo, #form-envio, #form-codigo').count() === 0, t);
+    assert.deepStrictEqual(w.peticiones, [], 'dentro de un marco no sale ninguna petición'); await p.cerrar();
+    const w2 = await mundo(), p2 = await abrirPagina(b, w2); await p2.pg.waitForSelector('#codigo'); assert(!/no se puede abrir dentro de otra/.test(await texto(p2.pg)), 'abierta directamente funciona'); await p2.cerrar();
+  }
+  bien('dentro de un marco (iframe) no se pinta ni el formulario del código ni nada que enviar, solo un aviso breve y ninguna petición; abierta directamente sigue igual');
+
+  // --- M6: tantos de 0 a 899 en la pareja que gana y de 0 a 898 en la que pierde ---
+  {
+    const w = await mundo(), p = await abrirPagina(b, w), pg = p.pg;
+    await pg.waitForSelector('#codigo'); await entrar(pg, w.personas.P1.codigo); await pg.waitForSelector('#form-envio');
+    const NOVALE = 'Esos números no valen. La pareja que gana puede tener de 0 a 899 tantos y la que pierde, de 0 a 898.', antes = w.peticiones.length;
+    for (const [partidas, mios, otros] of [['Ganamos 2 a 1', 900, 10], ['Ganamos 2 a 1', 899, 899], ['Ganamos 2 a 1', 9999, 0], ['Ganamos 2 a 0', 600, 9999], ['Perdimos 1 a 2', 899, 898], ['Perdimos 1 a 2', 898, 900], ['Perdimos 0 a 2', 899, 0]]) {
+      await enviar(pg, partidas, mios, otros); assert.strictEqual(await pg.locator('#form-envio .caja').textContent(), NOVALE, `${partidas} ${mios}-${otros}`);
+    }
+    assert.strictEqual(w.peticiones.length, antes, 'lo que no vale no sale del navegador'); await sinCortes(pg, 'aviso de tantos');
+    await enviar(pg, 'Ganamos 2 a 1', 899, 898); await pg.waitForSelector('#t-envio'); assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-1|899-898');
+    await enviar(pg, 'Perdimos 1 a 2', 898, 899); await pg.waitForFunction(() => /tu pareja 898, la otra pareja 899/.test(document.body.innerText)); assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|1-2|898-899');
+    await p.cerrar();
+    const w2 = await mundo(), p2 = await abrirPagina(b, w2); await p2.pg.waitForSelector('#codigo'); await entrar(p2.pg, w2.personas.P2.codigo); await p2.pg.waitForSelector('#form-envio');   // lado derecho: se orienta antes de comprobar
+    await enviar(p2.pg, 'Ganamos 2 a 1', 899, 898); await p2.pg.waitForSelector('#t-envio'); assert.strictEqual(w2.abrirSobre(w2.de('P2')), 'J|1-2|898-899');
+    await enviar(p2.pg, 'Ganamos 2 a 1', 898, 899); assert.strictEqual(await p2.pg.locator('#form-envio .caja').textContent(), NOVALE); await p2.cerrar();
+  }
+  bien('tantos: 899-898 en un 2-1 pasa, 900 o 899 en la pareja que pierde y 9999 no (sin salir del navegador), y vale igual desde el lado derecho');
 
   // --- escritorio: lo mismo, más ancho ---
   { const w8 = await mundo(), p8 = await abrirPagina(b, w8, { ancho: 1000 }); await p8.pg.waitForSelector('#codigo'); await entrar(p8.pg, w8.personas.P5.codigo); await p8.pg.waitForSelector('#form-envio');

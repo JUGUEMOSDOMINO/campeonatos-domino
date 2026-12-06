@@ -26,11 +26,18 @@ describe('/yo lleva el grupo de la mesa de cada jornada', () => {
 
   it('no lleva nada de otras personas: ni sus sellos ni lo que enviaron ni los nombres de su mesa', async () => {
     const w = await mundo(); await w.escenario();
-    await w.enviar('P1', 'J|2-0|600-500'); await w.enviar('P3', 'J|2-0|600-500'); await w.enviar('P5', 'J|2-1|700-650', { mesa: '2' });
+    // Los otros envían ANTES que P1 (la contraria de su mesa, P3, y alguien de otra mesa, P5): si /yo cogiera «el primer envío de la mesa o de la jornada» (por ejemplo ordenando por hora), saldría el de ellos.
+    await w.enviar('P3', 'J|2-0|600-500'); await w.enviar('P5', 'J|2-1|700-650', { mesa: '2' }); await w.enviar('P1', 'J|2-0|600-500');
     const r = await w.yo('P1');
     expect(Object.keys(r.json).sort()).toEqual(['envio', 'grupo', 'jornada', 'lado', 'mesa', 'sello']);
     expect(Object.keys(r.json.envio).sort()).toEqual(['estado', 'hora', 'marca', 'motivo', 'reclamacion', 'sobre', 'version']);
+    expect(r.json.sello).toBe(w.personas.P1.sello);
     for (const otro of ['P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8']) expect(r.texto).not.toContain(w.personas[otro].sello);
-    expect(await w.abrir(r.json.envio.sobre, 1, 'A', '1', r.json.sello)).toBe('J|2-0|600-500');
+    expect(await w.abrir(r.json.envio.sobre, 1, 'A', '1', r.json.sello)).toBe('J|2-0|600-500');   // se abre con el sello de P1 (va en el AAD): el envío es el de P1 y no el de P3 ni el de P5
+    // los que no han enviado no ven el de nadie: ni el de su compañero de pareja (P2), ni el de la pareja contraria (P4) ni el de otra mesa (P6)
+    for (const n of ['P2', 'P4', 'P6']) { const x = await w.yo(n); expect(x.status).toBe(200); expect(x.json.envio, n).toBeNull(); expect(x.json.sello).toBe(w.personas[n].sello); }
+    // y los que sí enviaron ven el suyo
+    expect(await w.abrir((await w.yo('P3')).json.envio.sobre, 1, 'A', '1', w.personas.P3.sello)).toBe('J|2-0|600-500');
+    expect(await w.abrir((await w.yo('P5')).json.envio.sobre, 1, 'A', '2', w.personas.P5.sello)).toBe('J|2-1|700-650');
   });
 });

@@ -38,9 +38,14 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   // --- el resultado ---
   assert.strictEqual(E.resultado('2-1', 640, 590), 'J|2-1|640-590');
   for (const [p, a, b] of [['3-0', 1, 1], ['2-2', 1, 1], ['2-1', -1, 1], ['2-1', 1.5, 1], ['2-1', 10000, 1], ['2-1', '5', 1], [undefined, 1, 1]]) assert.strictEqual(E.resultado(p, a, b), null, [p, a, b].join());
-  assert.deepStrictEqual(E.leerResultado('J|1-2|0-9999'), { partidas: [1, 2], tantos: [0, 9999] });
   for (const t of ['J|3-0|1-1', 'J|2-1|1', 'J|2-1|1-1 ', 'j|2-1|1-1', 'J|2-1|12345-1', '', null]) assert.strictEqual(E.leerResultado(t), null, String(t));
-  bien('resultado canónico J|partidas|tantos: solo 2-0, 2-1, 1-2 y 0-2 y tantos de 0 a 9999; lo demás, null');
+  bien('resultado canónico J|partidas|tantos: solo 2-0, 2-1, 1-2 y 0-2; lo demás, null');
+  // M6: la pareja que gana, de 0 a 899 tantos; la que pierde, de 0 a 898 (lo máximo posible en un 2-1). Vale para resultado() y para leerResultado().
+  for (const [p, a, b, esperado] of [['2-1', 899, 898, 'J|2-1|899-898'], ['2-0', 899, 0, 'J|2-0|899-0'], ['2-0', 0, 898, 'J|2-0|0-898'], ['1-2', 898, 899, 'J|1-2|898-899'], ['0-2', 0, 899, 'J|0-2|0-899'], ['2-1', 0, 0, 'J|2-1|0-0']]) assert.strictEqual(E.resultado(p, a, b), esperado, [p, a, b].join());
+  for (const [p, a, b] of [['2-1', 900, 898], ['2-1', 899, 899], ['2-1', 9999, 0], ['2-1', 0, 9999], ['2-0', 9999, 9999], ['1-2', 899, 898], ['1-2', 898, 900], ['0-2', 899, 0], ['0-2', 0, 900]]) assert.strictEqual(E.resultado(p, a, b), null, 'fuera de la cota: ' + [p, a, b].join());
+  for (const [t, esperado] of [['J|2-1|899-898', { partidas: [2, 1], tantos: [899, 898] }], ['J|1-2|898-899', { partidas: [1, 2], tantos: [898, 899] }], ['J|2-1|0899-0898', { partidas: [2, 1], tantos: [899, 898] }]]) assert.deepStrictEqual(E.leerResultado(t), esperado, t);   // CANONICO sigue admitiendo ceros a la izquierda
+  for (const t of ['J|2-1|900-0', 'J|2-1|899-899', 'J|2-1|9999-0', 'J|1-2|0-9999', 'J|1-2|899-898', 'J|0-2|0-900']) assert.strictEqual(E.leerResultado(t), null, 'fuera de la cota: ' + t);
+  bien('tantos con cota: la pareja ganadora de 0 a 899 y la perdedora de 0 a 898 (899-898 en un 2-1 pasa; 900, 899 en la perdedora y 9999 no), en resultado() y en leerResultado()');
 
   // --- marca y sobre ---
   // K_env es una clave ALEATORIA por campeonato (datos/<id>/envios.json), no sale de la clave de la web: aquí, 32 bytes al azar.
@@ -63,7 +68,8 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert(Buffer.byteLength(JSON.stringify(s)) <= 1024, 'cabe en 1 KB');
   const d = crypto.createDecipheriv('aes-256-gcm', kEnv, Buffer.from(s.iv, 'base64')), c = Buffer.from(s.ct, 'base64');   // se abre con AES-GCM normal y el AAD del servidor
   d.setAAD(Buffer.from(`${t}|3|B|7|${sello}`)); d.setAuthTag(c.subarray(c.length - 16));
-  assert.strictEqual(Buffer.concat([d.update(c.subarray(0, c.length - 16)), d.final()]).toString(), res);
+  const claro = Buffer.concat([d.update(c.subarray(0, c.length - 16)), d.final()]).toString();
+  assert.strictEqual(claro, res.padEnd(32, ' '), 'M2: el texto se rellena con espacios hasta 32 bytes antes de cifrar'); assert.strictEqual(c.length, 32 + 16);
   assert.strictEqual(await E.abrir(k, s, m, t, 3, 'B', '7', sello), res);
   assert.notStrictEqual(JSON.stringify(await E.sobre(k, t, 3, 'B', '7', sello, res)), JSON.stringify(s), 'un IV nuevo en cada envío');
   bien('la marca y el sobre siguen API.md: HMAC y AES-GCM con K_env (la clave aleatoria del campeonato), AAD t|j|grupo|mesa|sello y forma que acepta el servidor');
@@ -115,6 +121,15 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert.strictEqual(await E.abrir(k, sNo, mNo, t, 3, 'B', '7', sello), 'NO-JUGADA', 'el sobre de «no se ha jugado» se abre');
   assert.strictEqual(await E.abrir(k, sNo, m, t, 3, 'B', '7', sello), null, 'y no con la marca de un resultado');
   bien('«No se ha jugado»: NO-JUGADA se lee, se sella y se abre como en el servidor; no coincide con un resultado ni con otra mesa; variantes (minúsculas, espacios, con otra cosa) no se leen');
+
+  // --- M2: todos los sobres miden igual (no se nota por el tamaño si es un resultado o «no se ha jugado») y lo cifrado sin relleno sigue abriéndose ---
+  const tamanos = new Set(); for (const r of ['J|2-0|0-0', 'J|2-1|899-898', 'J|1-2|898-899', 'NO-JUGADA']) tamanos.add((await E.sobre(k, t, 3, 'B', '7', sello, r)).ct.length);
+  assert.deepStrictEqual([...tamanos], [64], 'el sobre de cualquier resultado y el de NO-JUGADA tienen el mismo tamaño');
+  const viejo = (() => { const iv = crypto.randomBytes(12), ci = crypto.createCipheriv('aes-256-gcm', kEnv, iv); ci.setAAD(Buffer.from(`${t}|3|B|7|${sello}`)); const ct = Buffer.concat([ci.update(res), ci.final(), ci.getAuthTag()]); return { v: 1, iv: iv.toString('base64'), ct: ct.toString('base64') }; })();
+  assert.strictEqual(await E.abrir(k, viejo, m, t, 3, 'B', '7', sello), res, 'un sobre cifrado antes, sin relleno, se sigue abriendo');
+  const conBasura = (() => { const iv = crypto.randomBytes(12), ci = crypto.createCipheriv('aes-256-gcm', kEnv, iv); ci.setAAD(Buffer.from(`${t}|3|B|7|${sello}`)); const ct = Buffer.concat([ci.update(res + '  x'), ci.final(), ci.getAuthTag()]); return { v: 1, iv: iv.toString('base64'), ct: ct.toString('base64') }; })();
+  assert.strictEqual(await E.abrir(k, conBasura, m, t, 3, 'B', '7', sello), null, 'el relleno solo son espacios al final: otra cosa no se abre');
+  bien('sobres con relleno a 32 bytes: el mismo tamaño para todo; abrir() lo quita; un sobre sin relleno (de antes) se sigue abriendo');
 
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.stack.split('\n').slice(0, 8).join('\n')); process.exit(1); });
