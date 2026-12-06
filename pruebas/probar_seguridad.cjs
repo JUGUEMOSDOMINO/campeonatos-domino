@@ -48,6 +48,35 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert(!/(src|href)="(?!https:\/\/)[a-z][a-z0-9+.-]*:(?!image)/i.test(h.replace(/href="data:image[^"]*"/g, '')), f + ': enlace con esquema raro');
   }
   bien('las 4 páginas sueltas: CSP exacta, referrer, robots, googlebot y sin estilos, scripts ni on* en línea');
+  // El intermediario de resultados (Cloudflare Workers): solo resultado.html puede hablar con él. Su dirección está en dos líneas seguidas de ese archivo
+  // (el connect-src de la CSP y <meta name="intermediario">) y es lo único que hay que cambiar si cambia el subdominio de la cuenta. Aquí se lee de ahí y se comprueba que:
+  // coinciden, es un nombre exacto «<Worker>.<subdominio>.workers.dev» (el Worker, el de intermediario/wrangler.toml), sin comodín ni ruta, y ninguna otra página lo lleva.
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hRes = fs.readFileSync(path.join(raiz, 'resultado.html'), 'utf8');
+  const INTERMEDIARIO = (/<meta name="intermediario" content="([^"]*)">/.exec(hRes) || [])[1];
+  const WORKER = (/^name\s*=\s*"([a-z0-9-]+)"/m.exec(fs.readFileSync(path.join(raiz, 'intermediario/wrangler.toml'), 'utf8')) || [])[1];
+  assert(WORKER && new RegExp(`^https://${WORKER}\\.[a-z0-9-]+\\.workers\\.dev$`).test(INTERMEDIARIO || ''), 'resultado.html: <meta name="intermediario"> tiene que ser https://<Worker de wrangler.toml>.<subdominio>.workers.dev, tiene: ' + INTERMEDIARIO);
+  const CSP_RESULTADO = CSP.replace('https://api.github.com', INTERMEDIARIO);
+  {
+    const meta = (n, v) => assert(new RegExp(`<meta ${n} content="${esc(v)}">`).test(hRes), `resultado.html: falta <meta ${n} content="${v}">`);
+    meta('http-equiv="Content-Security-Policy"', CSP_RESULTADO);
+    meta('name="referrer"', 'no-referrer'); meta('name="robots"', 'noindex, nofollow'); meta('name="googlebot"', 'noarchive, nosnippet');
+  }
+  for (const f of fs.readdirSync(raiz).filter((x) => x.endsWith('.html'))) {
+    const h = fs.readFileSync(path.join(raiz, f), 'utf8');
+    const csp = (/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(h) || [])[1];
+    assert(csp, f + ': sin CSP');
+    assert(!/\*/.test(csp), f + ': la CSP lleva un comodín');
+    assert(!/unsafe-/.test(csp), f + ': la CSP lleva unsafe-*');
+    const conectar = (/connect-src ([^;]*)/.exec(csp) || [])[1].split(/\s+/);
+    assert(conectar.every((x) => x === "'self'" || x === 'https://api.github.com' || (f === 'resultado.html' && x === INTERMEDIARIO)), f + ': connect-src con un destino que no le toca: ' + conectar.join(' '));
+    assert.strictEqual(conectar.includes(INTERMEDIARIO), f === 'resultado.html', f + ': el intermediario solo puede estar en resultado.html');
+    if (f !== 'resultado.html') assert(!/workers\.dev|name="intermediario"/.test(h), f + ': nombra al intermediario');
+    assert(!/<style|\sstyle\s*=/i.test(h), f + ': estilo en línea');
+    assert(!/<script(?![^>]*\ssrc=)/i.test(h), f + ': script en línea');
+    assert(!/\son[a-z]+\s*=/i.test(h), f + ': atributo on*');
+  }
+  bien('intermediario: solo resultado.html lo lleva (CSP y <meta> coinciden, nombre exacto del Worker, sin comodín) y ninguna página HTML tiene script ni estilo en línea ni unsafe-*');
   for (const f of ['mesa-domino.js', 'assets/retos.js', 'assets/federacion-jaume-i.js', 'assets/ejemplos-libro.js', 'assets/extras.js']) {
     const t = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/style\s*=\s*\\?["']|setAttribute\(\s*['"]style/.test(t), f + ': estilo en línea desde JS (la CSP lo bloquea)');
@@ -61,7 +90,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   }
   assert(!/titulo:\s*"|var anexos = \[\s*\{/.test(fs.readFileSync(path.join(raiz, 'assets/retos.js'), 'utf8')), 'retos.js lleva los ejemplos en claro');
   bien('retos, casos del libro y federación: cáscaras sin contenido en el HTML ni en el JS');
-  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js']) {
+  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js']) {
     const s = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(s), f + ': HTML o código dinámico');
     assert(!/setAttribute\(\s*['"]style|style:\s*['"]/.test(s), f + ': estilo en línea desde JS');
@@ -73,7 +102,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     if (f !== 'mesa.js') {
       assert(!/Authorization|api\.github\.com|tumesa\.token/.test(s), f + ': toca el token o la API de GitHub fuera de mesa.js');
       if (f !== 'cifra.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token) y cifra.js (clave)');
-      if (f !== 'web.js') assert(!/\bfetch\(/.test(s), f + ': usa fetch');
+      if (f !== 'web.js' && f !== 'envios.js') assert(!/\bfetch\(/.test(s), f + ': usa fetch');
     }
   }
   // la clave solo se guarda con su nombre y nunca la contraseña
@@ -91,6 +120,13 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert.strictEqual((mesa.match(/https:\/\/api\.github\.com/g) || []).length, 1);
   assert.strictEqual((mesa.match(/\bfetch\(/g) || []).length, 1);
   bien('JS: el token y https://api.github.com solo aparecen en mesa.js, que tiene un único fetch');
+  // envios.js (la pantalla del jugador) es el único otro archivo que hace fetch: uno solo, al intermediario de <meta name="intermediario"> (la CSP no deja otro destino),
+  // sin cookies ni credenciales, sin caché y sin su dirección escrita en el código; y no guarda nada en el navegador.
+  const envios = fs.readFileSync(path.join(raiz, 'assets/envios.js'), 'utf8');
+  assert.strictEqual((envios.match(/\bfetch\(/g) || []).length, 1, 'envios.js: más de un fetch');
+  assert(/querySelector\('meta\[name=intermediario\]'\)\.content/.test(envios) && /fetch\(`\$\{base\}\/v1\/t\//.test(envios) && /credentials: 'omit'/.test(envios) && /cache: 'no-store'/.test(envios) && /referrerPolicy: 'no-referrer'/.test(envios), 'envios.js: el fetch no va solo al intermediario, sin credenciales');
+  assert(!/workers\.dev|https?:\/\//.test(envios.replace(/\/\*[\s\S]*?\*\//, '')) && !/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|XMLHttpRequest|sendBeacon|WebSocket/.test(envios), 'envios.js: lleva una dirección escrita o guarda algo en el navegador');
+  bien('envios.js: un solo fetch, al intermediario de la <meta>, sin credenciales ni caché, sin direcciones escritas en el código y sin guardar nada en el navegador');
   assert.strictEqual(fs.readFileSync(path.join(raiz, 'robots.txt'), 'utf8'), 'User-agent: *\nDisallow: /\n');
   bien('robots.txt: Disallow: /');
 
@@ -104,7 +140,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   bien('robots.txt se sirve');
   const casos = [['index.html', '#candado'], ['torneo.html?t=sp-2026-27', '#candado'], ['index.html?d=datos/_prueba', '#lista li'], ['torneo.html?t=sp-ejemplo&d=datos/_prueba', '#cab h1, #cab h2'],
     ['torneo.html?t=sp-ejemplo&ver=normativa&d=datos/_prueba', '.normativa button'], ['index.html?d=datos/_prueba', '.libro img'], ['publicar.html', '#token-estado p'], ['torneo.html?t=sp-2026-27&borrador=1', '#contenido .aviso'],
-    ['ranking.html?r=ranking-2026-27', '#candado'], ['ranking.html?r=ranking-ejemplo&d=datos/_prueba', 'table.rk .plaza'], ['ranking.html?r=ranking-2026-27&borrador=1', '#contenido .aviso']];
+    ['ranking.html?r=ranking-2026-27', '#candado'], ['ranking.html?r=ranking-ejemplo&d=datos/_prueba', 'table.rk .plaza'], ['ranking.html?r=ranking-2026-27&borrador=1', '#contenido .aviso'], ['resultado.html', '#candado'], ['resultado.html?d=datos/_prueba', '#app .aviso']];
   for (const [url, esperado] of casos) {
     const pg = await ctx.newPage();
     const malos = []; const externas = [];
