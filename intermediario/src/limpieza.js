@@ -14,7 +14,6 @@ export async function limpiezaDiaria(db, ahora) {
     db.prepare('DELETE FROM fallos WHERE hora <= ?1').bind(hace24h),
     db.prepare('DELETE FROM usos WHERE hora <= ?1').bind(hace24h),
     db.prepare('DELETE FROM redes WHERE hora <= ?1').bind(hace24h),
-    db.prepare('DELETE FROM bloqueos WHERE hasta <= ?1').bind(ahora),
   ]);
   const viejos = await db.prepare('SELECT id FROM torneos WHERE cerrado_en IS NOT NULL AND cerrado_en <= ?1').bind(ahora - LIMITES.borradoTrasCierreMs).all();
   for (const { id } of viejos.results) await borrarTorneo(db, id);

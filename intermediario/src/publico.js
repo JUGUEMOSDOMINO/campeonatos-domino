@@ -1,8 +1,21 @@
 // Consulta pública (la usa la web): solo las mesas en «provisional» o «aceptado», con lo justo para que la web descifre y compruebe.
+// Cuesta lo que cuesta leer D1, así que se sirve de la caché del Worker (Cache API) unos segundos: lo que está en la caché no gasta ni el límite
+// por minuto ni lecturas de D1 (un local con muchos móviles mirando la misma jornada cuenta como una sola lectura cada 15 s).
+// En la caché va solo el cuerpo (nunca las cabeceras CORS): cada respuesta lleva las de su propia petición.
 import { LIMITES } from './limites.js';
 import { rechazar, respuesta } from './http.js';
+import { huellaDeRed, limitarRed } from './guardia.js';
+
+const CONTROL = `public, max-age=${LIMITES.cacheSegundosPublico}`;
 
 export async function publico(c, torneo, jornada) {
+  const cache = c.cache, llave = new Request(`https://cache.interno.invalid/publico/${torneo}/${jornada}`);
+  try {
+    const guardada = cache ? await cache.match(llave) : undefined;
+    if (guardada) return respuesta(c, 200, await guardada.text(), { cache: CONTROL });
+  } catch (e) { /* sin caché se lee de D1 */ }
+
+  await huellaDeRed(c, 'p'); await limitarRed(c);
   const [t, j, filas] = await c.db.batch([
     c.db.prepare('SELECT 1 AS hay FROM torneos WHERE id = ?1').bind(torneo),
     c.db.prepare('SELECT cerrada FROM jornadas WHERE torneo = ?1 AND jornada = ?2').bind(torneo, jornada),
@@ -19,5 +32,7 @@ export async function publico(c, torneo, jornada) {
     m.envios.push({ lado: f.lado, sello: f.sello, sobre: JSON.parse(f.sobre), marca: f.marca });
   }
   const jr = j.results[0];
-  return respuesta(c, 200, { jornada: !jr ? 'sin_abrir' : jr.cerrada ? 'cerrada' : 'abierta', mesas: [...mesas.values()] }, { cache: `public, max-age=${LIMITES.cacheSegundosPublico}` });
+  const cuerpo = JSON.stringify({ jornada: !jr ? 'sin_abrir' : jr.cerrada ? 'cerrada' : 'abierta', mesas: [...mesas.values()] });
+  if (cache && c.ctx?.waitUntil) c.ctx.waitUntil(Promise.resolve(cache.put(llave, new Response(cuerpo, { headers: { 'Cache-Control': CONTROL, 'Content-Type': 'application/json' } }))).catch(() => {}));
+  return respuesta(c, 200, cuerpo, { cache: CONTROL });
 }

@@ -13,17 +13,17 @@ Lo que debe hacer el navegador (el servidor no lo puede comprobar): `sello = HMA
 | `POST /v1/t/{t}/j/{j}/yo` | `{ codigo }` | `200 { jornada: "sin_abrir"\|"abierta"\|"cerrada", sello, grupo, mesa, lado, envio }`. `envio` es `null` o `{ version, sobre, marca, estado, motivo, hora, reclamacion }`; si hay reclamación, es esa | 400 · 401 · 415 · 429 · 503 |
 
 `estado`: `revision` · `provisional` · `aceptado` · `descartado`. `motivo` (en revisión): `falta_pareja`, `discrepancia`, `reclamacion`; si decidió el árbitro, su texto (≤ 120 caracteres) o `lista_cambiada`.
-Un envío por mesa y jugador: el nuevo sustituye al anterior. Si el anterior estaba `aceptado`, el nuevo queda aparte como reclamación (`revision` / `reclamacion`) y lo oficial no cambia. Con la jornada cerrada solo vale `yo`.
+Un envío por mesa (grupo y número) y jugador: el nuevo sustituye al anterior. Si el anterior estaba `aceptado`, el nuevo queda aparte como reclamación (`revision` / `reclamacion`) y lo oficial no cambia. Con la jornada cerrada solo vale `yo`.
 
 ## Web (sin código)
 
 | Ruta | Devuelve | Errores |
 |---|---|---|
-| `GET /v1/t/{t}/j/{j}/publico` | `200 { jornada, mesas: [ { grupo, mesa, estado: "provisional"\|"aceptado", envios: [ { lado, sello, sobre, marca } ] } ] }`. Solo mesas con envíos `provisional` o `aceptado`, y solo esos envíos. `Cache-Control: public, max-age=15` | 404 campeonato desconocido |
+| `GET /v1/t/{t}/j/{j}/publico` | `200 { jornada, mesas: [ { grupo, mesa, estado: "provisional"\|"aceptado", envios: [ { lado, sello, sobre, marca } ] } ] }`. Solo mesas con envíos `provisional` o `aceptado`, y solo esos envíos. `Cache-Control: public, max-age=15`: el Worker guarda la respuesta 15 s en su caché (Cache API) y no lee D1 mientras tanto, así que la web puede ver una copia de hasta 15 s (30 con la del navegador). 60 peticiones por minuto y red a lo que llega a D1; lo servido desde la caché no gasta ese límite | 404 campeonato desconocido · 429 `demasiados_intentos` |
 
 ## Panel (cabecera `Authorization: Bearer <token>`)
 
-Token incorrecto o ausente: `401 token_no_valido`, y cuenta como fallo de la red (10 en una hora bloquean 1 h). Todas empiezan por `/v1/admin/t/{t}`.
+Token incorrecto o ausente: `401 token_no_valido`, y cuenta como fallo del panel de esa red (10 en una hora o 30 en 24 h la dejan en `429`; contadores propios: no bloquean a los jugadores de esa red ni al revés). Todas empiezan por `/v1/admin/t/{t}`.
 
 | Ruta | Recibe | Devuelve | Errores propios |
 |---|---|---|---|
@@ -31,13 +31,27 @@ Token incorrecto o ausente: `401 token_no_valido`, y cuenta como fallo de la red
 | `POST /codigos` | `{ codigos: [ { codigo, sello, regenerar? } ] }` (hasta 200; cada código llega una vez y solo se guarda su huella). `regenerar: true` revoca antes los activos de ese sello | `{ registrados, ya_estaban }` | 409 `codigo_repetido` (ya usado por otro sello o revocado), `sello_con_codigo` (ya tiene uno activo y no se pidió regenerar) · 422 código o sello mal formado |
 | `POST /codigos/revocar` | `{ sellos: [sello] }` (hasta 500). Deja de valer al momento; los envíos se conservan | `{ revocados }` | 422 |
 | `GET /j/{j}/envios` | — | `{ jornada, envios: [ { grupo, mesa, lado, sello, version, estado, motivo, hora, sobre, marca } ], reclamaciones: [ { grupo, mesa, sello, estado, motivo, hora, sobre, marca } ] }` | |
-| `POST /j/{j}/estado` | `{ mesa, sello, estado: "aceptado"\|"descartado"\|"revision", motivo?, reclamacion? }`. `revision` devuelve el envío a la evaluación automática. Con `reclamacion: true`: `aceptado` la convierte en lo oficial, `descartado` la deja descartada | `{ ok }` | 400 · 404 |
+| `POST /j/{j}/estado` | `{ grupo, mesa, sello, estado: "aceptado"\|"descartado"\|"revision", motivo?, reclamacion? }`. `revision` devuelve el envío a la evaluación automática. Con `reclamacion: true`: `aceptado` la convierte en lo oficial, `descartado` la deja descartada | `{ ok }` | 400 · 404 |
 | `POST /j/{j}/cierre` | `{ cerrada: true\|false }`: cerrar (o reabrir) los envíos de la jornada | `{ ok }` | 404 |
 | `POST /cierre` | `{ cerrado: true\|false }`: cierra el campeonato (y sus jornadas). A los 60 días la limpieza lo borra todo. `false` frena ese borrado | `{ ok }` | 404 |
-| `GET /avisos` | — | `{ pausada, avisos: [ { id, tipo, detalle, hora } ] }`; `tipo`: `pausa_codigos` (más de 100 fallos en 24 h), `codigo_varias_redes` (`detalle` = sello, usado desde más de 3 redes) | |
-| `POST /reanudar` | `{}`: levanta la pausa (los fallos anteriores dejan de contar) | `{ ok }` | |
+| `GET /avisos` | — | `{ pausada, avisos: [ { id, tipo, detalle, hora } ] }`; `tipo`: `pausa_codigos` (100 fallos de códigos en 24 h), `codigo_varias_redes` (`detalle` = sello, usado desde más de 3 redes) | |
+| `POST /reanudar` | `{}`: levanta la pausa. Los fallos anteriores dejan de contar solo para el tope del campeonato; **no se borra ningún contador**: las redes y zonas que la provocaron siguen con sus topes | `{ ok }` | |
 | `DELETE /` (`DELETE /v1/admin/t/{t}`) | — | `{ ok }`: borra todo del campeonato, códigos incluidos | |
 
 ## Límites
 
-Por red (huella de la IP; IPv4 /32, IPv6 /64): 10 intentos por minuto en las rutas de jugador; 10 fallos en una hora → bloqueo de 1 h; 30 en 24 h → 24 h. Un bloqueo contesta `429 demasiados_intentos` («Demasiados intentos, prueba más tarde») también con un código bueno. Por campeonato: más de 100 fallos en 24 h → `503 entrada_en_pausa` para jugadores hasta que el panel reanude. Por código válido: 20 envíos al día. Cron diario: borra contadores de más de 24 h y los campeonatos cerrados hace más de 60 días.
+Dos capas. **La garantía son los contadores de D1**: se aplican dentro del mismo lote de D1 que mira el código o el token, así que con muchas peticiones a la vez no se miran más códigos que el tope. El límite por minuto de Cloudflare es de **mejor esfuerzo** (cuenta por ubicación y no es exacto: puede cortar o dejar pasar algo de más); sirve para frenar ráfagas y nada se apoya en él.
+
+- **Por minuto (mejor esfuerzo):** 60 peticiones por red en las rutas de jugador (`envio` y `yo` comparten cuenta) y otras 60 en `/publico` (cuenta aparte).
+- **Fallos de código (D1), topes móviles:** por red (/64 IPv6, /32 IPv4), 10 en 1 h y 30 en 24 h; por zona (/48 IPv6, /24 IPv4), 40 en 24 h. Pasado el tope: `429 demasiados_intentos` («Demasiados intentos, prueba más tarde») también con un código bueno, hasta que los fallos más antiguos salgan de la ventana. Solo cuentan los intentos que se han mirado y han fallado: un código bueno no deja fila, y un intento rechazado por un tope tampoco.
+- **Por campeonato:** a los 100 fallos en 24 h, `503 entrada_en_pausa`. En pausa entran solo las redes (/64 o /32) que hayan usado un código válido de ese campeonato en las últimas 24 h; el resto recibe el mismo 503. El panel reanuda con `POST /reanudar`, que no borra contadores: las redes y zonas que la provocaron siguen bloqueadas por sus topes, y volver a pausar exige otros 100 fallos nuevos.
+- **Panel (token):** 10 fallos en 1 h o 30 en 24 h por red, con contadores propios.
+- **Por código válido:** 20 envíos aceptados al día (`429 limite_diario`). Un envío rechazado (mesa ajena, versión vieja, jornada cerrada, tope) no cuenta.
+- Cron diario: borra contadores de más de 24 h y los campeonatos cerrados hace más de 60 días.
+
+La red es siempre la que pone Cloudflare en `CF-Connecting-IP`; `X-Forwarded-For` y similares se ignoran. La IP no se guarda ni se escribe en ningún registro: solo su huella con el PEPPER.
+
+## Reglas del cliente (la web)
+
+- **Antes de enviar, comprobar la cifra de control del código** (2 letras y 4 cifras, la última de control; ver `src/codigo.js`) y no mandar lo que no cuadra: así un error de tecleo no gasta ningún fallo de los topes de arriba. El servidor no la comprueba a propósito (un código inexistente, revocado o mal escrito tiene que dar exactamente lo mismo).
+- Mandar siempre la `version` que devolvió `yo` (o el último envío), y volver a llamar a `yo` si llega `409 version_vieja`.

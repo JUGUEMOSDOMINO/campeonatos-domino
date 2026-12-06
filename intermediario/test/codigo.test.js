@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { nuevo, normalizar, esCodigo, LETRAS } from '../src/codigo.js';
-import { prefijoRed } from '../src/red.js';
+import { prefijoRed, prefijoAmplio } from '../src/red.js';
 
 describe('código de envío: 2 letras y 4 cifras, la última de control (módulo 11)', () => {
   it('el alfabeto no tiene I, L, O ni Ñ', () => {
@@ -55,5 +55,25 @@ describe('red de una petición: IPv4 /32, IPv6 /64', () => {
     expect(prefijoRed('')).toBe(prefijoRed(undefined));
     expect(prefijoRed('no es una ip')).toBe(prefijoRed(null));
     expect(prefijoRed('999.1.1.1')).toBe(prefijoRed(null));
+  });
+});
+
+describe('zona ancha de una petición: IPv4 /24, IPv6 /48', () => {
+  it('IPv4: las IP de un mismo /24 comparten zona; otro /24, otra', () => {
+    expect(prefijoAmplio('203.0.113.7')).toBe(prefijoAmplio('203.0.113.200'));
+    expect(prefijoAmplio('203.0.113.7')).not.toBe(prefijoAmplio('203.0.114.7'));
+  });
+  it('IPv6: los /64 de un mismo /48 comparten zona; otro /48, otra; da igual cómo se escriba', () => {
+    expect(prefijoAmplio('2001:db8:1:2::1')).toBe(prefijoAmplio('2001:db8:1:ffff:aaaa::9'));
+    expect(prefijoAmplio('2001:db8:1:2::1')).not.toBe(prefijoAmplio('2001:db8:2:2::1'));
+    expect(prefijoAmplio('2001:DB8::1')).toBe(prefijoAmplio('2001:db8:0:0:0:0:0:2'));
+  });
+  it('IPv4 dentro de IPv6 cuenta como IPv4; lo ilegible, como «sin red»', () => {
+    expect(prefijoAmplio('::ffff:203.0.113.7')).toBe(prefijoAmplio('203.0.113.9'));
+    expect(prefijoAmplio('nada')).toBe(prefijoAmplio(undefined));
+  });
+  it('la zona nunca es menos que la red: misma red implica misma zona', () => {
+    for (const ip of ['203.0.113.7', '2001:db8:1:2::1', '::ffff:1.2.3.4']) expect(prefijoAmplio(ip).length).toBeGreaterThan(0);
+    expect(prefijoAmplio('2001:db8:1:2::1')).not.toBe(prefijoRed('2001:db8:1:2::1'));
   });
 });

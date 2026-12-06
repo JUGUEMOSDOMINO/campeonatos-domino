@@ -28,12 +28,12 @@ const RUTAS = [
   ADMIN('DELETE', '', admin.borrar),
 ];
 
-// `ahora` se puede cambiar solo en las pruebas.
-export function crear({ ahora = Date.now } = {}) {
+// `ahora` y `cache` se pueden cambiar solo en las pruebas (cache: null = sin caché; por defecto, la Cache API del Worker).
+export function crear({ ahora = Date.now, cache } = {}) {
   return {
-    async fetch(request, env) {
+    async fetch(request, env, ctx) {
       const origen = request.headers.get('Origin');
-      const c = { request, env, db: env.DB, ahora: ahora(), red: null, origenOk: origen === LIMITES.origen };
+      const c = { request, env, ctx, db: env.DB, ahora: ahora(), red: null, zona: null, cache: cache === undefined ? globalThis.caches?.default : cache, origenOk: origen === LIMITES.origen };
       try {
         // Otro origen: no se procesa nada (ni se mira el código). Sin Origin (curl, el panel desde otro sitio) se atiende normal: no hay cookies.
         if (origen !== null && !c.origenOk) throw new Rechazo(403, 'origen_no_permitido');

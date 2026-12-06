@@ -34,7 +34,8 @@ export const rechazar = (status, error, extra) => { throw new Rechazo(status, er
 export function respuesta(c, status, cuerpo, { cache = 'no-store' } = {}) {
   const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', Vary: 'Origin' });
   if (c.origenOk) h.set('Access-Control-Allow-Origin', LIMITES.origen);
-  return new Response(cuerpo === null ? null : JSON.stringify(cuerpo), { status, headers: h });
+  // `cuerpo` es un objeto (se pasa a JSON), un texto que ya es JSON (la copia de la caché) o null.
+  return new Response(cuerpo === null ? null : typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo), { status, headers: h });
 }
 export const enError = (c, r) => respuesta(c, r.status, { error: r.error, mensaje: MENSAJES[r.error] || r.error, ...r.extra });
 

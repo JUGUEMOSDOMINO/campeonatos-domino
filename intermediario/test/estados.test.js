@@ -91,7 +91,7 @@ describe('provisional: un jugador de cada pareja envía lo mismo', () => {
 });
 
 describe('el árbitro y las reclamaciones', () => {
-  const cambiar = (w, nombre, estado, extra = {}, mesa = '1') => w.admin('POST', '/j/1/estado', { mesa, sello: w.personas[nombre].sello, estado, ...extra });
+  const cambiar = (w, nombre, estado, extra = {}, mesa = '1') => w.admin('POST', '/j/1/estado', { grupo: 'A', mesa, sello: w.personas[nombre].sello, estado, ...extra });
 
   it('aceptar deja el envío como oficial y sigue en la consulta pública', async () => {
     const w = await mundo(); await w.escenario();
@@ -114,6 +114,15 @@ describe('el árbitro y las reclamaciones', () => {
     await w.yo('P1');
     const yo = (await w.yo('P1')).json.envio;
     expect((await w.enviar('P1', R1, { version: yo.version })).json.estado).toBe('provisional');
+  });
+
+  it('el árbitro tiene que decir el grupo: una mesa con el mismo número en otro grupo no se confunde', async () => {
+    const w = await mundo(); await w.escenario();
+    await w.enviar('P1', R1);
+    const sello = w.personas.P1.sello;
+    expect((await w.admin('POST', '/j/1/estado', { mesa: '1', sello, estado: 'aceptado' })).status).toBe(400);
+    expect((await w.admin('POST', '/j/1/estado', { grupo: 'B', mesa: '1', sello, estado: 'aceptado' })).status).toBe(404);
+    expect((await w.admin('POST', '/j/1/estado', { grupo: 'A', mesa: '1', sello, estado: 'aceptado' })).status).toBe(200);
   });
 
   it('un envío ya aceptado que se cambia queda como reclamación en revisión y NO toca lo oficial', async () => {
