@@ -178,11 +178,13 @@ describe('el árbitro y las reclamaciones', () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1); await w.enviar('P3', R1);
     // P1 pasa a la mesa 2 (con P5 contra P7 y P8); P3 y P4 se quedan sin pareja en la 1.
-    const r = await w.subirMesas(1, { A: { 1: { i: ['P2'], d: ['P3', 'P4'] }, 2: { i: ['P1', 'P5', 'P6'.slice(0, 0) || 'P6'], d: ['P7', 'P8'] } } });
+    const r = await w.subirMesas(1, { A: { 1: { i: ['P2'], d: ['P3', 'P4'] }, 2: { i: ['P1', 'P5', 'P6'], d: ['P7', 'P8'] } } });
     expect(r.status).toBe(422);   // más de 2 por lado
     const ok = await w.subirMesas(1, { A: { 1: { i: ['P2'], d: ['P3', 'P4'] }, 2: { i: ['P1', 'P5'], d: ['P7', 'P8'] } } });
     expect(ok.status).toBe(200);
-    expect(await w.estadoDe('P1')).toEqual({ estado: 'descartado', motivo: 'lista_cambiada' });
+    const antiguo = (await w.admin('GET', '/j/1/envios')).json.envios.find((x) => x.sello === w.personas.P1.sello);
+    expect(antiguo).toMatchObject({ mesa: '1', estado: 'descartado', motivo: 'lista_cambiada' });
+    expect((await w.yo('P1')).json).toMatchObject({ mesa: '2', envio: null });        // en su mesa nueva empieza de cero
     expect(await w.estadoDe('P3')).toEqual({ estado: 'revision', motivo: 'falta_pareja' });
     expect((await w.publico()).json.mesas).toEqual([]);
   });

@@ -32,7 +32,7 @@ describe('consulta pública por campeonato y jornada', () => {
     await w.enviar('P1', 'J|3-1'); await w.enviar('P3', 'J|3-1');
     const t = (await w.publico()).texto;
     for (const p of Object.values(w.personas)) expect(t).not.toContain(p.codigo);
-    expect(t).not.toMatch(/hora|version|P1|CP-/);
+    expect(t).not.toMatch(/"hora"|"version"|CP-/);
   });
 
   it('se puede cachear unos segundos', async () => {

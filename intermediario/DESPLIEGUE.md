@@ -1,0 +1,126 @@
+# Poner el intermediario en marcha (para Jeel)
+
+Esto se hace una sola vez, con calma, desde un ordenador con Node 22 y este repositorio. **Nada de lo que aparece aquí es real**: donde dice `<…>` va un valor que se genera o se copia en ese momento. Contraseñas, token, PEPPER e identificadores de cuenta o de base de datos **no se escriben nunca** en el repositorio (es público), en un chat ni en un correo.
+
+Qué es: un servicio pequeño en Cloudflare que recibe los resultados que envían los jugadores del Súper Prestigio, siempre cifrados. No ve resultados, nombres ni códigos de persona. Detalle de rutas en `API.md`.
+
+## 1. Cuenta de Cloudflare
+
+1. Entra en <https://dash.cloudflare.com/sign-up> y crea la cuenta con el **correo de la mesa de control**, no uno personal.
+2. Activa el **segundo factor** (Perfil → Autenticación → autenticación en dos pasos) y apunta los códigos de recuperación en un sitio seguro.
+3. Invita a Jeel y al árbitro como miembros (Cuenta → Miembros). Cada uno con su correo y su propio segundo factor.
+
+## 2. Subdominio «mesa-domino»
+
+1. En el panel: Compute (Workers) → **Subdominio de Workers** (Workers & Pages → «Account details» → «Change»).
+2. Escribe `mesa-domino`. Si estuviera cogido, elige otro parecido y avisa: la dirección del servicio cambia y la web tendrá que apuntar a ella.
+3. La dirección final será `https://resultados.mesa-domino.workers.dev` (el nombre `resultados` sale de `wrangler.toml`).
+
+## 3. Preparar el ordenador
+
+```
+cd intermediario
+npm ci
+npx wrangler login
+```
+
+`npm ci` usa el `.npmrc` de esta carpeta (es normal que avise de un paquete antiguo). `wrangler login` abre el navegador: entra con la cuenta de la mesa de control.
+
+Haz una copia de la configuración para poner los valores reales **sin subirlos**:
+
+```
+cp wrangler.toml wrangler.local.toml
+```
+
+`wrangler.local.toml` está en `.gitignore`: no se sube. En lo que sigue, todos los comandos llevan `-c wrangler.local.toml`.
+
+## 4. Crear la base de datos en la UE
+
+```
+npx wrangler d1 create resultados-domino --jurisdiction eu -c wrangler.local.toml
+```
+
+Wrangler escribe un `database_id`. Cópialo en `wrangler.local.toml`, sustituyendo el valor de `database_id` (el `0000…`). No lo pegues en ningún otro sitio.
+Comprueba en el panel (Almacenamiento y bases de datos → D1) que la base figura con jurisdicción **UE**. La jurisdicción no se puede cambiar después.
+
+## 5. Crear las tablas (migraciones)
+
+```
+npx wrangler d1 migrations apply resultados-domino --remote -c wrangler.local.toml
+```
+
+Responde `y`. Debe decir que aplica `0001_inicial.sql`. Cuando haya migraciones nuevas, se repite el mismo comando.
+
+## 6. Generar el token y el PEPPER
+
+Los generas tú, en tu ordenador. No los pegues en ningún sitio que no sea lo que indica cada paso.
+
+```
+openssl rand -base64 32          # → este es el PEPPER
+openssl rand -base64 32          # → este es el token del panel
+```
+
+- El **token** lo guarda el panel (`publicar.html`) en tu navegador, como el token de GitHub. Guárdalo también en el gestor de contraseñas de la mesa.
+- El **PEPPER** solo lo conoce el Worker. Guárdalo en el gestor de contraseñas: si se pierde, hay que regenerar todos los códigos.
+- Al Worker no se le da el token, sino su **huella** (SHA-256 en hexadecimal):
+
+```
+printf '%s' '<el token>' | sha256sum | cut -d' ' -f1
+```
+
+Eso da 64 caracteres: es el valor de `HUELLA_TOKEN_ADMIN`.
+
+## 7. Desplegar
+
+```
+npx wrangler deploy -c wrangler.local.toml
+```
+
+Si pregunta por el nombre del Worker o por crear algo, deja `resultados`. Al final imprime la dirección (`https://resultados.…workers.dev`). Sin los secretos del paso siguiente, el servicio contesta «Error de configuración»: es lo esperado.
+
+## 8. Poner los secretos
+
+```
+npx wrangler secret put PEPPER -c wrangler.local.toml
+npx wrangler secret put HUELLA_TOKEN_ADMIN -c wrangler.local.toml
+```
+
+Cada comando pide el valor: pega el PEPPER en el primero y la huella (los 64 caracteres) en el segundo. No se ven al escribirlos.
+
+## 9. Comprobar
+
+1. `curl -s -X POST https://resultados.mesa-domino.workers.dev/v1/t/prueba-no-existe/j/1/yo -H 'Content-Type: application/json' -d '{"codigo":"AA0000"}'` debe contestar `Código no válido`.
+2. `curl -s https://resultados.mesa-domino.workers.dev/v1/admin/t/prueba-no-existe/avisos` debe contestar `Token no válido`.
+3. Si alguna dice «Error de configuración», falta uno de los dos secretos (paso 8).
+
+Una prueba con un token falso cuenta como fallo de tu red: 10 en una hora y te bloquea una hora. No repitas la segunda más de unas pocas veces.
+
+## 10. Cambiar el token
+
+1. Genera uno nuevo (`openssl rand -base64 32`) y su huella (paso 6).
+2. `npx wrangler secret put HUELLA_TOKEN_ADMIN -c wrangler.local.toml` con la huella nueva. El token viejo deja de valer al instante.
+3. Pon el token nuevo en el panel.
+
+## 11. Cambiar el PEPPER
+
+`npx wrangler secret put PEPPER -c wrangler.local.toml` con un valor nuevo.
+
+**Ojo: cambiar el PEPPER invalida todos los códigos personales a la vez**, porque en la base solo está la huella de cada código, calculada con el PEPPER. Hay que volver a mandar cada código desde el panel con «regenerar» (los envíos ya hechos se conservan). Las huellas de las redes también cambian: se pierden los contadores de fallos. Solo se cambia el PEPPER si se ha filtrado.
+
+## 12. Borrarlo todo
+
+- Un campeonato: desde el panel («Borrar campeonato», ruta `DELETE /v1/admin/t/<id>`). Si no se hace, el cron lo borra a los 60 días de cerrarlo.
+- Todo el servicio:
+
+```
+npx wrangler delete resultados -c wrangler.local.toml
+npx wrangler d1 delete resultados-domino -c wrangler.local.toml
+```
+
+  Después puedes eliminar la cuenta desde el panel (Perfil → Eliminar cuenta), y borrar del gestor de contraseñas el token y el PEPPER.
+
+## Mientras funciona
+
+- Avisos: el panel los lee con `GET /avisos` (pausa por demasiados fallos; un código usado desde más de 3 redes). Una pausa se levanta con `POST /reanudar`.
+- Límite de uso: el plan gratuito de Workers y D1 sobra para un campeonato; el panel de Cloudflare enseña el consumo.
+- Los cambios del código del servicio se despliegan con el paso 7; los de la base, con el paso 5.
