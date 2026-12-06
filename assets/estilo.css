@@ -675,3 +675,8 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .pregunta-yo { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--linea); border-radius: var(--radio); min-width: 0; }
 .pregunta-yo[hidden] { display: none; }
 .pregunta-yo .elige-yo { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.puntos-ficha b.sin-puntos { font-weight: 400; font-size: .85rem; color: var(--tinta2); text-align: right; max-width: 45%; }
+.diag-ficha { margin-top: 18px; }
+.tabla-diag { border-collapse: collapse; font-size: .8rem; min-width: 780px; }
+.tabla-diag th, .tabla-diag td { padding: 4px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--linea); }
+.tabla-diag td { overflow-wrap: anywhere; }
