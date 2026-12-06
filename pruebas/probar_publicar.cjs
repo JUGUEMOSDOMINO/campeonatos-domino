@@ -904,7 +904,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     await pg.click('#lista-borr .panel button:text-is("Sí, publicar en la web")');
     await pg.waitForSelector('#reintento-mesa button:text-is("Reintentar")');
     const reg = await pg.textContent('#registro-mesa');
-    assert(/✖/.test(reg) && /Quedó hecho: Copiar jornada_01\.json a la web; Copiar jornada_02\.json a la web/.test(reg) && /Falta: Copiar actual\.json a la web; Actualizar indice\.json \(web\); Actualizar indice\.json \(borradores\); Borrar actual\.json de borradores/.test(reg), reg);
+    assert(/✖/.test(reg) && /Quedó hecho: Copiar jornada_01\.json a la web; Copiar jornada_02\.json a la web/.test(reg) && /Falta: Copiar actual\.json a la web; Actualizar indice\.json \(web\); Actualizar los códigos de personas \(personas\.json\); Actualizar indice\.json \(borradores\); Borrar actual\.json de borradores/.test(reg), reg);
     assert.deepStrictEqual(api.json('web', 'datos/indice.json').torneos.map((t) => t.id), [SPE]);
     assert.deepStrictEqual(api.violaciones, []);
     bien('publicar con fallo a mitad: dice qué quedó hecho y qué falta, y la web no apunta a nada que no exista');
@@ -926,7 +926,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     await pg.click('#lista-borr .panel button:text-is("Sí, publicar en la web")');
     await pg.waitForSelector('#reintento-mesa button:text-is("Reintentar")');
     const reg = await pg.textContent('#registro-mesa');
-    assert(/Quedó hecho: Copiar jornada_01\.json a la web; Copiar jornada_02\.json a la web; Copiar actual\.json a la web; Actualizar indice\.json \(web\)\./.test(reg) && /Falta: Actualizar indice\.json \(borradores\); Borrar actual\.json de borradores/.test(reg), reg);
+    assert(/Quedó hecho: Copiar jornada_01\.json a la web; Copiar jornada_02\.json a la web; Copiar actual\.json a la web; Actualizar indice\.json \(web\); Actualizar los códigos de personas \(personas\.json\)\./.test(reg) && /Falta: Actualizar indice\.json \(borradores\); Borrar actual\.json de borradores/.test(reg), reg);
     assert.deepStrictEqual(api.json('web', 'datos/indice.json').torneos.map((t) => t.id), [PAR, SPE]);
     assert(copia(api, 'borr', 'web', PAR), 'la web tiene todos los archivos');
     assert.deepStrictEqual(api.rutas('borr').filter((r) => r.startsWith(`datos/${PAR}/`)).length, 3, 'el borrador sigue entero');

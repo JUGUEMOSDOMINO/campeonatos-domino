@@ -14,6 +14,8 @@ const PDF = require('../assets/clasifpdf.js');
 const K = require('./cripto_prueba.cjs');
 const base = process.argv[2] || 'http://localhost:8765';
 const D = 'd=datos/_prueba';
+// El campeonato ya pintado: una tabla o su mensaje de «vacío». La página trae un «Cargando…» (también un .vacio) que dura hasta que se leen los datos y personas.json; no vale como respuesta.
+const LISTO = '#contenido table, #contenido .vacio:not(:text-is("Cargando…"))';
 
 let fallos = 0, hechos = 0;
 const pruebas = [];
@@ -324,6 +326,34 @@ ok('sin ranking (lista vacía) todo queda como estaba', () => {
   assert.strictEqual(r.length, 1); assert.strictEqual(r[0].registros.length, 2);
 });
 
+console.log('A13 · unir personas por código de persona');
+const P0 = require('../assets/persona.js'), [K1, K2, K3] = [P0.nuevo(), P0.nuevo(), P0.nuevo()];
+const rc = (nombre, c, codigo) => ({ nombre, c, codigo });
+ok('dos grafías con el mismo código son una sola tarjeta, aunque el ranking no conozca ninguna de las dos', () => {
+  const r = B.unirPersonas([{ nombres: ['Berta Gil'], codigo: K3 }], [rc('Matilde Ruiz Soler', 'Segle', K1), rc('Maty Ruiz', 'Torrent', K1), rc('Berta Gil', 'Segle', K3)]);
+  const sueltas = r.filter((x) => !x.fila);
+  assert.strictEqual(sueltas.length, 1); assert.deepStrictEqual(sueltas[0].registros.map((x) => x.c), ['Segle', 'Torrent']); assert.strictEqual(sueltas[0].codigo, K1);
+});
+ok('una fila del ranking con código recoge a quien trae ese código con otro nombre', () => {
+  const r = B.unirPersonas([{ nombres: ['Matilde Ruiz'], codigo: K1 }], [rc('Maty Ruiz', 'Torrent', K1), rc('Matilde Ruiz Soler', 'Segle', K1)]);
+  assert.strictEqual(r.length, 1); assert.strictEqual(r[0].registros.length, 2);
+});
+ok('dos códigos distintos nunca se unen por el nombre: dos «José García» son dos tarjetas', () => {
+  const r = B.unirPersonas([], [rc('José García', 'Segle', K1), rc('José García', 'Torrent', K2)]);
+  assert.strictEqual(r.length, 2); assert.deepStrictEqual(r.map((x) => x.registros.length), [1, 1]);
+  const rk = B.unirPersonas([{ nombres: ['José García'], codigo: K1 }], [rc('José García', 'Torrent', K2), rc('José García', 'Segle', K1)]);
+  assert.strictEqual(rk.find((x) => x.fila).registros.length, 1); assert.strictEqual(rk.find((x) => !x.fila).codigo, K2);
+});
+ok('una fila sin código no junta dos códigos distintos por el nombre', () => {
+  const r = B.unirPersonas([{ nombres: ['José García'] }], [rc('José García', 'Segle', K1), rc('José García', 'Torrent', K2)]);
+  assert.strictEqual(r.find((x) => x.fila).registros.length, 1); assert.strictEqual(r.filter((x) => !x.fila).length, 1);
+});
+ok('lo que aún no trae código se une por el nombre, como antes: a la fila del ranking y a quien ya tiene código', () => {
+  const r = B.unirPersonas([{ nombres: ['Berta Gil'], codigo: K3 }], [rc('Berta Gil', 'Segle'), rc('Maty Ruiz', 'Torrent', K1), rc('Maty Ruiz', 'Alboraya')]);
+  assert.strictEqual(r.find((x) => x.fila).registros.length, 1);
+  assert.strictEqual(r.find((x) => x.codigo === K1).registros.length, 2);
+});
+
 /* =============================== A y B · en el navegador =============================== */
 const sobre = (obj) => JSON.stringify(K.cifrar(K.clavePrueba(), JSON.stringify(obj)));
 const leerDato = (t, f) => JSON.parse(fs.readFileSync(path.join(__dirname, 'datos', t, f), 'utf8'));
@@ -389,7 +419,7 @@ async function navegador() {
     const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
     await K.recordarPrueba(ctx); await servir(ctx, d);
     const pg = await ctx.newPage(), errs = [];
-    pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => m.type() === 'error' && !/(normativa\.pdf\.cifrado|clave\.json)/.test(m.location().url) && errs.push(m.text()));
+    pg.on('pageerror', (e) => errs.push(e.message)); pg.on('console', (m) => m.type() === 'error' && !/(normativa\.pdf\.cifrado|clave\.json|personas\.json)/.test(m.location().url) && errs.push(m.text()));
     const sinDesborde = async (n) => assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'desborda: ' + n);
     const escribe = async (t) => { await pg.fill('#buscar-rk', t); await pg.waitForSelector('#buscar-resultados li, .buscar-vacio, .buscar-corto', { timeout: 3000 }).catch(() => {}); await pg.waitForTimeout(260); };
     const filas = () => pg.locator('#buscar-resultados li').allInnerTexts();
@@ -568,7 +598,7 @@ async function navegador() {
     await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('ruiz'); await pg.waitForSelector('.persona h3'); assert.ok(!/\b46\s*\//.test(await pg.locator('#resultados').innerText()));
     await sinDesborde('portada con resultados');
     // C4: la página del campeonato enseña el nombre completo; el nombre corto sigue con el primer apellido
-    await pg.goto(`${base}/torneo.html?t=parejas-apellidos&ver=parejas&${D}`); await pg.waitForSelector('table, .vacio');
+    await pg.goto(`${base}/torneo.html?t=parejas-apellidos&ver=parejas&${D}`); await pg.waitForSelector(LISTO);
     const todo = await pg.locator('main').innerText();
     assert.ok(/Matilde Ruiz Soler/.test(todo) && /Toni Ballester Mas/.test(todo), todo.slice(0, 600));
     await pg.goto(`${base}/torneo.html?t=parejas-apellidos&ver=clasificacion&${D}`); await pg.waitForSelector('table.clasi');
@@ -580,7 +610,7 @@ async function navegador() {
     assert.ok(/Matilde Ruiz Soler/.test(await pg.locator('.podio-tarjeta').first().innerText()) || /Matilde Ruiz Soler/.test(await pg.locator('main').innerText()));
     await sinDesborde('campeonato con apellidos');
     // un campeonato 1.0 de antes se sigue viendo igual
-    await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&ver=parejas&${D}`); await pg.waitForSelector('table, .vacio');
+    await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&ver=parejas&${D}`); await pg.waitForSelector(LISTO);
     assert.ok(/Gemma Orts/.test(await pg.locator('main').innerText())); assert.ok(!/undefined|null/.test(await pg.locator('main').innerText()));
     bien('campeonato: nombre completo en Parejas, el corto con el primer apellido; los de antes (1.0) se ven igual');
     assert.deepStrictEqual(errs, [], errs.join(' | '));

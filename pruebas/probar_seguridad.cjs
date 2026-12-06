@@ -81,6 +81,12 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert(/ALMACEN = 'tumesa\.clave'/.test(cifra) && !/setItem\([^)]*contrasena/.test(cifra), 'cifra.js guarda solo la clave derivada');
   assert(/new TextEncoder\(\)\.encode\(contrasena\.normalize\('NFC'\)\), 'PBKDF2'/.test(cifra) && /ITERACIONES = 600000/.test(cifra) && /name: 'AES-GCM', length: 256/.test(cifra));
   bien('cifra.js: PBKDF2 con 600 000 iteraciones y AES-256-GCM, y solo guarda la clave derivada');
+  // «Soy yo» de toda la web: en el navegador solo se guarda el código de persona (9 caracteres del alfabeto de los códigos), nunca un nombre ni una licencia, y no hay cookies
+  assert(/YO = 'tumesa\.yo'/.test(cifra) && /CODIGO_YO = \/\^\[2-9A-HJKMNP-Z\]\{9\}\$\//.test(cifra) && /guardarYo\(codigo\) \{ if \(!CODIGO_YO\.test\(codigo\)\) return false; try \{ raiz\.localStorage\.setItem\(YO, codigo\)/.test(cifra), 'cifra.js: «Soy yo» guarda otra cosa que el código de persona');
+  assert.strictEqual((cifra.match(/setItem\(YO,/g) || []).length, 1, 'cifra.js: un único sitio escribe «Soy yo»');
+  for (const f of fs.readdirSync(path.join(raiz, 'assets')).filter((x) => x.endsWith('.js') && !x.startsWith('xlsx'))) assert(!/document\.cookie/.test(fs.readFileSync(path.join(raiz, 'assets', f), 'utf8')), 'assets/' + f + ': usa cookies');
+  for (const f of fs.readdirSync(raiz).filter((x) => x.endsWith('.html'))) assert(!/document\.cookie/.test(fs.readFileSync(path.join(raiz, f), 'utf8')), f + ': usa cookies');
+  bien('«Soy yo»: cifra.js guarda solo el código de persona (9 caracteres válidos) en un único sitio y ninguna página usa cookies');
   const mesa = fs.readFileSync(path.join(raiz, 'assets/mesa.js'), 'utf8');
   assert.strictEqual((mesa.match(/https:\/\/api\.github\.com/g) || []).length, 1);
   assert.strictEqual((mesa.match(/\bfetch\(/g) || []).length, 1);
