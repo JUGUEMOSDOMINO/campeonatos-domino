@@ -65,7 +65,7 @@ describe('fuerza bruta desde una red', () => {
   });
 
   it('el límite por minuto también corta /envio y /publico (cada ruta tiene su propia cuenta)', async () => {
-    const w = await mundo({ limiteMinuto: 3 }); await w.escenario();
+    const w = await mundo({ limiteMinuto: 3, limitePublico: 3 }); await w.escenario();
     const envios = [];
     for (let i = 0; i < 4; i++) envios.push((await w.enviar('P1', 'J|3-1', { ip: w.ip(5), version: 99 })).status);
     expect(envios.slice(0, 3)).not.toContain(429); expect(envios[3]).toBe(429);

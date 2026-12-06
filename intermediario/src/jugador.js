@@ -58,7 +58,8 @@ export async function yo(c, torneo, jornada) {
 }
 
 // Un envío «oficial» no se pisa: si el árbitro lo aceptó, o lo descartó él (con su motivo), el nuevo envío del jugador va a reclamaciones y lo decide el árbitro.
-// Descartado por «lista_cambiada» (lo hizo el servidor al cambiar la lista de mesas) no es una decisión: el nuevo envío lo sustituye.
+// Descartado por «lista_cambiada» (lo hizo el servidor al cambiar la lista de mesas; solo a envíos aún no aceptados, y el panel no puede escribir ese motivo)
+// no es una decisión: el nuevo envío lo sustituye.
 const OFICIAL = "(estado = 'aceptado' OR (estado = 'descartado' AND COALESCE(motivo, '') <> 'lista_cambiada'))";
 const esOficial = (e) => e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada');
 

@@ -7,7 +7,7 @@ import { autenticarAdmin, huellaDeRed, estaPausado } from './guardia.js';
 import { recalcular, ESTADOS_DEL_ARBITRO } from './estados.js';
 import { borrarTorneo } from './limpieza.js';
 
-const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
+const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/, MOTIVO_DEL_SERVIDOR = 'lista_cambiada';
 const invalida = (extra) => rechazar(422, 'peticion_invalida', extra);
 
 // El panel lleva sus propios contadores (clase 'a'): los fallos de los jugadores no lo bloquean, ni al revés.
@@ -50,11 +50,12 @@ export async function subirMesas(c, torneo, jornada) {
     db.prepare('DELETE FROM mesas WHERE torneo = ?1 AND jornada = ?2').bind(...k),
     db.prepare(`INSERT INTO mesas (torneo, jornada, grupo, mesa, lado, sello)
       SELECT ?1, ?2, json_extract(value, '$.g'), json_extract(value, '$.m'), json_extract(value, '$.l'), json_extract(value, '$.s') FROM json_each(?3)`).bind(...k, JSON.stringify(filas)),
-    // Lo enviado desde una mesa o un lado que ya no existe se conserva, pero descartado.
-    db.prepare(`UPDATE envios SET estado = 'descartado', motivo = 'lista_cambiada' WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'descartado' AND ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
+    // Lo enviado desde una mesa que ya no existe se conserva, pero descartado. Lo ACEPTADO no se toca nunca (ni estado, ni lado): sigue siendo oficial,
+    // y cualquier envío nuevo sobre ello va a reclamaciones, esté o no la lista restaurada.
+    db.prepare(`UPDATE envios SET estado = 'descartado', motivo = 'lista_cambiada' WHERE torneo = ?1 AND jornada = ?2 AND estado NOT IN ('descartado', 'aceptado') AND ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
     db.prepare(`UPDATE reclamaciones SET estado = 'descartado', motivo = 'lista_cambiada' WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'descartado' AND ${SIN_LISTA.replaceAll('{t}', 'reclamaciones')}`).bind(...k),
     db.prepare(`UPDATE envios SET lado = (SELECT m.lado FROM mesas m WHERE m.torneo = envios.torneo AND m.jornada = envios.jornada AND m.sello = envios.sello)
-      WHERE torneo = ?1 AND jornada = ?2 AND NOT ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
+      WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'aceptado' AND NOT ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
     recalcular(db, torneo, jornada),
   ]);
   return ok(c, { mesas: new Set(filas.map((f) => f.g + '|' + f.m)).size, sellos: filas.length });
@@ -113,6 +114,8 @@ export async function cambiarEstado(c, torneo, jornada) {
   const v = await cuerpo(c, ['grupo', 'mesa', 'sello', 'estado'], ['motivo', 'reclamacion']);
   if (typeof v.grupo !== 'string' || !GRUPO.test(v.grupo) || typeof v.mesa !== 'string' || !MESA.test(v.mesa) || !esB64url16(v.sello) || !ESTADOS_DEL_ARBITRO.includes(v.estado)) rechazar(400, 'peticion_invalida');
   if (v.motivo !== undefined && v.motivo !== null && (typeof v.motivo !== 'string' || v.motivo.length > 120)) rechazar(400, 'peticion_invalida');
+  // «lista_cambiada» lo pone solo el servidor y significa «esto no es una decisión»: si el panel lo pudiera escribir, un descarte del árbitro se podría sustituir.
+  if (v.motivo === MOTIVO_DEL_SERVIDOR) rechazar(400, 'peticion_invalida');
   if (v.reclamacion !== undefined && typeof v.reclamacion !== 'boolean') rechazar(400, 'peticion_invalida');
   const motivo = v.estado === 'revision' ? 'falta_pareja' : v.motivo ?? null, db = c.db, k = [torneo, jornada, v.grupo, v.mesa, v.sello];
   const mismaFila = 'torneo = ?1 AND jornada = ?2 AND grupo = ?3 AND mesa = ?4 AND sello = ?5';
