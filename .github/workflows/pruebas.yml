@@ -1,7 +1,9 @@
 name: Pruebas
 # Sin secretos. Ejecuta todas las pruebas/probar_*.cjs (salvo probar_excel_real, que pide un Excel) contra un servidor local.
+# Van en 2 trozos en paralelo (.github/repartir_pruebas.sh). El trabajo final «pruebas» es el que exige la regla de main.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -9,12 +11,34 @@ permissions:
 
 concurrency:
   group: pruebas-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  pruebas:
+  cobertura:
+    name: cobertura (cada prueba en un solo trozo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cada probar_*.cjs, en un trozo y solo uno
+        run: |
+          esperadas=$(ls pruebas/probar_*.cjs | grep -vx 'pruebas/probar_excel_real.cjs' | sort)
+          repartidas=$(.github/repartir_pruebas.sh 2 | awk '{print $2}' | sort)
+          [ -n "$esperadas" ] || { echo "::error::No hay pruebas"; exit 1; }
+          if [ "$esperadas" != "$repartidas" ]; then
+            echo "::error::Hay pruebas sin ejecutar o repetidas en los trozos"; diff <(echo "$esperadas") <(echo "$repartidas") || true; exit 1
+          fi
+          echo "$esperadas" | wc -l | xargs echo "Pruebas repartidas, ninguna repetida ni perdida:"
+          .github/repartir_pruebas.sh 2
+
+  trozos:
+    name: pruebas (parte ${{ matrix.parte }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,13 +60,14 @@ jobs:
           nohup python3 -m http.server 8765 >"$RUNNER_TEMP/servidor.log" 2>&1 &
           for i in $(seq 20); do curl -fs http://localhost:8765/index.html >/dev/null && exit 0; sleep 0.5; done
           echo "::error::El servidor local no arranca"; exit 1
-      - name: Pruebas (todas; dice cuáles fallan)
+      - name: Pruebas del trozo (todas; dice cuáles fallan)
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
         run: |
+          lista=$(.github/repartir_pruebas.sh 2 ${{ matrix.parte }})
+          [ -n "$lista" ] || { echo "::error::Trozo vacío"; exit 1; }
           fallos=""
-          for f in pruebas/probar_*.cjs; do
-            [ "$f" = "pruebas/probar_excel_real.cjs" ] && continue
+          for f in $lista; do
             echo "::group::$f"
             if node "$f" >"$RUNNER_TEMP/salida.txt" 2>&1; then cat "$RUNNER_TEMP/salida.txt"; echo "::endgroup::"
             else cat "$RUNNER_TEMP/salida.txt"; echo "::endgroup::"; echo "::error::FALLA: $f"
@@ -50,4 +75,17 @@ jobs:
           done
           [ -f "$RUNNER_TEMP/resumen.txt" ] && cat "$RUNNER_TEMP/resumen.txt"
           if [ -n "$fallos" ]; then printf "::error::Pruebas que fallan:$fallos\n"; exit 1; fi
-          echo "Todas las pruebas en verde."
+          echo "Todas las pruebas del trozo en verde."
+
+  pruebas:
+    needs: [cobertura, trozos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Falla si falla, se cancela o se salta cualquier trozo
+        env:
+          RESULTADOS: ${{ needs.cobertura.result }} ${{ needs.trozos.result }}
+        run: |
+          echo "cobertura y trozos: $RESULTADOS"
+          [ "$RESULTADOS" = "success success" ] || { echo "::error::Pruebas no verdes ($RESULTADOS)"; exit 1; }
