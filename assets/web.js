@@ -986,11 +986,14 @@
   // Sin token, o si algo falla, un borrador dice solo que es privado: ni el nombre ni el motivo.
   const borradorPrivado = () => $('#contenido').replaceChildren(el('p', { class: 'aviso alerta' }, 'Este campeonato es un borrador privado. Solo se ve con el token de la mesa de control guardado en este navegador, y con acceso a campeonatos-borradores. '), el('a', { href: 'publicar.html' }, 'Ir a la mesa de control'));
 
+  // El código de «Soy yo» al entrar en una página, solo si el enlace no trae ya destino (manda el enlace): ninguno de los parámetros `claves` ni un ancla. Lo usan el torneo y el ranking.
+  const codigoAlEntrar = (...claves) => { const x = new URLSearchParams(location.search); return BORRADOR || location.hash || claves.some((k) => x.get(k)) ? null : miCodigo(); };
+
   // Si ya dijiste «Soy yo» y juegas en este campeonato, al entrar se abre la Clasificación de la última ronda y se baja a tu fila (solo al entrar: el desplazamiento es el de siempre, una vez).
   // Un enlace con pestaña o con pareja manda él, y un campeonato de borrador o donde no juegas se ve como siempre.
   function entrarComoYo() {
-    const x = new URLSearchParams(location.search), c = miCodigo();
-    if (BORRADOR || !c || x.get('ver') || x.get('p')) return;
+    const c = codigoAlEntrar('ver', 'p');
+    if (!c) return;
     const a = E.actual, mia = a.participantes.find((p) => [1, 2].some((k) => p['j' + k + '_nombre'] && codigoDe(a.torneo.id, p.id, k) === c));
     if (!mia || !(ultimaCompleta(a) || conResultado(a))) return;                              // sin clasificación todavía no hay a dónde llevarle
     Object.assign(E, { ver: 'clasificacion', p: mia.id });
@@ -1136,6 +1139,17 @@
     const cod = vigente(f.codigo);                                                // su código de persona, si el ranking lo trae: para «Soy yo»
     const palabras = norm(nombreRk(f)).split(/\s+/).filter(Boolean);
     const fila = (k, v) => (v == null || v === '' ? null : [el('dt', null, k), el('dd', null, v)]);
+    // Solo los torneos donde sale: el mismo emparejamiento de siempre (`par`). Sin él, solo se quita el torneo si el ranking lo marca vacío (sin puntos) o, con sus datos a la vista, con 0 puntos; sin datos de ese torneo y con 0 se deja (duda).
+    const torneosDondeSale = a.torneos.map((x, k) => ({ x, p: f.puntos[k], k })).filter(({ x }) => x.cargado).map((o) => {
+      const info = porNombre.get(norm(o.x.nombre)) || (o.x.id ? { id: o.x.id, parts: [], clasi: [] } : null);
+      const par = info && (
+        info.parts.find((pt) => {
+          const full = [norm(`${pt.j1_nombre || ''} ${pt.j1_apellido1 || ''}`), norm(`${pt.j2_nombre || ''} ${pt.j2_apellido1 || ''}`), norm(pt.corto || '')];
+          return full.some((txt) => palabras.every((w) => txt.includes(w)));
+        }) || info.parts.find((pt) => coincideJugador(pt, palabras))
+      );
+      return { ...o, info, par };
+    }).filter(({ p, k, info, par }) => par || seFue(f, k) || (p != null && !(p === 0 && info && info.parts.length)));
     poner(caja,
       el('div', { class: 'ficha-titulo' }, el('h2', { id: 't-ficha' }, nombreRk(f)), cod ? botonYo(cod) : null),
       el('dl', { class: 'datos-ficha' },
@@ -1143,27 +1157,20 @@
         fila('Licencia', f.licencia), fila('Licencia anterior', f.licencia_ant), fila('Asociación', f.asociacion),
         fila('Total', `${f.total} puntos (suman sus ${t.n_mejores} mejores puntuaciones)`),
         f.plaza_sp === undefined ? (f.plaza_ce ? fila('Campeonato de España', 'Tiene plaza pagada') : null)
-          : fila('Campeonato de España', marcasDe(f).length || f.por_repartir ? el('span', { class: 'plazas-ficha' }, marcasDe(f).map(([k, v]) => el('span', null, etiquetaPlaza(k, t.plazas_provisionales, v), ' ',
+          : !marcasDe(f).length && !f.por_repartir ? null                                // sin plaza no hay fila: no se dice «Sin plaza»
+          : fila('Campeonato de España', el('span', { class: 'plazas-ficha' }, marcasDe(f).map(([k, v]) => el('span', null, etiquetaPlaza(k, t.plazas_provisionales, v), ' ',
             (v === 0.5 ? 'Media plaza ' + PLAZAS[k][1] + ': la comparte con su pareja, que también va' : PLAZAS[k][0] + (k === 'ranking' && t.plazas_provisionales ? ' provisional' : '') + ', ' + PLAZAS[k][1]) + '.')),
-            f.por_repartir ? el('span', null, etiquetaRepartir(f), ' ', `Su pareja ha recibido una plaza ${f.por_repartir === 'sp' ? 'del Súper Prestigio' : 'del Open'} que quedó suelta: todavía no han dicho si van.`) : null)
-            : 'Sin plaza')),
+            f.por_repartir ? el('span', null, etiquetaRepartir(f), ' ', `Su pareja ha recibido una plaza ${f.por_repartir === 'sp' ? 'del Súper Prestigio' : 'del Open'} que quedó suelta: todavía no han dicho si van.`) : null))),
       lineaOtrosNombres(f),
       el('h3', { class: 'sub' }, 'Puntos por torneo'),
-      el('ul', { class: 'puntos-ficha' }, a.torneos.map((x, k) => [x, f.puntos[k], k]).filter(([x]) => x.cargado).map(([x, p, k]) => {
-        const info = porNombre.get(norm(x.nombre)) || (x.id ? { id: x.id, parts: [], clasi: [] } : null);
-        const par = info && (
-          info.parts.find((pt) => {
-            const full = [norm(`${pt.j1_nombre || ''} ${pt.j1_apellido1 || ''}`), norm(`${pt.j2_nombre || ''} ${pt.j2_apellido1 || ''}`), norm(pt.corto || '')];
-            return full.some((txt) => palabras.every((w) => txt.includes(w)));
-          }) || info.parts.find((pt) => coincideJugador(pt, palabras))
-        );
+      torneosDondeSale.length ? el('ul', { class: 'puntos-ficha' }, torneosDondeSale.map(({ x, p, k, info, par }) => {
         const filaClasi = par && info.clasi.find((r) => r.id === par.id);
         const params = par ? { t: info.id, ver: 'clasificacion', g: filaClasi && filaClasi.grupo === 'B' ? 'B' : '', p: par.id } : (info ? { t: info.id } : null);
         const nombreEl = info ? el('a', { href: url('torneo.html', params) }, x.nombre) : x.nombre;
         return el('li', null,
           el('span', null, nombreEl, seFue(f, k) ? el('span', { class: 'sub' }, TEXTO_ABANDONO) : null),
           el('b', null, p == null ? '—' : p));
-      })),
+      })) : el('p', { class: 'vacio' }, 'No aparece en ningún torneo de esta temporada.'),
       el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', onclick: () => { caja.hidden = true; poner(caja); document.dispatchEvent(new CustomEvent('ficha-cerrada')); } }, 'Cerrar la ficha')));
     caja.hidden = false;
     caja.scrollIntoView({ block: 'start' });
@@ -1281,6 +1288,18 @@
     titulosEnDosLineas(tabla);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => titulosEnDosLineas(tabla));
     if (buscador) buscador.iniciar();
+    return tabla;
+  }
+
+  // Si ya dijiste «Soy yo» y sales en el ranking, al entrar se baja a tu fila y se resalta (solo al entrar: esta función corre una vez por carga). Un enlace con búsqueda (?q), ficha (?j) o ancla manda él.
+  async function entrarAlRankingComoYo(tabla) {
+    if (!window.Cifra.yoGuardado()) return;
+    await cargarPersonas();
+    const c = codigoAlEntrar('q', 'j'), i = c ? RKE.a.ranking.findIndex((f) => vigente(f.codigo) === c) : -1;
+    const fila = i >= 0 && tabla.tBodies[0].rows[i];
+    if (!fila) return;
+    fila.classList.add('encontrada');
+    fila.scrollIntoView({ block: 'center' });
   }
 
   async function paginaRanking() {
@@ -1293,7 +1312,7 @@
     try { RKE.a = await leer(`${BASE}/${RKE.id}/actual.json`, true); }
     catch (e) { if (BORRADOR) borradorPrivado(); else $('#contenido').replaceChildren(el('p', { class: 'aviso alerta' }, 'No se ha encontrado este ranking. Puede que todavía no esté publicado.')); return; }
     if (!RKE.a.torneo || RKE.a.torneo.tipo !== 'ranking') { location.replace(url('torneo.html', { t: RKE.id })); return; }
-    pintarRanking();
+    entrarAlRankingComoYo(pintarRanking());
   }
 
   /* =====================================================================

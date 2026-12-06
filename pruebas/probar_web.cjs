@@ -179,9 +179,9 @@ const D = 'd=datos/_prueba';
       assert((await ficha('Ana Roig')).includes('Plaza SP, del Súper Prestigio'));
       assert((await ficha('Marta Puig')).includes('Plaza Open, del Open de Valencia'));
       assert((await ficha('Pep Sala')).includes('Plaza ranking, por su puesto en el ranking'));
-      assert((await ficha('Lola Soler')).includes('Sin plaza'));                        // renuncia al ranking
-      assert((await ficha('María de los Ángeles Fernández-Villaverde')).includes('Sin plaza'));      // renuncia a la del SP: no pasa al ranking
-      bien('ranking: «Plaza SP», «Plaza Open» y «Plaza ranking» con su texto y su borde (lleno, doble, discontinuo), la frase de qué es cada una y de las plazas sueltas, y la ficha de cada jugador dice cuál tiene (o «Sin plaza»)');
+      assert(!(await ficha('Lola Soler')).includes('Campeonato de España'));                        // renuncia al ranking: sin plaza no hay fila
+      assert(!(await ficha('María de los Ángeles Fernández-Villaverde')).includes('Campeonato de España'));      // renuncia a la del SP: no pasa al ranking
+      bien('ranking: «Plaza SP», «Plaza Open» y «Plaza ranking» con su texto y su borde (lleno, doble, discontinuo), la frase de qué es cada una y de las plazas sueltas, y la ficha de cada jugador dice cuál tiene (sin plaza, ni fila ni «Sin plaza»)');
       // una plaza suelta del SP que la pareja que la recibe todavía no ha aceptado ni rechazado
       await ir('ranking-repartir');
       assert.deepStrictEqual([await chips('sp') - await chips('por-repartir'), await chips('por-repartir')], [3, 2]);
