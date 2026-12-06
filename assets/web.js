@@ -1073,10 +1073,20 @@
     try {
       const idx = await leer(`${BASE}/indice.json`, true);
       const lista = (idx.torneos || []).filter((t) => t.tipo !== 'ranking');
-      for (const x of (RKE.a && RKE.a.torneos) || []) {
+      // Qué campeonato del índice es cada torneo del ranking (el Excel no trae su id). Primero lo seguro: el id, o el que se llama igual. Después, por fecha o por el lugar, solo entre los que ningún otro
+      // torneo del ranking ha reclamado y solo si encaja uno solo: con varios (otro torneo el mismo día, otra edición con el mismo nombre) no se adivina, y la ficha enseña el torneo con duda.
+      const rk = (RKE.a && RKE.a.torneos) || [], hits = new Map(), usados = new Set();
+      for (const x of rk) { const nx = norm(x.nombre), t = x.id ? { id: x.id } : lista.find((y) => norm(y.nombre) === nx && !usados.has(y.id)); if (t) { hits.set(nx, t); usados.add(t.id); } }
+      for (const x of rk) {
         const nx = norm(x.nombre);
-        const lugar = nx.replace(/^\d+[ºª°.]*\s*/, '').trim();
-        const hit = x.id ? { id: x.id } : lista.find((t) => norm(t.nombre) === nx || (x.fecha && t.fecha === x.fecha) || (lugar.length >= 4 && norm(t.nombre).includes(lugar)));
+        if (hits.has(nx)) continue;
+        const lugar = nx.replace(/^\d+[ºª°.]*\s*/, '').trim(), libres = lista.filter((t) => !usados.has(t.id));
+        const porFecha = x.fecha ? libres.filter((t) => t.fecha === x.fecha) : [], porLugar = lugar.length >= 4 ? libres.filter((t) => norm(t.nombre).includes(lugar)) : [];
+        const t = [porFecha.filter((y) => porLugar.includes(y)), porFecha, porLugar].find((c) => c.length === 1);
+        if (t) { hits.set(nx, t[0]); usados.add(t[0].id); }
+      }
+      for (const x of rk) {
+        const nx = norm(x.nombre), hit = hits.get(nx);
         if (hit) {
           const act = await leer(`${BASE}/${hit.id}/actual.json`, true).catch(() => null);
           let clasi = (act && act.clasificacion) || [];
