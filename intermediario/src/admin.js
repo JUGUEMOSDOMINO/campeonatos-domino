@@ -10,7 +10,8 @@ import { borrarTorneo } from './limpieza.js';
 const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
 const invalida = (extra) => rechazar(422, 'peticion_invalida', extra);
 
-export async function entrar(c) { await huellaDeRed(c); await autenticarAdmin(c); }
+// El panel lleva sus propios contadores (clase 'a'): los fallos de los jugadores no lo bloquean, ni al revés.
+export async function entrar(c) { await huellaDeRed(c, 'a'); await autenticarAdmin(c); }
 const cuerpo = (c, o, p) => leerJson(c.request, LIMITES.cuerpoAdminMax).then((v) => objeto(v, o, p));
 const asegurarTorneo = (c, t) => c.db.prepare('INSERT OR IGNORE INTO torneos (id, creado) VALUES (?1, ?2)').bind(t, c.ahora);
 const ok = (c, extra = {}) => respuesta(c, 200, { ok: true, ...extra });
@@ -109,27 +110,26 @@ export async function listarEnvios(c, torneo, jornada) {
 }
 
 export async function cambiarEstado(c, torneo, jornada) {
-  const v = await cuerpo(c, ['mesa', 'sello', 'estado'], ['motivo', 'reclamacion']);
-  if (typeof v.mesa !== 'string' || !MESA.test(v.mesa) || !esB64url16(v.sello) || !ESTADOS_DEL_ARBITRO.includes(v.estado)) rechazar(400, 'peticion_invalida');
+  const v = await cuerpo(c, ['grupo', 'mesa', 'sello', 'estado'], ['motivo', 'reclamacion']);
+  if (typeof v.grupo !== 'string' || !GRUPO.test(v.grupo) || typeof v.mesa !== 'string' || !MESA.test(v.mesa) || !esB64url16(v.sello) || !ESTADOS_DEL_ARBITRO.includes(v.estado)) rechazar(400, 'peticion_invalida');
   if (v.motivo !== undefined && v.motivo !== null && (typeof v.motivo !== 'string' || v.motivo.length > 120)) rechazar(400, 'peticion_invalida');
   if (v.reclamacion !== undefined && typeof v.reclamacion !== 'boolean') rechazar(400, 'peticion_invalida');
-  const motivo = v.estado === 'revision' ? 'falta_pareja' : v.motivo ?? null, db = c.db, k = [torneo, jornada, v.mesa, v.sello];
-  const e = await db.prepare('SELECT grupo FROM envios WHERE torneo = ?1 AND jornada = ?2 AND mesa = ?3 AND sello = ?4').bind(...k).first();
-  if (!e) rechazar(404, 'no_encontrado');
-  const mismaFila = 'torneo = ?1 AND jornada = ?2 AND mesa = ?3 AND sello = ?4';
+  const motivo = v.estado === 'revision' ? 'falta_pareja' : v.motivo ?? null, db = c.db, k = [torneo, jornada, v.grupo, v.mesa, v.sello];
+  const mismaFila = 'torneo = ?1 AND jornada = ?2 AND grupo = ?3 AND mesa = ?4 AND sello = ?5';
+  if (!await db.prepare('SELECT 1 AS hay FROM envios WHERE ' + mismaFila).bind(...k).first()) rechazar(404, 'no_encontrado');
   let lote;
   if (v.reclamacion) {
     if (!await db.prepare('SELECT 1 AS hay FROM reclamaciones WHERE ' + mismaFila).bind(...k).first()) rechazar(404, 'no_encontrado');
     if (v.estado === 'aceptado') {          // la reclamación pasa a ser lo oficial
-      const de = (col) => `(SELECT r.${col} FROM reclamaciones r WHERE r.torneo = envios.torneo AND r.jornada = envios.jornada AND r.mesa = envios.mesa AND r.sello = envios.sello)`;
-      lote = [db.prepare(`UPDATE envios SET sobre = ${de('sobre')}, marca = ${de('marca')}, hora = ${de('hora')}, estado = 'aceptado', motivo = ?5, version = version + 1 WHERE ${mismaFila}`).bind(...k, motivo),
-        db.prepare('DELETE FROM reclamaciones WHERE ' + mismaFila).bind(...k), recalcular(db, torneo, jornada, e.grupo, v.mesa)];
+      const de = (col) => `(SELECT r.${col} FROM reclamaciones r WHERE r.torneo = envios.torneo AND r.jornada = envios.jornada AND r.grupo = envios.grupo AND r.mesa = envios.mesa AND r.sello = envios.sello)`;
+      lote = [db.prepare(`UPDATE envios SET sobre = ${de('sobre')}, marca = ${de('marca')}, hora = ${de('hora')}, estado = 'aceptado', motivo = ?6, version = version + 1 WHERE ${mismaFila}`).bind(...k, motivo),
+        db.prepare('DELETE FROM reclamaciones WHERE ' + mismaFila).bind(...k), recalcular(db, torneo, jornada, v.grupo, v.mesa)];
     } else if (v.estado === 'descartado') {
-      lote = [db.prepare(`UPDATE reclamaciones SET estado = 'descartado', motivo = ?5 WHERE ${mismaFila}`).bind(...k, motivo),
+      lote = [db.prepare(`UPDATE reclamaciones SET estado = 'descartado', motivo = ?6 WHERE ${mismaFila}`).bind(...k, motivo),
         db.prepare(`UPDATE envios SET version = version + 1 WHERE ${mismaFila}`).bind(...k)];
     } else rechazar(400, 'peticion_invalida');
   } else {
-    lote = [db.prepare(`UPDATE envios SET estado = ?5, motivo = ?6, version = version + 1 WHERE ${mismaFila}`).bind(...k, v.estado, motivo), recalcular(db, torneo, jornada, e.grupo, v.mesa)];
+    lote = [db.prepare(`UPDATE envios SET estado = ?6, motivo = ?7, version = version + 1 WHERE ${mismaFila}`).bind(...k, v.estado, motivo), recalcular(db, torneo, jornada, v.grupo, v.mesa)];
   }
   await db.batch(lote);
   return ok(c);

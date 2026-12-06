@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { env } from 'cloudflare:workers';
 import { mundo, ORIGEN, azarTexto, DIA, HORA } from './ayuda.js';
 import { nuevo } from '../src/codigo.js';
 
@@ -43,6 +44,8 @@ describe('lo que se guarda', () => {
     const v = await w.volcado();
     expect(v).not.toContain('203.0.113.99'); expect(v).not.toContain('2001:db8');
     expect((await w.filas('fallos'))[0].red).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await w.filas('fallos'))[0].zona).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await w.filas('redes'))[0].red).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
   it('cambiar el PEPPER invalida todos los códigos: hay que regenerarlos', async () => {
@@ -237,15 +240,6 @@ describe('borrar y limpiar', () => {
     expect(await w.filas('usos')).toHaveLength(0);
     expect(await w.filas('redes')).toHaveLength(0);
     expect(await w.filas('envios')).toHaveLength(1);                      // los envíos NO se tocan
-  });
-
-  it('bloqueos caducados se limpian; los vigentes no', async () => {
-    const w = await mundo(); await w.escenario();
-    for (let i = 0; i < 10; i++) await w.yo('P1', { codigo: nuevo(), ip: w.ip(95) });
-    expect(await w.filas('bloqueos')).toHaveLength(1);
-    await w.cron(); expect(await w.filas('bloqueos')).toHaveLength(1);
-    w.reloj.avanzar(HORA + 1000); await w.cron();
-    expect(await w.filas('bloqueos')).toHaveLength(0);
   });
 
   it('un campeonato cerrado se borra entero a los 60 días, no antes; uno abierto, nunca', async () => {

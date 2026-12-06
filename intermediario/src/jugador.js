@@ -2,7 +2,7 @@
 import { LIMITES } from './limites.js';
 import { rechazar, respuesta, leerJson, objeto } from './http.js';
 import { esB64url16 } from './cripto.js';
-import { autenticarCodigo, huellaDeRed, limitarRed, registrarUso } from './guardia.js';
+import { autenticarCodigo, huellaDeRed, limitarRed, registrarRed } from './guardia.js';
 import { recalcular } from './estados.js';
 
 const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
@@ -50,18 +50,22 @@ export async function yo(c, torneo, jornada) {
   const { codigo } = objeto(await leerJson(c.request, LIMITES.cuerpoMax), ['codigo']);
   if (typeof codigo !== 'string' || codigo.length < 1 || codigo.length > 20) rechazar(400, 'peticion_invalida');
   const sello = await autenticarCodigo(c, torneo, codigo);
-  await registrarUso(c, torneo, sello, false);
+  await registrarRed(c, torneo, sello);
   const { j, m, e, rec } = await loSuyo(c, torneo, jornada, sello, true);
   const ver = rec ? { version: e.version, sobre: JSON.parse(rec.sobre), marca: rec.marca, estado: rec.estado, motivo: rec.motivo, hora: rec.hora, reclamacion: true }
     : e ? { version: e.version, sobre: JSON.parse(e.sobre), marca: e.marca, estado: e.estado, motivo: e.motivo, hora: e.hora, reclamacion: false } : null;
   return respuesta(c, 200, { jornada: estadoJornada(j), sello, grupo: m?.grupo ?? null, mesa: m?.mesa ?? null, lado: m?.lado ?? null, envio: ver });
 }
 
+// Un envío aceptado no se pisa: el nuevo envío del jugador va a reclamaciones y lo decide el árbitro.
+const OFICIAL = "(estado = 'aceptado')";
+const esOficial = (e) => e.estado === 'aceptado';
+
 export async function enviar(c, torneo, jornada) {
   await huellaDeRed(c); await limitarRed(c);
   const p = validarEnvio(await leerJson(c.request, LIMITES.cuerpoMax));
   const sello = await autenticarCodigo(c, torneo, p.codigo);
-  await registrarUso(c, torneo, sello, true);
+  await registrarRed(c, torneo, sello);
 
   const { j, m, e } = await loSuyo(c, torneo, jornada, sello, false);
   if (!j) rechazar(409, 'jornada_no_abierta');
@@ -70,32 +74,41 @@ export async function enviar(c, torneo, jornada) {
   const vigente = e ? e.version : 0;
   if (p.version !== vigente) rechazar(409, 'version_vieja', { version_vigente: vigente });
 
-  const ahora = c.ahora, db = c.db;
-  const clave = [torneo, jornada, p.mesa, sello];
-  const leer = db.prepare('SELECT version, estado, motivo FROM envios WHERE torneo = ?1 AND jornada = ?2 AND mesa = ?3 AND sello = ?4').bind(...clave);
-  let lote, cambio = 0;
+  // Una sola escritura por lote (la primera sentencia), con el tope de 20 al día DENTRO: si no cabe, no se escribe nada. El uso se apunta solo si lo
+  // escrito está de verdad ahí (el sobre es nuevo en cada envío): un envío rechazado después de entrar no cuenta.
+  const db = c.db, ahora = c.ahora;
+  const clave = [torneo, jornada, m.grupo, p.mesa, sello];                       // ?1 a ?5
+  const DONDE = 'torneo = ?1 AND jornada = ?2 AND grupo = ?3 AND mesa = ?4 AND sello = ?5';
+  const CUPO = `(SELECT COUNT(*) FROM usos WHERE torneo = ?1 AND sello = ?5 AND hora > ?9 - ${LIMITES.ventanaMs}) < ${LIMITES.enviosDia}`;
+  const args = [...clave, m.lado, p.sobre, p.marca, ahora, vigente];             // ?6 lado, ?7 sobre, ?8 marca, ?9 ahora, ?10 versión vigente
+  const hasta9 = args.slice(0, 9);                                              // las sentencias que no usan ?10 no pueden recibirlo
+  const apunta = (tabla) => db.prepare(`INSERT INTO usos (torneo, sello, hora) SELECT ?1, ?5, ?9 WHERE EXISTS (SELECT 1 FROM ${tabla} WHERE ${DONDE} AND sobre = ?7 AND hora = ?9)`).bind(...hasta9);
+  const leer = db.prepare(`SELECT version, estado, motivo FROM envios WHERE ${DONDE}`).bind(...clave);
+  const usos = db.prepare('SELECT COUNT(*) AS n FROM usos WHERE torneo = ?1 AND sello = ?2 AND hora > ?3').bind(torneo, sello, ahora - LIMITES.ventanaMs);
+  let lote, cambio = false;
   if (!e) {          // primer envío: la fila no existe
-    lote = [db.prepare(`INSERT INTO envios (torneo, jornada, mesa, sello, grupo, lado, sobre, marca, version, estado, motivo, hora)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'revision', 'falta_pareja', ?9) ON CONFLICT DO NOTHING`).bind(...clave, m.grupo, m.lado, p.sobre, p.marca, ahora),
-      recalcular(db, torneo, jornada, m.grupo, m.mesa), leer];
-  } else if (e.estado !== 'aceptado') {     // el nuevo sustituye al anterior
-    lote = [db.prepare(`UPDATE envios SET sobre = ?5, marca = ?6, version = version + 1, hora = ?7, lado = ?8, estado = 'revision', motivo = 'falta_pareja'
-      WHERE torneo = ?1 AND jornada = ?2 AND mesa = ?3 AND sello = ?4 AND version = ?9 AND estado <> 'aceptado'`).bind(...clave, p.sobre, p.marca, ahora, m.lado, vigente),
-      recalcular(db, torneo, jornada, m.grupo, m.mesa), leer];
-  } else {           // ya aceptado: el cambio es una reclamación en revisión; lo oficial no se toca
-    lote = [db.prepare(`INSERT INTO reclamaciones (torneo, jornada, mesa, sello, grupo, sobre, marca, estado, motivo, hora)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'revision', 'reclamacion', ?8
-      WHERE EXISTS (SELECT 1 FROM envios WHERE torneo = ?1 AND jornada = ?2 AND mesa = ?3 AND sello = ?4 AND version = ?9 AND estado = 'aceptado')
-      ON CONFLICT (torneo, jornada, mesa, sello) DO UPDATE SET sobre = excluded.sobre, marca = excluded.marca, estado = 'revision', motivo = 'reclamacion', hora = excluded.hora`)
-      .bind(...clave, m.grupo, p.sobre, p.marca, ahora, vigente),
-      db.prepare("UPDATE envios SET version = version + 1 WHERE torneo = ?1 AND jornada = ?2 AND mesa = ?3 AND sello = ?4 AND version = ?5 AND estado = 'aceptado'").bind(...clave, vigente), leer];
-    cambio = 1;
+    lote = [db.prepare(`INSERT INTO envios (torneo, jornada, grupo, mesa, sello, lado, sobre, marca, version, estado, motivo, hora)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'revision', 'falta_pareja', ?9 WHERE ${CUPO} ON CONFLICT DO NOTHING`).bind(...hasta9),
+      apunta('envios'), recalcular(db, torneo, jornada, m.grupo, m.mesa)];
+  } else if (!esOficial(e)) {     // el nuevo sustituye al anterior
+    lote = [db.prepare(`UPDATE envios SET sobre = ?7, marca = ?8, version = version + 1, hora = ?9, lado = ?6, estado = 'revision', motivo = 'falta_pareja'
+      WHERE ${DONDE} AND version = ?10 AND NOT ${OFICIAL} AND ${CUPO}`).bind(...args),
+      apunta('envios'), recalcular(db, torneo, jornada, m.grupo, m.mesa)];
+  } else {           // oficial (aceptado o descartado por el árbitro): el cambio es una reclamación en revisión; lo oficial no se toca
+    const SIGUE = `EXISTS (SELECT 1 FROM envios WHERE ${DONDE} AND version = ?10 AND ${OFICIAL}) AND ${CUPO}`;
+    lote = [db.prepare(`INSERT INTO reclamaciones (torneo, jornada, grupo, mesa, sello, sobre, marca, estado, motivo, hora)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?7, ?8, 'revision', 'reclamacion', ?9 WHERE ${SIGUE}
+      ON CONFLICT (torneo, jornada, grupo, mesa, sello) DO UPDATE SET sobre = excluded.sobre, marca = excluded.marca, estado = 'revision', motivo = 'reclamacion', hora = excluded.hora`).bind(...args),
+      db.prepare(`UPDATE envios SET version = version + 1 WHERE ${DONDE} AND version = ?10 AND ${OFICIAL} AND ${CUPO}`).bind(...args),
+      apunta('reclamaciones')];
+    cambio = true;
   }
-  const r = await db.batch(lote);
-  if (r[0].meta.changes !== 1) {            // otro envío del mismo jugador se coló entre la lectura y la escritura
-    const otra = await leer.first();
+  const r = await db.batch([...lote, leer, usos]);
+  if (r[0].meta.changes !== 1) {            // otro envío del mismo jugador se coló entre la lectura y la escritura, o ya no cabe en el día
+    if (r[r.length - 1].results[0].n >= LIMITES.enviosDia) rechazar(429, 'limite_diario');
+    const otra = r[r.length - 2].results[0];
     rechazar(409, 'version_vieja', { version_vigente: otra ? otra.version : 0 });
   }
-  const f = r[r.length - 1].results[0];
+  const f = r[r.length - 2].results[0];
   return respuesta(c, 200, { version: f.version, estado: cambio ? 'revision' : f.estado, motivo: cambio ? 'reclamacion' : f.motivo, lado: m.lado });
 }

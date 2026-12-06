@@ -174,3 +174,36 @@ describe('topes por código válido', () => {
     expect((await w.enviar('P1', 'J|3-1', { ip: w.ip(6) })).status).toBe(200);
   });
 });
+
+describe('un sello que cambia de grupo con el mismo número de mesa', () => {
+  const lista = (extra = {}) => ({ A: { 1: { i: ['P2'], d: ['P3', 'P4'] }, 2: { i: ['P5', 'P6'], d: ['P7', 'P8'] } }, B: { 1: { i: ['P1'], d: ['P9'] } }, ...extra });
+
+  it('pasa de A/1 a B/1: el envío viejo queda descartado y puede enviar el nuevo sin atascarse en version_vieja', async () => {
+    const w = await mundo(); await w.escenario(); await w.registrar('P9');
+    expect((await w.enviar('P1', 'J|3-1')).json.version).toBe(1);
+    expect((await w.subirMesas(1, lista())).status).toBe(200);
+    const yo = await w.yo('P1');
+    expect(yo.json).toMatchObject({ grupo: 'B', mesa: '1', lado: 'i', envio: null });
+    const r = await w.enviar('P1', 'J|3-1', { grupo: 'B', mesa: '1', version: 0 });
+    expect(r.status).toBe(200); expect(r.json).toMatchObject({ version: 1, estado: 'revision', motivo: 'falta_pareja', lado: 'i' });
+    const filas = (await w.filas('envios')).filter((f) => f.sello === w.personas.P1.sello).map((f) => `${f.grupo}/${f.mesa}:${f.estado}`).sort();
+    expect(filas).toEqual(['A/1:descartado', 'B/1:revision']);
+    // Y con el pareja de la mesa nueva se publica.
+    expect((await w.enviar('P9', 'J|3-1', { grupo: 'B', mesa: '1', version: 0 })).json.estado).toBe('provisional');
+    expect((await w.publico()).json.mesas.map((m) => `${m.grupo}/${m.mesa}`)).toEqual(['B/1']);
+  });
+
+  it('las reclamaciones también son por grupo: una en A/1 y otra en B/1 del mismo sello no chocan', async () => {
+    const w = await mundo(); await w.escenario(); await w.registrar('P9');
+    const aceptar = (grupo, nombre) => w.admin('POST', '/j/1/estado', { grupo, mesa: '1', sello: w.personas[nombre].sello, estado: 'aceptado' });
+    await w.enviar('P1', 'J|3-1'); await w.enviar('P3', 'J|3-1');
+    await aceptar('A', 'P1');
+    expect((await w.enviar('P1', 'J|3-2', { version: (await w.yo('P1')).json.envio.version })).json.motivo).toBe('reclamacion');
+    await w.subirMesas(1, lista());
+    await w.enviar('P1', 'J|3-1', { grupo: 'B', mesa: '1', version: 0 }); await w.enviar('P9', 'J|3-1', { grupo: 'B', mesa: '1', version: 0 });
+    await aceptar('B', 'P1');
+    const r = await w.enviar('P1', 'J|1-3', { grupo: 'B', mesa: '1', version: (await w.yo('P1')).json.envio.version });
+    expect(r.status).toBe(200); expect(r.json.motivo).toBe('reclamacion');
+    expect((await w.filas('reclamaciones')).map((f) => f.grupo).sort()).toEqual(['A', 'B']);
+  });
+});

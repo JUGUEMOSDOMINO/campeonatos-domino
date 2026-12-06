@@ -51,6 +51,8 @@ npx wrangler d1 migrations apply resultados-domino --remote -c wrangler.local.to
 
 Responde `y`. Debe decir que aplica `0001_inicial.sql`. Cuando haya migraciones nuevas, se repite el mismo comando.
 
+(La migración `0001` se corrigió antes de desplegar nada: el grupo entró en las claves de `envios` y `reclamaciones`, y `fallos` lleva la zona ancha. Si alguna vez se hubiera aplicado una versión anterior, no basta con repetir el comando: hay que borrar la base y crearla de nuevo, pasos 12 y 4.)
+
 ## 6. Generar el token y el PEPPER
 
 Los generas tú, en tu ordenador. No los pegues en ningún sitio que no sea lo que indica cada paso.
@@ -121,6 +123,10 @@ npx wrangler d1 delete resultados-domino -c wrangler.local.toml
 
 ## Mientras funciona
 
-- Avisos: el panel los lee con `GET /avisos` (pausa por demasiados fallos; un código usado desde más de 3 redes). Una pausa se levanta con `POST /reanudar`.
-- Límite de uso: el plan gratuito de Workers y D1 sobra para un campeonato; el panel de Cloudflare enseña el consumo.
+- Avisos: el panel los lee con `GET /avisos` (pausa por demasiados fallos; un código usado desde más de 3 redes).
+- **Pausa de un campeonato.** A los 100 fallos de código en 24 h, la entrada con código queda en pausa (`503`) y se deja un aviso. Durante la pausa siguen entrando solo las redes (/64 en IPv6, IP en IPv4) que hayan usado un código válido de ese campeonato en las últimas 24 h; las demás reciben el mismo mensaje de siempre. Se levanta con `POST /reanudar`. **Reanudar no borra contadores**: las redes que provocaron la pausa siguen bloqueadas por sus propios topes (10 fallos por hora y 30 al día por red; 40 al día por zona, /48 en IPv6 y /24 en IPv4), así que la pausa no se puede volver a provocar «gratis» justo después: hacen falta otros 100 fallos desde redes limpias.
+  - Por qué 40 por zona: es menos de la mitad del tope del campeonato (ninguna zona puede pausarlo sola; hacen falta al menos 3) y sigue siendo varias veces lo que falla de verdad una zona legítima en un día (los fallos son errores al teclear; los topes por red ya cortan antes).
+- **Límite por minuto.** El de Cloudflare (60 por minuto y red) es de **mejor esfuerzo**: cuenta por ubicación y no es exacto. La garantía contra quien prueba códigos son los contadores de D1 (fallos por hora, por día y por zona, y la pausa del campeonato), que se aplican dentro de la misma operación que mira el código.
+- **Consulta pública.** `GET /publico` se guarda 15 s en la caché del Worker (Cache API) y en el navegador; lo que llega a D1 tiene el mismo límite por red. Es lo que impide que un local con muchos móviles mirando la jornada gaste las lecturas gratuitas de D1.
+- **Coste y límites del plan gratuito.** Se queda el plan gratuito (sin tarjeta). Un campeonato normal usa una pequeña parte de las cuotas diarias de Workers (peticiones) y de D1 (filas leídas y escritas); los topes por red y la caché hacen más difícil gastarlas, no imposible: ningún límite impide que alguien mande peticiones, y cada petición gasta cupo aunque se rechace. **Si alguien agota el cupo diario, el servicio deja de contestar hasta las 00:00 UTC** (los envíos de los jugadores y el panel dejan de funcionar). La web sigue funcionando (no depende del intermediario) y el árbitro sube los resultados a mano, como siempre. Si pasa más de una vez, la salida es el plan de pago de Cloudflare. Las cifras exactas de las cuotas las pone Cloudflare y cambian: míralas en su documentación y en el panel de consumo.
 - Los cambios del código del servicio se despliegan con el paso 7; los de la base, con el paso 5.

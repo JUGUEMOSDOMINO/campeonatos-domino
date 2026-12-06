@@ -52,7 +52,7 @@ CREATE TABLE envios (
   estado  TEXT NOT NULL CHECK (estado IN ('revision', 'provisional', 'aceptado', 'descartado')),
   motivo  TEXT,
   hora    INTEGER NOT NULL,
-  PRIMARY KEY (torneo, jornada, mesa, sello)
+  PRIMARY KEY (torneo, jornada, grupo, mesa, sello)   -- el grupo forma parte de la clave: la mesa 1 del grupo A y la del B son mesas distintas
 );
 CREATE INDEX envios_por_mesa ON envios (torneo, jornada, grupo, mesa);
 
@@ -68,24 +68,26 @@ CREATE TABLE reclamaciones (
   estado  TEXT NOT NULL CHECK (estado IN ('revision', 'descartado')),
   motivo  TEXT,
   hora    INTEGER NOT NULL,
-  PRIMARY KEY (torneo, jornada, mesa, sello)
+  PRIMARY KEY (torneo, jornada, grupo, mesa, sello)
 );
 
--- Fallos de código o de token por red (huella de la IP con PEPPER). Se borran a las 24 h. torneo = '' para el token de administración.
+-- Fallos de código o de token (solo huellas con PEPPER, nunca la IP). Se borran a las 24 h de su hora; la limpieza diaria pasa una vez al día,
+-- así que un registro puede quedar hasta 48 h.
+--   red    = huella de la red /64 (IPv6) o /32 (IPv4). Jugadores y panel llevan huellas distintas ('r|…' y 'a|…'): no se bloquean entre sí.
+--   zona   = huella de la zona ancha /48 (IPv6) o /24 (IPv4); solo jugadores (NULL en el panel).
+--   torneo = '' para el token del panel.
+-- Solo se apunta un intento que se ha mirado y ha fallado: un código bueno, o un intento rechazado por un tope, no dejan fila.
 CREATE TABLE fallos (
   red    TEXT NOT NULL,
+  zona   TEXT,
   torneo TEXT NOT NULL,
   hora   INTEGER NOT NULL
 );
 CREATE INDEX fallos_por_red ON fallos (red, hora);
+CREATE INDEX fallos_por_zona ON fallos (zona, hora);
 CREATE INDEX fallos_por_torneo ON fallos (torneo, hora);
 
-CREATE TABLE bloqueos (
-  red   TEXT PRIMARY KEY,
-  hasta INTEGER NOT NULL
-);
-
--- Cada envío con código válido (para el tope de 20 al día) y las redes desde las que se ha usado cada código (aviso si son más de 3 en 24 h).
+-- Cada envío con código válido (para el tope de 20 al día; solo los envíos que se aceptan) y las redes desde las que se ha usado cada código (aviso si son más de 3 en 24 h).
 CREATE TABLE usos (
   torneo TEXT NOT NULL,
   sello  TEXT NOT NULL,
@@ -101,7 +103,7 @@ CREATE TABLE redes (
   PRIMARY KEY (torneo, sello, red)
 );
 
--- Avisos para el panel: pausa_codigos (más de 100 fallos en 24 h) y codigo_varias_redes (detalle = sello).
+-- Avisos para el panel: pausa_codigos (100 fallos en 24 h) y codigo_varias_redes (detalle = sello).
 CREATE TABLE avisos (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
   torneo  TEXT NOT NULL,
