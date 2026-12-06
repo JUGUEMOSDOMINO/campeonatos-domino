@@ -118,7 +118,7 @@
       el('p', { class: 'linea' }, el('a', { href: 'torneo.html?t=' + t + (det.base !== 'datos' ? '&d=' + det.base : '') }, 'Ver el campeonato')));
 
     if (!partidas.length || a.jornada.sin_sortear) {
-      return aviso(`El árbitro todavía no ha publicado los emparejamientos de la jornada ${j}. Cuando los publique, podrás enviar aquí el resultado de tu mesa.`);
+      return aviso(`La mesa de control todavía no ha publicado los emparejamientos de la jornada ${j}. Cuando los publique, podrás enviar aquí el resultado de tu mesa.`);
     }
     const aviso0 = a.jornada.emparejamiento === 'provisional' ? el('p', { class: 'nota' }, 'Los emparejamientos de esta jornada todavía no están fijados y pueden cambiar.') : null;
     const kEnv = await claveEnvios(det.leer, `${det.base}/${t}/envios.json`);   // la clave aleatoria del campeonato; sin ella, nada se envía
@@ -177,16 +177,16 @@
       const dice = motivo ? ` El árbitro dice: «${motivo}».` : '';
       if (e.reclamacion) {
         if (e.estado === 'aceptado') return ['Aceptado', 'Tu reclamación está aceptada. Ahora es el resultado oficial.'];
-        if (e.estado === 'descartado') return ['Descartado', 'El árbitro ha descartado tu reclamación.' + dice];
-        return ['En revisión', 'Es una reclamación. El árbitro la decidirá; mientras tanto, lo oficial no cambia.'];
+        if (e.estado === 'descartado') return ['Descartado', 'La mesa de control ha descartado tu reclamación.' + dice];
+        return ['En revisión', 'Es una reclamación. La mesa de control la decidirá; mientras tanto, lo oficial no cambia.'];
       }
-      if (e.estado === 'aceptado') return ['Aceptado', 'El árbitro ha aceptado este resultado.'];
-      if (e.estado === 'provisional') return ['Provisional', 'Coincide con lo que ha enviado la otra pareja. El árbitro todavía tiene que confirmarlo.'];
-      if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.' : 'El árbitro ha descartado este envío.' + dice];
+      if (e.estado === 'aceptado') return ['Aceptado', 'La mesa de control ha aceptado este resultado.'];
+      if (e.estado === 'provisional') return ['Provisional', 'Coincide con lo que ha enviado la otra pareja. La mesa de control todavía tiene que confirmarlo.'];
+      if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.' : 'La mesa de control ha descartado este envío.' + dice];
       if (e.estado === 'revision') {
-        if (e.motivo === 'discrepancia') return ['En revisión', 'Lo enviado por las dos parejas no coincide. El árbitro lo revisará.'];
+        if (e.motivo === 'discrepancia') return ['En revisión', 'Lo enviado por las dos parejas no coincide. La mesa de control lo revisará.'];
         if (e.motivo === 'falta_pareja') return ['En revisión', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
-        return ['En revisión', 'El árbitro lo está revisando.' + dice];
+        return ['En revisión', 'La mesa de control lo está revisando.' + dice];
       }
       return ['Sin estado', 'No se sabe en qué estado está. Pregunta al árbitro.'];
     }
@@ -242,7 +242,7 @@
       } else if (m.estado !== 'pendiente') {
         return fin(tarjeta, el('p', { class: 'aviso' }, 'Esta partida ya tiene resultado en la web. Si no es correcto, díselo al árbitro.'));
       }
-      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'El árbitro ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo a él.'));
+      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La mesa de control ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo al árbitro.'));
       bloques.push(formulario(info, e, actual));
       fin(...bloques);
     }
@@ -268,7 +268,7 @@
       const form = el('form', { id: 'form-envio', novalidate: true },
         el('fieldset', null, el('legend', null, '¿Cómo ha acabado la partida?'), radios),
         cuantos,
-        oficial ? el('p', { class: 'aviso alerta' }, 'Este resultado ya lo ha decidido el árbitro. Si envías otro, queda como reclamación y lo decide él; lo oficial no cambia hasta entonces.') : null,
+        oficial ? el('p', { class: 'aviso alerta' }, 'Este resultado ya lo ha decidido la mesa de control. Si envías otro, queda como reclamación; lo oficial no cambia hasta que se decida.') : null,
         el('div', { class: 'acciones' }, boton), msg);
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -286,7 +286,7 @@
         const err = r.json && r.json.error;
         if (r.status === 409 || r.status === 403) {   // algo cambió: se vuelve a leer y se explica
           const txt = err === 'version_vieja' ? 'Tu envío había cambiado desde otro sitio. Mira lo que hay ahora y, si quieres cambiarlo, vuelve a enviarlo.'
-            : err === 'jornada_cerrada' ? 'El árbitro ha cerrado la jornada: este envío no ha entrado.' : err === 'jornada_no_abierta' ? 'La jornada no está abierta: este envío no ha entrado.' : 'Tu mesa ha cambiado: este envío no ha entrado.';
+            : err === 'jornada_cerrada' ? 'La mesa de control ha cerrado la jornada: este envío no ha entrado.' : err === 'jornada_no_abierta' ? 'La jornada no está abierta: este envío no ha entrado.' : 'Tu mesa ha cambiado: este envío no ha entrado.';
           const ok = await cargar(txt); if (ok !== true) pintarFallo(ok); return;
         }
         if (r.status === 401) { pedirCodigo(T.codigoMalo); return; }

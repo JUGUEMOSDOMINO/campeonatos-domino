@@ -158,7 +158,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
     const w = await mundo(), p = await abrirPagina(b, w, { datosActual: d });
     await p.pg.waitForSelector('#app .aviso');
     const t = await texto(p.pg);
-    assert(/El árbitro todavía no ha publicado los emparejamientos de la jornada 3/.test(t), t);
+    assert(/La mesa de control todavía no ha publicado los emparejamientos de la jornada 3/.test(t), t);
     assert.strictEqual(await p.pg.locator('#codigo').count(), 0); assert.deepStrictEqual(w.peticiones, []);
     await sinCortes(p.pg, 'sin emparejamientos'); await p.cerrar();
   }
@@ -238,7 +238,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
   assert(!w.peticiones[1].cuerpo.includes('640') && !w.peticiones[1].cuerpo.includes('J|'), 'el resultado no sale en claro');
   assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-1|640-590');
   t = await texto(pg);
-  assert(/Enviado\./.test(t) && /Lo que has enviado/.test(t) && /Partidas: tu pareja 2, la otra pareja 1\./.test(t) && /Tantos: tu pareja 640, la otra pareja 590\./.test(t) && /EN REVISIÓN/i.test(t) && /Lo enviado por las dos parejas no coincide\. El árbitro lo revisará/.test(t), t);   // la otra pareja ya había enviado otra cosa
+  assert(/Enviado\./.test(t) && /Lo que has enviado/.test(t) && /Partidas: tu pareja 2, la otra pareja 1\./.test(t) && /Tantos: tu pareja 640, la otra pareja 590\./.test(t) && /EN REVISIÓN/i.test(t) && /Lo enviado por las dos parejas no coincide\. La mesa de control lo revisará/.test(t), t);   // la otra pareja ya había enviado otra cosa
   assert(/Enviado el 06\/12\/2026/.test(t) && /Cambiar mi resultado/.test(t));
   assert(!t.includes('555') && !t.includes('777'), 'ni siquiera con el envío hecho sale lo de la otra pareja');
   assert.strictEqual(await pg.locator('input[name=partidas]:checked').evaluate((e) => e.value), '2-1');
@@ -253,18 +253,18 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
 
   // --- los estados, vistos desde mi lado; discrepancia y provisional sin ver nada de la otra pareja ---
   const actualizar = async (pg_) => { await pg_.click('button:has-text("Actualizar")'); await pg_.waitForTimeout(150); };
-  assert(/El árbitro lo revisará|Lo enviado por las dos parejas no coincide/.test(await texto(pg)), 'el envío de la otra pareja (0-2, 555-777) no coincide con el mío');
+  assert(/La mesa de control lo revisará|Lo enviado por las dos parejas no coincide/.test(await texto(pg)), 'el envío de la otra pareja (0-2, 555-777) no coincide con el mío');
   assert(/no coincide/.test(await texto(pg)) && /EN REVISIÓN/i.test(await texto(pg)));
   // la otra pareja corrige y manda lo mismo que yo (J|1-2|500-600 visto de izquierda a derecha)
   Object.assign(w.de('P2'), { marca: hmac16(`m|${T}|${J}|A|1|J|1-2|500-600`), sobre: (() => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', kEnv, iv); c.setAAD(Buffer.from(`${T}|${J}|A|1|${w.personas.P2.sello}`)); const ct = Buffer.concat([c.update('J|1-2|500-600'), c.final(), c.getAuthTag()]); return { v: 1, iv: iv.toString('base64'), ct: ct.toString('base64') }; })() });
   w.recalcular('A', '1'); await actualizar(pg);
-  t = await texto(pg); assert(/PROVISIONAL/i.test(t) && /Coincide con lo que ha enviado la otra pareja\. El árbitro todavía tiene que confirmarlo/.test(t), t);
+  t = await texto(pg); assert(/PROVISIONAL/i.test(t) && /Coincide con lo que ha enviado la otra pareja\. La mesa de control todavía tiene que confirmarlo/.test(t), t);
   for (const [estado, motivo, reclamacion, busca, etq] of [
-    ['aceptado', null, false, /El árbitro ha aceptado este resultado/, 'Aceptado'],
-    ['descartado', 'Tantos mal sumados: repetid la cuenta', false, /El árbitro ha descartado este envío\. El árbitro dice: «Tantos mal sumados: repetid la cuenta»/, 'Descartado'],
+    ['aceptado', null, false, /La mesa de control ha aceptado este resultado/, 'Aceptado'],
+    ['descartado', 'Tantos mal sumados: repetid la cuenta', false, /La mesa de control ha descartado este envío\. El árbitro dice: «Tantos mal sumados: repetid la cuenta»/, 'Descartado'],
     ['descartado', 'lista_cambiada', false, /La lista de mesas ha cambiado y este envío ya no vale/, 'Descartado'],
     ['revision', 'discrepancia', false, /Lo enviado por las dos parejas no coincide/, 'En revisión'],
-    ['revision', 'Esperando el acta de la mesa', false, /El árbitro lo está revisando\. El árbitro dice: «Esperando el acta de la mesa»/, 'En revisión']]) {
+    ['revision', 'Esperando el acta de la mesa', false, /La mesa de control lo está revisando\. El árbitro dice: «Esperando el acta de la mesa»/, 'En revisión']]) {
     Object.assign(w.de('P1'), { estado, motivo }); await actualizar(pg); t = await texto(pg);
     assert(busca.test(t) && new RegExp(etq, 'i').test(t), `${estado}/${motivo}: ${t}`);
     await sinCortes(pg, `estado ${estado}/${motivo}`);
@@ -274,9 +274,9 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
 
   // --- ya decidido por el árbitro: un envío nuevo es una reclamación ---
   Object.assign(w.de('P1'), { estado: 'aceptado', motivo: null }); await actualizar(pg);
-  assert(/Este resultado ya lo ha decidido el árbitro\. Si envías otro, queda como reclamación/.test(await texto(pg)));
+  assert(/Este resultado ya lo ha decidido la mesa de control\. Si envías otro, queda como reclamación/.test(await texto(pg)));
   await enviar(pg, 'Perdimos 0 a 2', 300, 700); await pg.waitForSelector('#t-envio:has-text("Tu reclamación")');
-  t = await texto(pg); assert(/Es una reclamación\. El árbitro la decidirá; mientras tanto, lo oficial no cambia/.test(t) && /Tantos: tu pareja 300, la otra pareja 700/.test(t), t);
+  t = await texto(pg); assert(/Es una reclamación\. La mesa de control la decidirá; mientras tanto, lo oficial no cambia/.test(t) && /Tantos: tu pareja 300, la otra pareja 700/.test(t), t);
   assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|1-2|500-600', 'lo oficial no cambia'); assert.strictEqual(w.abrirSobre({ ...w.de('P1'), ...w.reclamaciones.get(`${J}|A|1|${w.personas.P1.sello}`) }), 'J|0-2|300-700');
   w.reclamaciones.get(`${J}|A|1|${w.personas.P1.sello}`).estado = 'aceptado'; await actualizar(pg);
   assert(/Tu reclamación está aceptada/.test(await texto(pg)));
@@ -290,7 +290,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
   assert.strictEqual(JSON.parse(w.peticiones[w.peticiones.length - 2].cuerpo).version, visto, 'se mandó la versión que se había visto');
   assert(/Tantos: tu pareja 500, la otra pareja 600/.test(await texto(pg)), 'se vuelve a leer lo que hay y no se reenvía solo');
   w.jornada = 'cerrada'; await actualizar(pg); t = await texto(pg);
-  assert(/El árbitro ha cerrado esta jornada y ya no se puede cambiar nada desde aquí/.test(t) && /Lo que has enviado/.test(t) && await pg.locator('#form-envio').count() === 0, t);
+  assert(/La mesa de control ha cerrado esta jornada y ya no se puede cambiar nada desde aquí/.test(t) && /Lo que has enviado/.test(t) && await pg.locator('#form-envio').count() === 0, t);
   w.jornada = 'sin_abrir'; await actualizar(pg); t = await texto(pg);
   assert(/La mesa de control todavía no ha abierto los envíos de la jornada 3/.test(t) && await pg.locator('#form-envio').count() === 0, t);
   w.jornada = 'abierta'; await actualizar(pg);
