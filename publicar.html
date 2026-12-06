@@ -9,26 +9,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mesa de control · Campeonatos de dominó</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2018%2032%27%3E%3Crect%20x=%271%27%20y=%271%27%20width=%2716%27%20height=%2730%27%20rx=%274%27%20fill=%27%230c3a38%27/%3E%3Cpath%20d=%27M1%2016h16%27%20stroke=%27%23fff%27%20stroke-width=%271.6%27/%3E%3Ccircle%20cx=%279%27%20cy=%278.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%275.3%27%20cy=%2719.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%2712.7%27%20cy=%2719.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%279%27%20cy=%2723.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%275.3%27%20cy=%2727.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3Ccircle%20cx=%2712.7%27%20cy=%2727.5%27%20r=%271.7%27%20fill=%27%23fff%27/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/estilo.css?v=20261128c">
+<link rel="stylesheet" href="assets/estilo.css?v=20261205j">
 <script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
 <script src="assets/contrato.js?v=20261128c" defer></script>
-<script src="assets/ranking.js?v=20261128c" defer></script>
+<script src="assets/persona.js?v=20261205i" defer></script>
+<script src="assets/ranking.js?v=20261205j" defer></script>
 <script src="assets/resumen.js?v=20261205a" defer></script>
 <script src="assets/formato.js?v=20261128c" defer></script>
 <script src="assets/clasifpdf.js?v=20261128c" defer></script>
 <script src="assets/clasifaccess.js?v=20261128c" defer></script>
 <script src="assets/columnas.js?v=20261128c" defer></script>
 <script src="assets/leerpdf.js?v=20261128c" defer></script>
-<script src="assets/nombres.js?v=20261128c" defer></script>
+<script src="assets/nombres.js?v=20261205j" defer></script>
 <script src="assets/partidas.js?v=20261128c" defer></script>
 <script src="assets/palabras.js?v=20261128c" defer></script>
-<script src="assets/cifra.js?v=20261128c" defer></script>
-<script src="assets/mesa.js?v=20261205c" defer></script>
+<script src="assets/cifra.js?v=20261205h" defer></script>
+<script src="assets/mesa.js?v=20261205j" defer></script>
 <script src="assets/extras.js?v=20261205a" defer></script>
-<script src="assets/web.js?v=20261205a" defer></script>
+<script src="assets/web.js?v=20261205j" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
 <script src="assets/archivos.js?v=20261128c" defer></script>
-<script src="assets/publicar.js?v=20261205b" defer></script>
+<script src="assets/publicar.js?v=20261205j" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -88,14 +89,28 @@
     <div id="archivos-lista" class="categorias-archivos"></div>
   </section>
 
+  <section class="paso" id="paso-nombres" aria-labelledby="t-nombres">
+    <h2 id="t-nombres">6. Nombres y jugadores</h2>
+    <p class="nota">Cada persona tiene un código. Aquí buscas a una persona para ver su código, cambiar cómo sale su nombre en cada campeonato o en el ranking, unirla con otra o separarla.</p>
+    <div class="acciones sin-margen"><input type="text" id="persona-buscar" aria-label="Buscar a una persona" placeholder="Nombre, licencia o código" autocomplete="off"><button class="boton" id="persona-buscar-boton" type="button">Buscar</button></div>
+    <div id="persona-lista" class="sep-10" aria-live="polite"></div>
+    <div id="persona-ficha" class="sep-10"></div>
+    <h3 class="subtitulo">Revisar todo lo publicado</h3>
+    <p class="nota">Mira los campeonatos que ya están en la web y da su código a cada jugador. Sirve la primera vez, o si hay jugadores sin identificar.</p>
+    <div class="acciones sin-margen"><button class="boton sec" id="revisar-publicados" type="button">Revisar nombres de los campeonatos publicados</button></div>
+    <div id="revision-nombres" class="sep-10" aria-live="polite"></div>
+    <pre class="registro" id="nombres-registro" hidden></pre>
+    <div class="acciones" id="nombres-reintento" hidden></div>
+  </section>
+
   <section class="paso" id="paso-revision" aria-labelledby="t-rev" hidden>
-    <h2 id="t-rev">6. Destino y revisión</h2>
+    <h2 id="t-rev">7. Destino y revisión</h2>
     <fieldset class="destino" id="destino"></fieldset>
     <div id="revision"></div>
   </section>
 
   <section class="paso" id="paso-publicar" aria-labelledby="t-pub" hidden>
-    <h2 id="t-pub">7. Confirmar</h2>
+    <h2 id="t-pub">8. Confirmar</h2>
     <div id="copia"></div>
     <div id="nombres-plan" aria-live="polite"></div>
     <div class="acciones"><button class="boton" id="publicar" type="button" disabled>Publicar en la web</button><button class="boton sec" id="guardar-solo" type="button" hidden>Guardar solo el archivo</button><button class="boton sec" id="cancelar" type="button">Cancelar</button><span id="pub-nota" class="nota sin-margen"></span></div>

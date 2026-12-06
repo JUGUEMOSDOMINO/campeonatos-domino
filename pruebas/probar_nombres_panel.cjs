@@ -9,6 +9,7 @@ const { chromium } = require('playwright');
 const { instalar, recordarWeb, TOKEN } = require('./api_simulada.cjs');
 const K = require('./cripto_prueba.cjs');
 const XLSX = require('../assets/xlsx.mini.min.js');
+const Persona = require('../assets/persona.js');
 const NM = require('../assets/nombres.js');
 const base = process.argv[2] || 'http://localhost:8765';
 const capturas = process.argv[3] || null;
@@ -149,12 +150,23 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   await pg.click('button:has-text("Confirmar las 3 propuestas recordadas")');
   assert.strictEqual(await pg.locator('.pend').count(), 0);
   assert.strictEqual(await pg.locator('#copiar-bloque').count(), 1);
-  assert(/Se anota el campeonato de 6 nombres que ya estaban/.test(await plan(pg)) && /No hay nombres nuevos/.test(await plan(pg)), await plan(pg));
+  assert(/Se anota el campeonato de 6 nombres que ya estaban/.test(await plan(pg)) && /Se da código a 2 personas/.test(await plan(pg)), await plan(pg));        // «Pepe Gil» y «Rosa Gil» sin licencia en otro campeonato: personas nuevas hasta que el árbitro conteste en la revisión
   // regla 2: elegir otra forma para la página de este campeonato
   const tj2 = pg.locator('.nom-tarjeta[data-cod="J0001"]');
   await captura(pg, '2-elegir-entre-formas', '.nom-tarjeta[data-cod="J0001"]');
   await tj2.locator('input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]').check();
   await pg.waitForSelector('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]:checked');
+  // el apartado 6 («Nombres y jugadores») con esta subida a medias: buscar a alguien no deshace lo que se ha elegido en la subida
+  const planAntes = await plan(pg);
+  assert(/cómo sale cada persona que has cambiado/.test(planAntes), planAntes);
+  await pg.fill('#persona-buscar', 'lola'); await pg.click('#persona-buscar-boton');
+  await pg.waitForSelector('#persona-aviso, #persona-cabecera', { timeout: 60000 }); await sinEspera(pg);
+  assert.strictEqual(await pg.locator('#persona-aviso').filter({ hasText: /Abre antes la contraseña|Pega primero/ }).count(), 0, 'la prueba tiene que llegar a leer el archivo de nombres: ' + await pg.locator('#persona-aviso').allTextContents());
+  assert.strictEqual(await pg.locator('#persona-lista li, #persona-cabecera').count() > 0, true, 'encuentra a Lola');
+  await pg.click('#persona-lista li button, #persona-lista li a', { timeout: 3000 }).catch(() => {});
+  assert(await pg.locator('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]').isChecked(), 'lo elegido en la subida sigue elegido');
+  assert.strictEqual(await plan(pg), planAntes, 'y el plan de la subida es el mismo');
+  bien('buscar a una persona en el apartado 6 con una subida a medias no pierde lo elegido en la subida (estado propio, no el de la subida)');
   // dos subidas casi a la vez: otra mesa guarda en medio, sin perder nada de lo suyo ni de lo nuestro
   let hecho = false;
   api.fallar = (m, clave, ruta) => { if (!hecho && m === 'PUT' && clave === 'prog' && ruta === RUTA) { hecho = true; api.poner('prog', RUTA, NM.aTexto(NM.aplicar(archivoNombres(api), [{ op: 'forma', cod: 'J0003', t: 'Lolita Mora', n: 'Lolita', a: 'Mora', c: 'Otra mesa', f: '2026-12-01' }]))); } return null; };
@@ -192,12 +204,13 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   await pg.waitForSelector('#nombres-ranking', { timeout: 60000 }); await sinEspera(pg);
   assert(/no cambia ninguno\. 3 jugadores llevan en su ficha otras formas de su nombre/.test(await pg.textContent('#nombres-ranking')), await pg.textContent('#nombres-ranking'));
   assert.strictEqual(await pg.locator('#nombres-cambian, .nom-pregunta, input[name^="nom-rk"]').count(), 0, 'ya no hay tabla de nombres que cambian ni preguntas');
-  assert(/El archivo de nombres no cambia/.test(await plan(pg)), await plan(pg));
+  assert(/El archivo de nombres no cambia/.test(await plan(pg)), await plan(pg));        // los cuatro ya tienen código desde las subidas de antes
   const antes = api.putsProg.length;
   await publicar(pg);
   const rkj = (api.json('borr', 'datos/ranking-ejemplo/actual.json') || api.json('web', 'datos/ranking-ejemplo/actual.json'));
   assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => [f.nombre, f.apellido1, f.licencia]), [['Maty', 'Ruiz', '46/ 0921'], ['Paulino', 'Vidal', '46/ 0922'], ['Lola', 'Mora', '46/ 0923'], ['Eloy', 'Sanz', '46/ 0924']], 'publicar no cambia ningún nombre: salen como en el Excel');
-  assert.strictEqual(rkj.version, '1.5', 'con otras formas del nombre el ranking sale en 1.5');
+  assert.strictEqual(rkj.version, '1.6', 'con códigos de persona y otras formas del nombre el ranking sale en 1.6');
+  assert(rkj.ranking.slice(0, 4).every((f) => Persona.esCodigo(f.codigo)), 'cada jugador del ranking lleva su código de persona');
   console.log('DBG', JSON.stringify(rkj.ranking.slice(0, 4).map((f) => f.otros_nombres || null)));
   assert.deepStrictEqual(rkj.ranking.slice(0, 4).map((f) => f.otros_nombres || null), [[{ nombre: 'Mati Ruiz', campeonatos: ['Torneo D de Ejemplo'] }, { nombre: 'Matilde Ruiz', campeonatos: ['1º Torneo de ejemplo'] }],
     [{ nombre: 'Pau Vidal', campeonatos: ['1º Torneo de ejemplo'] }], [{ nombre: 'Lolita Mora', campeonatos: ['Otra mesa'] }], null]);   // sin «Maty Ruiz» (el del ranking) ni el nombre de la Federación («Matilde Ruiz Soler», «Pau Vidal Soler», «Lola Mora Pons»)
@@ -258,7 +271,7 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
     assert.deepStrictEqual(d2.jugadores.J0001.fijado, fijado ? { n: 'Matilde', a: 'Ruiz' } : undefined);
     assert(d2.jugadores.J0003.formas.some((x) => x.t === 'Lola Mora' && x.c === 'Otro torneo'), 'lo que ya había se queda');
     assert(web2(e.api).every((x) => !/nombres/i.test(x.ruta)), 'el archivo de nombres no va a la web');
-    assert.strictEqual(rk.version, '1.5', 'con otras formas el ranking sale en 1.5');
+    assert.strictEqual(rk.version, '1.6', 'con códigos y otras formas el ranking sale en 1.6');
     assert.deepStrictEqual(rk.ranking[0].otros_nombres, [{ nombre: 'Maty Ruiz', campeonatos: ['Propio de ejemplo'] }]);          // «Matilde Ruiz Soler» es el nombre de la licencia: no es otra forma
     assert(rk.ranking.slice(1).every((f) => !('otros_nombres' in f)), 'solo lleva el campo quien tiene otras formas ');
     const ot = JSON.stringify(rk.ranking.map((f) => f.otros_nombres || null)); assert(!ot.includes('Pepe'), 'ningún «no federado» en las otras formas');

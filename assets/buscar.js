@@ -226,19 +226,36 @@
 
   /* Unir a cada persona del ranking con los resultados de campeonato cuyo nombre es uno de los suyos (el de las licencias o cualquiera de sus otros nombres),
      comparando sin tildes, mayúsculas ni espacios de más y con el nombre entero (el segundo apellido cuenta: «Ruiz Vidal» no es «Ruiz Soler»). Solo une lo que el ranking identifica; nunca por parecido.
-     filas: [{ nombres: [principal, otros…], … }]. registros: [{ nombre, … }] (un resultado de campeonato por elemento).
+     filas: [{ nombres: [principal, otros…], codigo?, … }]. registros: [{ nombre, codigo?, … }] (un resultado de campeonato por elemento). El código de persona manda: dos grafías con el mismo código son una tarjeta,
+     y dos códigos distintos nunca se unen por el nombre. Sin código (campeonatos aún sin repartir) se une por nombre, como antes.
      Devuelve [{ fila (la de filas, o null si no está en el ranking), nombre (el principal, o el registrado), registros }]: todas las filas del ranking, aunque no jueguen en ningún campeonato,
      y luego una por cada nombre registrado que el ranking no identifica. Una forma que sirve a dos personas del ranking no se une a ninguna (no se adivina). */
   function unirPersonas(filas, registros) {
     const dueno = new Map();
     (filas || []).forEach((f, i) => { for (const k of new Set((f.nombres || []).map(normalizar).filter(Boolean))) dueno.set(k, dueno.has(k) && dueno.get(k) !== i ? -1 : i); });
-    const personas = (filas || []).map((fila) => ({ fila, nombre: (fila.nombres || [])[0] || '', registros: [] }));
-    const sueltos = new Map();
+    const personas = (filas || []).map((fila) => ({ fila, nombre: (fila.nombres || [])[0] || '', codigo: fila.codigo || null, registros: [] }));
+    const porCodigo = new Map();                                                        // código de persona → su tarjeta (una fila del ranking o una persona que solo está en campeonatos)
+    personas.forEach((p, i) => { if (p.codigo && !porCodigo.has(p.codigo)) porCodigo.set(p.codigo, i); });
+    const sueltos = new Map(), unidoPorNombre = new Map();                              // por código (c:…) o por nombre (n:…) / fila sin código → el código que se le unió por nombre
+    // 1.º los que traen código: el código manda. Se unen por nombre solo a una fila que aún no tiene código (nunca a otra con un código distinto).
     for (const r of registros || []) {
+      if (!r.codigo) continue;
+      if (porCodigo.has(r.codigo)) { personas[porCodigo.get(r.codigo)].registros.push(r); continue; }
+      const i = dueno.has(normalizar(r.nombre)) ? dueno.get(normalizar(r.nombre)) : -1;
+      if (i >= 0 && !personas[i].codigo && (!unidoPorNombre.has(i) || unidoPorNombre.get(i) === r.codigo)) { unidoPorNombre.set(i, r.codigo); personas[i].registros.push(r); continue; }
+      if (!sueltos.has('c:' + r.codigo)) sueltos.set('c:' + r.codigo, { fila: null, nombre: r.nombre, codigo: r.codigo, registros: [] });
+      sueltos.get('c:' + r.codigo).registros.push(r);
+    }
+    // 2.º los que no traen código (el campeonato aún no los tiene): por nombre, como siempre. Si el nombre es de una sola persona con código que solo está en campeonatos, se une a ella.
+    const conCodigo = new Map();
+    for (const [k, x] of sueltos) for (const n of new Set(x.registros.map((r) => normalizar(r.nombre)))) conCodigo.set(n, conCodigo.has(n) && conCodigo.get(n) !== k ? null : k);
+    for (const r of registros || []) {
+      if (r.codigo) continue;
       const k = normalizar(r.nombre), i = dueno.has(k) ? dueno.get(k) : -1;
       if (i >= 0) { personas[i].registros.push(r); continue; }
-      if (!sueltos.has(k)) sueltos.set(k, { fila: null, nombre: r.nombre, registros: [] });
-      sueltos.get(k).registros.push(r);
+      if (conCodigo.get(k)) { sueltos.get(conCodigo.get(k)).registros.push(r); continue; }
+      if (!sueltos.has('n:' + k)) sueltos.set('n:' + k, { fila: null, nombre: r.nombre, codigo: null, registros: [] });
+      sueltos.get('n:' + k).registros.push(r);
     }
     return [...personas, ...sueltos.values()];
   }

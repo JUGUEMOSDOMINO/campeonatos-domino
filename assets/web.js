@@ -246,7 +246,26 @@
   const rankingDe = (ix) => { const t = ((ix && ix.torneos) || []).find((x) => x.tipo === 'ranking'); return t ? leerRanking(t) : null; };
   const otrosNombres = (f) => (Array.isArray(f.otros_nombres) ? f.otros_nombres.map((x) => x && x.nombre).filter((n) => typeof n === 'string' && n) : []);
   // Las filas del ranking para unir personas y buscar: el nombre de licencia, sus otros nombres y sus licencias (esas solo sirven para buscar: no se enseñan nunca).
-  const filasDeRanking = (rk) => (rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, nombres: [nombreRk(f), ...otrosNombres(f)],
+  // Los códigos de persona de la web (datos/personas.json, cifrado como todo lo demás). Si no está o no se entiende, la web sigue como si no hubiera códigos: se une por nombre.
+  let PJ = null, cargadoPJ = null;
+  const cargarPersonas = () => cargadoPJ || (cargadoPJ = leer(`${BASE}/personas.json`, true).then((d) => { const l = window.Persona ? window.Persona.leer(d) : { error: 1 }; return (PJ = l.error ? null : l.datos); }).catch(() => null));
+  // El código vigente (siguiendo los alias de personas.json). Sin personas.json, o si no se entiende, vale el código tal cual (si es un código): la ficha del ranking sigue ofreciendo «Soy yo».
+  const vigente = (c) => (window.Persona && c ? (PJ ? window.Persona.resolver(PJ, c) : window.Persona.normalizar(c)) : null);
+  // El código de la persona que juega como jugador `k` (1 o 2) de la pareja o puesto `id` de un campeonato.
+  const codigoDe = (torneo, id, k) => { const e = PJ && Object.hasOwn(PJ.torneos, torneo) ? PJ.torneos[torneo] : null; return e && e[String(id)] ? vigente(e[String(id)][k - 1]) : null; };
+  // «Soy yo» de toda la web (assets/cifra.js): solo el código de persona, en este navegador. Se usa el vigente por si ese código se unió a otro.
+  const miCodigo = () => { const c = window.Cifra.yoGuardado(); return c ? vigente(c) || c : null; };
+  const BOTONES_YO = new Set();
+  let alCambiarYo = null;                                                        // la página que enseña «tu ficha» se repinta cuando cambia
+  function refrescarYo() { for (const x of [...BOTONES_YO]) { if (!x.b.isConnected) BOTONES_YO.delete(x); else x.pintar(); } if (alCambiarYo) alCambiarYo(); }
+  // El botón junto al nombre de una persona con código: «Soy yo» guarda ese código, «No soy yo» lo borra. Todos los botones de la página se ponen al día a la vez.
+  function botonYo(codigo) {
+    const b = el('button', { type: 'button', class: 'boton sec soy-yo' }), x = { b, pintar: () => { b.textContent = miCodigo() === codigo ? 'No soy yo' : 'Soy yo'; } };
+    b.addEventListener('click', () => { if (miCodigo() === codigo) window.Cifra.olvidarYo(); else window.Cifra.guardarYo(codigo); refrescarYo(); });
+    BOTONES_YO.add(x); x.pintar();
+    return b;
+  }
+  const filasDeRanking = (rk) => (rk ? rk.a.ranking.map((f, i) => ({ f, n: i + 1, codigo: vigente(f.codigo), nombres: [nombreRk(f), ...otrosNombres(f)],
     licencias: [{ texto: f.licencia, tipo: 'actual' }, { texto: f.licencia_ant, tipo: 'anterior' }] })) : []);
   // Los apartados 1 y 2 de la tarjeta de persona: «Ver ficha completa» (la misma ficha que sale al tocar su nombre en ranking.html: ranking.html?r=<id>&j=<fila>) y su línea de ranking.
   const apartadosRanking = ({ t, f, n }) => [
@@ -273,7 +292,7 @@
           const nombre = p['j' + n + '_nombre'], ap = p['j' + n + '_apellido1'];
           if (!nombre) continue;
           const sub = subs.find((s) => s.id === p.id && s.entra_nombre === nombre && s.entra_apellido1 === ap);
-          out.push({ nombre, ap, completo: completoDe(p, n), p, nota: sub ? { tipo: 'entra', s: sub } : null });
+          out.push({ nombre, ap, n, completo: completoDe(p, n), p, nota: sub ? { tipo: 'entra', s: sub } : null });
         }
       }
       for (const s of subs) {
@@ -299,14 +318,14 @@
     let indice = null;
     async function indiceDe() {
       if (indice) return indice;
-      const [as, rks] = await Promise.all([cargar(), cargarRk()]);
+      const [as, rks] = await Promise.all([cargar(), cargarRk(), cargarPersonas()]);
       const rk = rks[0] || null;                                                         // sin ranking publicado o si no carga: [] y todo sigue como antes
-      const registros = as.flatMap((a) => personasDe(a).map((per) => ({ nombre: per.completo, a, per })));
+      const registros = as.flatMap((a) => personasDe(a).map((per) => ({ nombre: per.completo, a, per, codigo: per.nota && per.nota.tipo === 'sale' ? null : codigoDe(a.torneo.id, per.p.id, per.n) })));
       const personas = Buscar.unirPersonas(filasDeRanking(rk), registros).map((x) => {
         const formas = [...new Set(x.registros.map((r) => r.nombre))];
         const nombres = [x.nombre, ...(x.fila ? x.fila.nombres.slice(1) : []), ...formas.filter((n) => norm(n) !== norm(x.nombre))];
         // la licencia solo sirve para encontrar a la persona; la tarjeta no la enseña. Quien está en el ranking va antes que quien solo está en campeonatos.
-        return { nombre: x.nombre, nombres, items: x.registros, rk: x.fila ? { t: rk.t, f: x.fila.f, n: x.fila.n } : null, licencias: x.fila ? x.fila.licencias : [], prioridad: !!x.fila };
+        return { nombre: x.nombre, nombres, items: x.registros, rk: x.fila ? { t: rk.t, f: x.fila.f, n: x.fila.n } : null, licencias: x.fila ? x.fila.licencias : [], prioridad: !!x.fila, codigo: x.codigo || null };
       });
       return (indice = Buscar.indexar(personas.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'))));
     }
@@ -342,7 +361,7 @@
         ul.append(el('li', null, enlace));
       }
       // tres apartados, siempre en este orden: 1 Ver ficha completa, 2 Ranking, 3 Campeonatos (cada uno solo si la persona lo tiene)
-      return el('div', { class: 'persona' }, el('h3', null, resaltado(g.nombre, texto)), g.rk ? apartadosRanking(g.rk) : null,
+      return el('div', { class: 'persona' }, el('div', { class: 'persona-cab' }, el('h3', null, resaltado(g.nombre, texto)), g.codigo ? botonYo(g.codigo) : null), g.rk ? apartadosRanking(g.rk) : null,
         g.items.length ? el('div', { class: 'apartado apartado-campeonatos' }, el('h4', null, 'Campeonatos'), ul) : null);
     }
     const masQue = (n) => (n > 0 ? el('p', { class: 'buscar-mas' }, `y ${n} más`) : null);
@@ -538,7 +557,21 @@
     cont.replaceChildren(...(filas.length ? [el('h3', { class: 'hist-tit' }, `${tp.jornada} a ${tp.jornada.toLowerCase()}`), el('ol', { class: 'historial' }, filas)] : []));
   }
 
-  function fichaPersona(a, p, fila, jn, byIdActual, mia, alElegir, alOlvidar, rk) {
+  // «Soy yo» en la ficha de un campeonato. Con código de persona: un jugador, «Soy yo»; una pareja, «Esta es mi pareja» y luego se pregunta cuál de las dos es (se guarda el código de esa persona).
+  // Sin código (campeonatos de antes), como siempre: solo en este campeonato.
+  function controlYo(a, p, mia, acc) {
+    const cods = [1, 2].map((k) => (p['j' + k + '_nombre'] ? codigoDe(a.torneo.id, p.id, k) : null)), nombres = nombresDe(p);
+    const boton = (txt, fn, clase) => el('button', { type: 'button', class: 'boton sec ' + (clase || 'soy-yo'), onclick: fn }, txt);
+    if (mia) return { boton: boton('No soy yo', () => acc.olvidar(cods)) };
+    if (!cods.some(Boolean)) return { boton: boton('Soy yo', () => acc.elegirId(p.id)) };
+    if (nombres.length < 2) return { boton: boton('Soy yo', () => acc.elegirCod(cods[0])) };
+    const pregunta = el('div', { class: 'pregunta-yo', id: 'pregunta-yo-' + p.id, hidden: true }, el('p', { class: 'nota sin-margen' }, '¿Cuál de las dos eres?'),
+      el('div', { class: 'acciones sin-margen' }, nombres.map((n, i) => boton(n, () => (cods[i] ? acc.elegirCod(cods[i]) : acc.elegirId(p.id)), 'elige-yo'))));
+    const abrir = boton('Esta es mi pareja', () => { pregunta.hidden = !pregunta.hidden; abrir.setAttribute('aria-expanded', String(!pregunta.hidden)); });
+    abrir.setAttribute('aria-expanded', 'false'); abrir.setAttribute('aria-controls', pregunta.id);
+    return { boton: abrir, pregunta };
+  }
+  function fichaPersona(a, p, fila, jn, byIdActual, mia, acc, rk) {
     const tp = tipoDe(a.torneo.tipo), sp = a.torneo.tipo === 'sp';
     const subs = (a.sustituciones || []).filter((s) => s.id === p.id), solo = soloClasificacion(a);
     const delGrupo = a.clasificacion.some((r) => r.grupo === 'B') && fila ? ' del grupo ' + fila.grupo : '';
@@ -549,6 +582,7 @@
     const enlace = (ver, txt) => el('a', { href: url('torneo.html', { t: E.id, ver, g: ver === 'clasificacion' && fila && fila.grupo === 'B' ? 'B' : '', p: p.id }) }, txt);
     const hist = el('div', { class: 'ficha-hist' }, el('p', { class: 'nota sin-margen' }, solo ? (a.torneo.estado === 'en_juego' ? 'Este campeonato se publica solo con la clasificación de cada partida: no hay historial mesa a mesa.' : 'Este campeonato se ha publicado con la clasificación final: no hay historial partida a partida.') : 'Cargando el historial…'));
     if (!solo) cargarHistorial(a, p.id, hist);
+    const yo = controlYo(a, p, mia, acc);
     return el('li', { class: 'ficha' + (mia ? ' mia' : ''), 'data-id': p.id },
       el('div', { class: 'ficha-cab' },
         el('span', { class: 'ficha-num' }, el('i', null, cap(tp.unidad)), el('b', null, p.id)),
@@ -561,8 +595,7 @@
       hist,
       subs.map((s) => el('p', { class: 'nota sin-margen' }, `Cambio en la ${tp.jornada.toLowerCase()} ${s.desde}: entra ${s.entra_nombre} ${s.entra_apellido1} por ${s.sale_nombre} ${s.sale_apellido1}.`)),
       el('p', { class: 'ficha-enlaces' }, enlace('clasificacion', 'Ver en la clasificación'), solo ? null : enlace('mesas', 'Ver su mesa'),
-        mia ? el('button', { type: 'button', class: 'boton sec', onclick: alOlvidar }, 'No soy yo')
-          : el('button', { type: 'button', class: 'boton sec', onclick: () => alElegir(p.id) }, 'Soy yo')));
+        yo.boton), yo.pregunta || null);
   }
 
   const MAX_FICHAS = 6;
@@ -573,12 +606,19 @@
     const campo = el('input', { type: 'search', id: 'quien', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: Buscar.TEXTOS.ejemplo, value: E.quien });
     const salida = el('ul', { id: 'quien-res', class: 'fichas', 'aria-live': 'polite' });
     const mio = el('ul', { id: 'quien-mia', class: 'fichas' });
-    const guardado = () => { const id = window.Cifra.quienGuardado(E.id); return a.participantes.find((x) => x.id === id) || null; };
+    // Quién eres aquí: por el código guardado para toda la web (si juega en este campeonato) o, si no, por el número que se guardó solo para este campeonato.
+    const guardado = () => { const c = miCodigo(), id = window.Cifra.quienGuardado(E.id); return (c && a.participantes.find((x) => [1, 2].some((k) => x['j' + k + '_nombre'] && codigoDe(a.torneo.id, x.id, k) === c))) || a.participantes.find((x) => x.id === id) || null; };
     function pintarMia() {
       const p = guardado();
-      mio.replaceChildren(...(p ? [fichaPersona(a, p, filas.get(p.id), n, byId, true, null, () => { window.Cifra.olvidarQuien(E.id); pintarMia(); buscar(); })] : []));
+      mio.replaceChildren(...(p ? [fichaPersona(a, p, filas.get(p.id), n, byId, true, acciones)] : []));
     }
-    const elegir = (id) => { window.Cifra.guardarQuien(E.id, id); campo.value = ''; E.quien = ''; pintarMia(); buscar(); mio.scrollIntoView({ block: 'nearest' }); };
+    const tras = () => { campo.value = ''; E.quien = ''; refrescarYo(); mio.scrollIntoView({ block: 'nearest' }); };
+    const acciones = {
+      elegirId: (id) => { window.Cifra.guardarQuien(E.id, id); tras(); },
+      elegirCod: (cod) => { window.Cifra.olvidarQuien(E.id); window.Cifra.guardarYo(cod); tras(); },
+      olvidar: (cods) => { window.Cifra.olvidarQuien(E.id); if (cods.includes(miCodigo())) window.Cifra.olvidarYo(); refrescarYo(); },
+    };
+    alCambiarYo = () => { pintarMia(); buscar(); };
     const aviso = el('p', { class: 'nota', 'aria-live': 'polite' });
     const otros = el('div', { id: 'quien-otros', 'aria-live': 'polite' });                 // quien no está en este torneo pero sí en otros: aparte de las fichas de este
     let global = null;                                                                     // el índice de todos los campeonatos: solo se carga si hace falta
@@ -593,7 +633,8 @@
     async function indiceDe() {
       if (indice) return indice;
       const rk = await (E.rk || null);                                                   // sin ranking, o si no carga: null y se busca solo por el nombre del campeonato
-      const registros = a.participantes.flatMap((p) => [1, 2].filter((k) => p['j' + k + '_nombre']).map((k) => ({ nombre: completoDe(p, k), p })));
+      await cargarPersonas();
+      const registros = a.participantes.flatMap((p) => [1, 2].filter((k) => p['j' + k + '_nombre']).map((k) => ({ nombre: completoDe(p, k), p, codigo: codigoDe(a.torneo.id, p.id, k) })));
       const fila = new Map();
       for (const x of Buscar.unirPersonas(filasDeRanking(rk), registros)) for (const r of x.registros) fila.set(r, x.fila);
       return (indice = Buscar.indexar(registros.map((r) => { const f = fila.get(r); return { p: r.p, nombres: [r.nombre, ...(f ? f.nombres : [])], licencias: f ? f.licencias : [],
@@ -617,11 +658,11 @@
         salida.replaceChildren();
         const f = Buscar.suficiente(texto) ? await enOtros(texto) : null;                  // ¿está en otros campeonatos o en el ranking?
         if (turno !== ultima) return;
-        if (f && f.r.total) { otros.replaceChildren(el('p', { class: 'nota' }, Buscar.TEXTOS.noEstaAqui), ...f.r.resultados.map((x) => f.g.tarjetaGrupo(x.item, texto)), f.g.masQue(f.r.mas)); return; }
+        if (f && f.r.total) { otros.replaceChildren(...[el('p', { class: 'nota' }, Buscar.TEXTOS.noEstaAqui), ...f.r.resultados.map((x) => f.g.tarjetaGrupo(x.item, texto)), f.g.masQue(f.r.mas)].filter(Boolean)); return; }
         aviso.textContent = Buscar.TEXTOS.sinResultado(texto, tp.unidad); return;
       }
       const yo = guardado();
-      salida.replaceChildren(...hay.slice(0, MAX_FICHAS).filter(({ p }) => !yo || p.id !== yo.id).map(({ p, rk }) => fichaPersona(a, p, filas.get(p.id), n, byId, false, elegir, null, rk)));
+      salida.replaceChildren(...hay.slice(0, MAX_FICHAS).filter(({ p }) => !yo || p.id !== yo.id).map(({ p, rk }) => fichaPersona(a, p, filas.get(p.id), n, byId, false, acciones, rk)));
       if (yo && hay.length === 1 && hay[0].p.id === yo.id) aviso.textContent = 'Esa es tu ficha, la de arriba.';
       if (hay.length > MAX_FICHAS) aviso.textContent = `Hay ${hay.length} coincidencias y se enseñan ${MAX_FICHAS}. Escribe más letras para afinar.`;
     }
@@ -945,6 +986,17 @@
   // Sin token, o si algo falla, un borrador dice solo que es privado: ni el nombre ni el motivo.
   const borradorPrivado = () => $('#contenido').replaceChildren(el('p', { class: 'aviso alerta' }, 'Este campeonato es un borrador privado. Solo se ve con el token de la mesa de control guardado en este navegador, y con acceso a campeonatos-borradores. '), el('a', { href: 'publicar.html' }, 'Ir a la mesa de control'));
 
+  // Si ya dijiste «Soy yo» y juegas en este campeonato, al entrar se abre la Clasificación de la última ronda y se baja a tu fila (solo al entrar: el desplazamiento es el de siempre, una vez).
+  // Un enlace con pestaña o con pareja manda él, y un campeonato de borrador o donde no juegas se ve como siempre.
+  function entrarComoYo() {
+    const x = new URLSearchParams(location.search), c = miCodigo();
+    if (BORRADOR || !c || x.get('ver') || x.get('p')) return;
+    const a = E.actual, mia = a.participantes.find((p) => [1, 2].some((k) => p['j' + k + '_nombre'] && codigoDe(a.torneo.id, p.id, k) === c));
+    if (!mia || !(ultimaCompleta(a) || conResultado(a))) return;                              // sin clasificación todavía no hay a dónde llevarle
+    Object.assign(E, { ver: 'clasificacion', p: mia.id });
+    history.replaceState(null, '', url('torneo.html', { t: E.id, ver: 'clasificacion', g: '', p: mia.id }));
+  }
+
   async function torneo() {
     leerUrl();
     if (!E.id || !/^[a-z0-9][a-z0-9-]{2,59}$/.test(E.id)) { $('#contenido').replaceChildren(el('p', { class: 'aviso alerta' }, 'Falta el campeonato. Vuelve a la portada y elige uno.')); return; }
@@ -957,6 +1009,8 @@
     if (E.actual.torneo && E.actual.torneo.tipo === 'ranking') { location.replace(url('ranking.html', { r: E.id })); return; }
     E.ix = BORRADOR ? Promise.resolve(null) : leer(`${BASE}/indice.json`, true).catch(() => null);   // el índice y el ranking, en segundo plano: el buscador los espera solo cuando se busca
     E.rk = E.ix.then(rankingDe);
+    await cargarPersonas();
+    entrarComoYo();
     await pintar();
     window.addEventListener('popstate', () => { leerUrl(); pintar(); });
     if (E.actual.torneo.estado === 'en_juego' && !BORRADOR) {
@@ -973,7 +1027,7 @@
   // La plaza pagada para el Campeonato de España de Parejas es una ficha: C arriba, E abajo, como la ficha de la marca de la web.
   const fichaCE = () => el('span', { class: 'plaza-ce', role: 'img', 'aria-label': 'Plaza para el Campeonato de España', title: 'Plaza para el Campeonato de España' },
     el('span', { 'aria-hidden': 'true' }, 'C'), el('span', { 'aria-hidden': 'true' }, 'E'));
-  const nombreRk = (f) => [f.nombre, f.apellido1].filter(Boolean).join(' ');
+  const nombreRk = (f) => [f.nombre, f.apellido1, f.apellido2].filter(Boolean).join(' ');
   /* Plazas del Campeonato de España por parejas (contrato 1.3): SP, Open y ranking. Cada una es una etiqueta con su texto y su forma de borde (lleno, doble, discontinuo):
      se distinguen sin depender del color. «½» delante: media plaza (la pareja que recibe una plaza suelta y en la que van los dos). Un ranking de antes sigue viéndose:
      el 1.2 trae plaza_sp y plaza_open como sí o no, sin «por repartir» ni plazas vacías del SP y el Open; el 1.1 solo trae plaza_ce y se enseña con la ficha CE de siempre. */
@@ -1078,10 +1132,12 @@
   async function fichaJugador(f) {
     const a = RKE.a, t = a.torneo, caja = $('#ficha');
     const porNombre = await obtenerMapaTorneos();
+    await cargarPersonas();
+    const cod = vigente(f.codigo);                                                // su código de persona, si el ranking lo trae: para «Soy yo»
     const palabras = norm(nombreRk(f)).split(/\s+/).filter(Boolean);
     const fila = (k, v) => (v == null || v === '' ? null : [el('dt', null, k), el('dd', null, v)]);
     poner(caja,
-      el('h2', { id: 't-ficha' }, nombreRk(f)),
+      el('div', { class: 'ficha-titulo' }, el('h2', { id: 't-ficha' }, nombreRk(f)), cod ? botonYo(cod) : null),
       el('dl', { class: 'datos-ficha' },
         fila('Puesto', `${f.puesto}.º${f.empate ? ' (empatado)' : ''}`),
         fila('Licencia', f.licencia), fila('Licencia anterior', f.licencia_ant), fila('Asociación', f.asociacion),
