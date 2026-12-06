@@ -49,7 +49,9 @@ export function crear({ ahora = Date.now, cache } = {}) {
         throw new Rechazo(existe ? 405 : 404, existe ? 'metodo_no_permitido' : 'no_encontrado');
       } catch (e) {
         if (e instanceof Rechazo) return enError(c, e);
-        console.error('error interno:', e?.message === 'configuracion' ? 'configuración incompleta (PEPPER o HUELLA_TOKEN_ADMIN)' : String(e?.message ?? e).slice(0, 200));
+        // Nunca se copia el mensaje del error: podría llevar valores de la petición (código, token, IP).
+        if (e?.message === 'configuracion') console.error('configuración incompleta: falta PEPPER o HUELLA_TOKEN_ADMIN');
+        else console.error('error interno');
         return enError(c, new Rechazo(500, e?.message === 'configuracion' ? 'configuracion' : 'error_interno'));
       }
     },

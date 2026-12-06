@@ -20,11 +20,11 @@ Qué es: un servicio pequeño en Cloudflare que recibe los resultados que envía
 
 ```
 cd intermediario
-npm ci
+npm ci --ignore-scripts
 npx wrangler login
 ```
 
-`npm ci` usa el `.npmrc` de esta carpeta (es normal que avise de un paquete antiguo). `wrangler login` abre el navegador: entra con la cuenta de la mesa de control.
+`npm ci --ignore-scripts` instala las versiones exactas de `package-lock.json` sin ejecutar scripts de instalación de terceros (hace falta Node 22; en `intermediario/` no hay `.npmrc`). `wrangler login` abre el navegador: entra con la cuenta de la mesa de control.
 
 Haz una copia de la configuración para poner los valores reales **sin subirlos**:
 
@@ -62,15 +62,21 @@ openssl rand -base64 32          # → este es el PEPPER
 openssl rand -base64 32          # → este es el token del panel
 ```
 
+(`openssl` solo lo escribe en pantalla: no queda en el historial de la shell. Cópialos de ahí directamente al gestor de contraseñas.)
+
 - El **token** lo guarda el panel (`publicar.html`) en tu navegador, como el token de GitHub. Guárdalo también en el gestor de contraseñas de la mesa.
 - El **PEPPER** solo lo conoce el Worker. Guárdalo en el gestor de contraseñas: si se pierde, hay que regenerar todos los códigos.
 - Al Worker no se le da el token, sino su **huella** (SHA-256 en hexadecimal):
 
+El token **no se escribe nunca en la línea de comandos** (se quedaría en el historial de la shell). Se pega cuando lo pide `read` y no se ve:
+
 ```
-printf '%s' '<el token>' | sha256sum | cut -d' ' -f1
+read -rs TOKEN
+printf %s "$TOKEN" | sha256sum | cut -d' ' -f1
+unset TOKEN
 ```
 
-Eso da 64 caracteres: es el valor de `HUELLA_TOKEN_ADMIN`.
+Eso da 64 caracteres: es el valor de `HUELLA_TOKEN_ADMIN`. (En un Mac, `sha256sum` se escribe `shasum -a 256`.) Haz lo mismo en el paso 10.
 
 ## 7. Desplegar
 
@@ -99,7 +105,7 @@ Una prueba con un token falso cuenta como fallo de tu red: 10 en una hora y te b
 
 ## 10. Cambiar el token
 
-1. Genera uno nuevo (`openssl rand -base64 32`) y su huella (paso 6).
+1. Genera uno nuevo (`openssl rand -base64 32`) y su huella (paso 6, con `read -rs`).
 2. `npx wrangler secret put HUELLA_TOKEN_ADMIN -c wrangler.local.toml` con la huella nueva. El token viejo deja de valer al instante.
 3. Pon el token nuevo en el panel.
 
@@ -129,4 +135,6 @@ npx wrangler d1 delete resultados-domino -c wrangler.local.toml
 - **Límite por minuto.** El de Cloudflare (60 por minuto y red) es de **mejor esfuerzo**: cuenta por ubicación y no es exacto. La garantía contra quien prueba códigos son los contadores de D1 (fallos por hora, por día y por zona, y la pausa del campeonato), que se aplican dentro de la misma operación que mira el código.
 - **Consulta pública.** `GET /publico` se guarda 15 s en la caché del Worker (Cache API) y en el navegador; lo que llega a D1 tiene el mismo límite por red. Es lo que impide que un local con muchos móviles mirando la jornada gaste las lecturas gratuitas de D1.
 - **Coste y límites del plan gratuito.** Se queda el plan gratuito (sin tarjeta). Un campeonato normal usa una pequeña parte de las cuotas diarias de Workers (peticiones) y de D1 (filas leídas y escritas); los topes por red y la caché hacen más difícil gastarlas, no imposible: ningún límite impide que alguien mande peticiones, y cada petición gasta cupo aunque se rechace. **Si alguien agota el cupo diario, el servicio deja de contestar hasta las 00:00 UTC** (los envíos de los jugadores y el panel dejan de funcionar). La web sigue funcionando (no depende del intermediario) y el árbitro sube los resultados a mano, como siempre. Si pasa más de una vez, la salida es el plan de pago de Cloudflare. Las cifras exactas de las cuotas las pone Cloudflare y cambian: míralas en su documentación y en el panel de consumo.
+- **Registros.** `wrangler.toml` deja `[observability]` apagado a propósito: los registros de Cloudflare guardarían la IP y las cabeceras de cada petición. No lo enciendas en el panel. El código solo escribe en la consola un texto fijo cuando hay un error interno (nunca códigos, tokens, IP ni cuerpos).
+- **La IP.** No se guarda: solo su huella con el PEPPER, en los contadores de fallos y de redes. Esos contadores se borran a las 24 h, pero la limpieza pasa una vez al día, así que **pueden durar hasta 48 h**.
 - Los cambios del código del servicio se despliegan con el paso 7; los de la base, con el paso 5.

@@ -14,5 +14,6 @@ export const LIMITES = Object.freeze({
   cuerpoAdminMax: 262144,               // bytes de una petición del panel (lista de mesas, códigos…)
   sobreMax: 1024,                       // bytes del sobre cifrado (JSON)
   borradoTrasCierreMs: 60 * 86400000,   // un campeonato cerrado se borra a los 60 días
+  borradoSinActividadMs: 365 * 86400000, // y uno sin actividad (sin cerrar) a los 365 días
   cacheSegundosPublico: 15,             // /publico: lo que dura la copia en la caché del Worker y en el navegador
 });

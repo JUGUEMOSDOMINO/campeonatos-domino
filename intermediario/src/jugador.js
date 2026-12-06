@@ -57,9 +57,10 @@ export async function yo(c, torneo, jornada) {
   return respuesta(c, 200, { jornada: estadoJornada(j), sello, grupo: m?.grupo ?? null, mesa: m?.mesa ?? null, lado: m?.lado ?? null, envio: ver });
 }
 
-// Un envío aceptado no se pisa: el nuevo envío del jugador va a reclamaciones y lo decide el árbitro.
-const OFICIAL = "(estado = 'aceptado')";
-const esOficial = (e) => e.estado === 'aceptado';
+// Un envío «oficial» no se pisa: si el árbitro lo aceptó, o lo descartó él (con su motivo), el nuevo envío del jugador va a reclamaciones y lo decide el árbitro.
+// Descartado por «lista_cambiada» (lo hizo el servidor al cambiar la lista de mesas) no es una decisión: el nuevo envío lo sustituye.
+const OFICIAL = "(estado = 'aceptado' OR (estado = 'descartado' AND COALESCE(motivo, '') <> 'lista_cambiada'))";
+const esOficial = (e) => e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada');
 
 export async function enviar(c, torneo, jornada) {
   await huellaDeRed(c); await limitarRed(c);

@@ -9,6 +9,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.10.3",
+    "@types/node": "22.20.7",
     "vitest": "4.1.12",
     "wrangler": "4.171.0"
   }
