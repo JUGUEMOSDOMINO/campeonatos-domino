@@ -1,7 +1,7 @@
 // Prueba, en un navegador (Playwright), de ranking.html con «Soy yo» y de la ficha de cada jugador:
 //  · con «Soy yo» y sin destino en el enlace, el ranking baja a la fila de esa persona UNA vez y la resalta; con ?q=, ?j= o ancla manda el enlace; sin «Soy yo», o con una persona que no sale, nada cambia;
 //  · la ficha solo dice «Campeonato de España» si hay plaza (propia, media o por repartir), y nunca «Sin plaza»;
-//  · «Puntos por torneo» solo enseña los torneos donde la persona aparece (también si sacó 0 puntos), y si no aparece en ninguno lo dice con una frase corta.
+//  · «Puntos por torneo» enseña los torneos donde la persona aparece (también si sacó 0 puntos), y si no aparece en ninguno lo dice con una frase corta. Los casos de nombre distinto, código, duda y retirada están en probar_ficha_torneos.cjs.
 // Todo INVENTADO y servido cifrado con la contraseña de prueba: no se toca datos/.
 // Uso: node pruebas/probar_ranking_yo.cjs [url-base, por defecto http://localhost:8765]   (servidor: python3 -m http.server 8765)
 const assert = require('assert');
