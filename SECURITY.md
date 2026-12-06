@@ -192,9 +192,7 @@ Un token filtrado da acceso de escritura a la web y a los borradores privados. N
 6. Mira el registro de seguridad de la cuenta (Settings, Security log) por si se ha usado en algo más.
 7. Si alguien tocó `assets/` o las páginas, da la contraseña de la web por perdida: cámbiala cuando todo esté restaurado.
 
-## El intermediario de resultados (`intermediario/`)
-
-Carpeta con el código de un servicio aparte (Cloudflare Workers y D1 en la UE) para que los jugadores del Súper Prestigio envíen el resultado de su mesa. Todavía no está desplegado ni lo usa la web. No ve resultados, nombres, códigos de persona ni la clave de envíos: guarda sobres cifrados en el navegador y marcas opacas. Aquí no entra nunca ningún secreto (token, PEPPER, ids de cuenta o de base de datos): se explica en `intermediario/DESPLIEGUE.md`.
+**`intermediario/`** es el código de un servicio aparte (Cloudflare Workers y D1 en la UE) para que los jugadores del Súper Prestigio envíen el resultado de su mesa; aún no está desplegado ni lo usa la web, no ve resultados, nombres ni códigos de persona (solo sobres cifrados y marcas opacas) y ningún secreto entra aquí nunca (ver `intermediario/DESPLIEGUE.md`).
 
 ## Revisar cuando cambie algo
 
