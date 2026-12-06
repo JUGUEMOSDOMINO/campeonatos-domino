@@ -77,15 +77,33 @@ jobs:
           if [ -n "$fallos" ]; then printf "::error::Pruebas que fallan:$fallos\n"; exit 1; fi
           echo "Todas las pruebas del trozo en verde."
 
+  # Pruebas del intermediario (Cloudflare Workers + D1, simulados en local con Miniflare). Sin secretos, sin red hacia Cloudflare.
+  intermediario:
+    name: intermediario
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Instalar y probar el intermediario
+        working-directory: intermediario
+        run: npm ci --ignore-scripts && npm test
+
   pruebas:
-    needs: [cobertura, trozos]
+    needs: [cobertura, trozos, intermediario]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Falla si falla, se cancela o se salta cualquier trozo
+      - name: Falla si falla, se cancela o se salta cualquier trozo o las pruebas del intermediario
         env:
-          RESULTADOS: ${{ needs.cobertura.result }} ${{ needs.trozos.result }}
+          RESULTADOS: ${{ needs.cobertura.result }} ${{ needs.trozos.result }} ${{ needs.intermediario.result }}
         run: |
-          echo "cobertura y trozos: $RESULTADOS"
-          [ "$RESULTADOS" = "success success" ] || { echo "::error::Pruebas no verdes ($RESULTADOS)"; exit 1; }
+          echo "cobertura, trozos e intermediario: $RESULTADOS"
+          [ "$RESULTADOS" = "success success success" ] || { echo "::error::Pruebas no verdes ($RESULTADOS)"; exit 1; }
