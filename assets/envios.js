@@ -4,8 +4,10 @@
 
    LO QUE VA AL SERVIDOR: el código (en el cuerpo, nunca en la dirección), el grupo y la mesa, el sobre cifrado y la marca. El resultado nunca sale en claro.
      resultado canónico, orientado por lados (izquierda primero, nunca por quién envía):  J|<partidas izq>-<partidas dcha>|<tantos izq>-<tantos dcha>   (partidas: 2-0, 2-1, 1-2 o 0-2)
-     K_env    = HKDF-SHA-256 de la clave de la web (la que ya guarda assets/cifra.js), con sal «tumesa-envios-v1» e info «envios|<campeonato>». Un solo sitio: `claves`.
-                Si la mesa decide otra clave de envíos, solo cambia esa función. Cambiar la contraseña de la web cambia K_env.
+     K_env    = 32 bytes AL AZAR por campeonato, guardados en datos/<campeonato>/envios.json, que va cifrado con la clave de la web como el resto de datos.
+                Descifrado, el archivo es { "version": 1, "k_env": "<32 bytes en base64url, 43 caracteres sin relleno>" }. Lo crea el panel (fase 3).
+                Nada se deriva de la clave de la web: cambiar la contraseña solo obliga a recifrar ese archivo y K_env sigue siendo la misma, así que los sellos, sobres y listas del campeonato en curso siguen valiendo.
+                Sin archivo, o dañado, la pantalla dice que los envíos aún no están abiertos y no deja enviar. Un solo sitio: `claveEnvios` lee y `claves` importa.
      marca    = HMAC(K_env, "m|t|j|grupo|mesa|resultado")[0..16] en base64url
      sobre    = AES-GCM(K_env, iv de 12 bytes, AAD "t|j|grupo|mesa|sello"): { v: 1, iv, ct } en base64
    El sello (la persona, opaca) lo devuelve el servidor en /yo. Aquí no se guarda nada: ni el código, ni el resultado, ni nada en el navegador (sin cookies, sin almacenamiento). */
@@ -39,11 +41,19 @@
     return m ? { partidas: m[1].split('-').map(Number), tantos: [+m[2], +m[3]] } : null;
   }
 
-  async function claves(claveWeb, torneo) {
-    const crudo = claveWeb instanceof Uint8Array ? claveWeb : new Uint8Array(await sutil.exportKey('raw', claveWeb));
-    const base = await sutil.importKey('raw', crudo, 'HKDF', false, ['deriveBits']);
-    const k = new Uint8Array(await sutil.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('tumesa-envios-v1'), info: enc.encode('envios|' + torneo) }, base, 256));
-    return { hmac: await sutil.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), aes: await sutil.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decrypt']) };
+  // K_env: la clave aleatoria del campeonato (los 32 bytes de envios.json). No se deriva de nada.
+  async function claves(kEnv) {
+    if (!(kEnv instanceof Uint8Array) || kEnv.length !== 32) throw new Error('K_env son 32 bytes');
+    return { hmac: await sutil.importKey('raw', kEnv, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), aes: await sutil.importKey('raw', kEnv, 'AES-GCM', false, ['encrypt', 'decrypt']) };
+  }
+  // Lee y valida datos/<id>/envios.json con la función `leer` de la web (ya lo descifra con la clave de la web). Los 32 bytes de K_env, o null si no hay archivo o no vale.
+  async function claveEnvios(leer, ruta) {
+    try {
+      const f = await leer(ruta, true);
+      if (!f || typeof f !== 'object' || Array.isArray(f) || f.version !== 1 || typeof f.k_env !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(f.k_env)) return null;
+      const k = deB64(f.k_env.replace(/-/g, '+').replace(/_/g, '/') + '=');
+      return k.length === 32 ? k : null;
+    } catch (e) { return null; }
   }
   const marca = async (k, t, j, grupo, mesa, res) => aB64url(new Uint8Array(await sutil.sign('HMAC', k.hmac, enc.encode(`m|${t}|${j}|${grupo}|${mesa}|${res}`))).slice(0, 16));
   async function sobre(k, t, j, grupo, mesa, sello, res) {
@@ -59,7 +69,7 @@
     } catch (e) { return null; }
   }
 
-  const Envios = { LETRAS, esCodigo, forma, normalizar, resultado, leerResultado, claves, marca, sobre, abrir };
+  const Envios = { LETRAS, esCodigo, forma, normalizar, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
   if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
   if (!raiz.document) return;
 
@@ -73,6 +83,7 @@
     red: 'Ahora mismo no se puede enviar desde aquí. La web sigue funcionando. Avisa al árbitro y dale el resultado, o prueba otra vez dentro de un rato.',
     intentos: 'Demasiados intentos. Espera un rato y prueba otra vez.',
     limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado al árbitro.',
+    sinAbrir: (j) => `El árbitro todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado a él.`,
   };
 
   async function pantalla(det) {
@@ -95,7 +106,9 @@
       return aviso(`El árbitro todavía no ha publicado los emparejamientos de la jornada ${j}. Cuando los publique, podrás enviar aquí el resultado de tu mesa.`);
     }
     const aviso0 = a.jornada.emparejamiento === 'provisional' ? el('p', { class: 'nota' }, 'Los emparejamientos de esta jornada todavía no están fijados y pueden cambiar.') : null;
-    const K = await claves(det.clave, t);
+    const kEnv = await claveEnvios(det.leer, `${det.base}/${t}/envios.json`);   // la clave aleatoria del campeonato; sin ella, nada se envía
+    if (!kEnv) return aviso(T.sinAbrir(j));
+    const K = await claves(kEnv);
     let codigo = null;                                   // solo en memoria; se borra al salir
 
     /* ---- red ---- */
@@ -180,7 +193,7 @@
     async function pintar(info, antes) {
       const hecho = [antes ? el('p', { class: 'aviso', role: 'status' }, antes) : null, aviso0];
       const fin = (...kids) => poner(app, hecho, kids, botones());
-      if (info.jornada === 'sin_abrir') return fin(el('p', { class: 'aviso alerta' }, `El árbitro todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado a él.`));
+      if (info.jornada === 'sin_abrir') return fin(el('p', { class: 'aviso alerta' }, T.sinAbrir(j)));
       if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu código es correcto, pero no estás en ninguna mesa de la jornada ${j}. Avisa al árbitro.`));
       const m = partidas.find((x) => x.grupo === info.grupo && String(x.mesa_grupo != null ? x.mesa_grupo : x.mesa) === info.mesa);
       if (!m) return fin(el('p', { class: 'aviso alerta' }, `Tu mesa (grupo ${info.grupo}, mesa ${info.mesa}) no sale en los emparejamientos publicados. Avisa al árbitro.`));

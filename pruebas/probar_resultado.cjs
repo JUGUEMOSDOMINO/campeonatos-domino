@@ -23,7 +23,9 @@ const datos = (o = {}) => ({
   ...o });
 
 // ---------- el intermediario simulado ----------
-const kEnv = Buffer.from(crypto.hkdfSync('sha256', K.clavePrueba(), 'tumesa-envios-v1', 'envios|' + T, 32));
+// K_env es aleatoria (datos/<id>/envios.json), sin ninguna relación con la clave de la web de la prueba
+const kEnv = crypto.randomBytes(32);
+const ENVIOS_BUENO = { version: 1, k_env: kEnv.toString('base64url') };
 const hmac16 = (t) => crypto.createHmac('sha256', kEnv).update(t).digest().subarray(0, 16).toString('base64url');
 const sellos = {};
 async function mundo() {
@@ -100,7 +102,8 @@ async function mundo() {
 
 // ---------- el navegador ----------
 const ANCHO = 320;
-async function abrirPagina(b, w, { datosActual = datos(), ancho = ANCHO, conClave = true, url = `resultado.html?t=${T}&d=datos/_prueba` } = {}) {
+// envios: el contenido de envios.json (un objeto, que se cifra con la clave de la web), 'falta' (404), 'sinCifrar' (JSON en claro) o 'otraClave' (cifrado con otra clave).
+async function abrirPagina(b, w, { datosActual = datos(), ancho = ANCHO, conClave = true, envios = ENVIOS_BUENO, url = `resultado.html?t=${T}&d=datos/_prueba` } = {}) {
   const ctx = await b.newContext({ viewport: { width: ancho, height: 700 }, acceptDownloads: true });
   if (conClave) await K.recordarPrueba(ctx);
   const pg = await ctx.newPage(), r = { ctx, pg, malos: [], externas: [] };
@@ -109,6 +112,12 @@ async function abrirPagina(b, w, { datosActual = datos(), ancho = ANCHO, conClav
   pg.on('request', (q) => { const u = new URL(q.url()); if (!['data:', 'blob:'].includes(u.protocol) && u.origin !== new URL(base).origin && u.origin !== SERVIDOR) r.externas.push(q.url()); });
   await pg.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); });
   await pg.route(`**/datos/_prueba/${T}/actual.json*`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(K.cifrar(K.clavePrueba(), JSON.stringify(datosActual))) }));
+  await pg.route(`**/datos/_prueba/${T}/envios.json*`, (rt) => {
+    if (envios === 'falta') return rt.fulfill({ status: 404, body: 'no hay' });
+    if (envios === 'sinCifrar') return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ENVIOS_BUENO) });
+    const clave = envios === 'otraClave' ? crypto.randomBytes(32) : K.clavePrueba();
+    return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(K.cifrar(clave, typeof envios === 'string' ? envios : JSON.stringify(envios))) });
+  });
   await pg.route(`${SERVIDOR}/**`, (rt) => w.atender(rt));
   await pg.goto(`${base}/${url}`);
   r.cerrar = async () => { assert.deepStrictEqual([await pg.evaluate(() => window.__csp), r.malos, r.externas], [[], [], []], 'CSP, consola y peticiones externas'); await ctx.close(); };
@@ -155,6 +164,18 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
   { const w = await mundo(), p = await abrirPagina(b, w, { conClave: false }); await p.pg.waitForSelector('#candado #clave');
     assert.strictEqual(await p.pg.locator('#codigo, #app').count(), 0); assert.deepStrictEqual(w.peticiones, []); await p.cerrar(); }
   bien('sin la contraseña de la web solo sale el candado: ni formulario del código ni peticiones');
+
+  // --- I1: sin envios.json (o dañado) los envíos «aún no están abiertos»: nada que escribir, ninguna petición y nunca se deriva de la clave de la web ---
+  for (const [nombre, envios] of [['sin archivo', 'falta'], ['sin cifrar', 'sinCifrar'], ['cifrado con otra clave', 'otraClave'], ['no es JSON', 'esto no es json'], ['otra versión', { ...ENVIOS_BUENO, version: 2 }],
+    ['sin k_env', { version: 1 }], ['k_env corta', { version: 1, k_env: crypto.randomBytes(16).toString('base64url') }], ['k_env que no es texto', { version: 1, k_env: { toString: 1 } }], ['una lista', [ENVIOS_BUENO]]]) {
+    const w = await mundo(), p = await abrirPagina(b, w, { envios });
+    await p.pg.waitForSelector('#app .aviso');
+    const t = await texto(p.pg);
+    assert(/El árbitro todavía no ha abierto los envíos de la jornada 3\. Vuelve más tarde, o dale el resultado a él\./.test(t), nombre + ': ' + t);
+    assert.strictEqual(await p.pg.locator('#codigo, #form-envio').count(), 0, nombre + ': no deja escribir ni enviar'); assert.deepStrictEqual(w.peticiones, [], nombre + ': ninguna petición');
+    await sinCortes(p.pg, 'envíos sin abrir (' + nombre + ')'); await p.cerrar();
+  }
+  bien('sin envios.json, o sin cifrar, o con otra clave, o dañado (no JSON, otra versión, sin k_env, k_env corta o que no es texto, una lista): «aún no están abiertos» (el mismo aviso de vuelve más tarde), sin formulario y sin ninguna petición, a 320 px sin cortes; nunca se vuelve a derivar de la clave de la web');
 
   // --- la pantalla del código: teclado, 320 px, cifra de control ---
   {

@@ -3,6 +3,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const { pathToFileURL } = require('url');
 const E = require('../assets/envios.js');
 let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
@@ -42,18 +43,20 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   bien('resultado canónico J|partidas|tantos: solo 2-0, 2-1, 1-2 y 0-2 y tantos de 0 a 9999; lo demás, null');
 
   // --- marca y sobre ---
-  const web = crypto.randomBytes(32), t = 'sp-prueba-abcd', k = await E.claves(new Uint8Array(web), t), k2 = await E.claves(new Uint8Array(web), 'sp-prueba-otro');
+  // K_env es una clave ALEATORIA por campeonato (datos/<id>/envios.json), no sale de la clave de la web: aquí, 32 bytes al azar.
+  const kBytes = crypto.randomBytes(32), t = 'sp-prueba-abcd', k = await E.claves(new Uint8Array(kBytes)), k2 = await E.claves(new Uint8Array(crypto.randomBytes(32)));
   const sello = cripto.aB64url(crypto.randomBytes(16));
   const res = 'J|2-1|640-590';
   const m = await E.marca(k, t, 3, 'B', '7', res);
   assert(cripto.esB64url16(m), 'la marca es de 16 bytes en base64url (22 caracteres)');
-  // K_env = HKDF-SHA-256(clave de la web, sal «tumesa-envios-v1», info «envios|t»), HMAC con esa clave, primeros 16 bytes
-  const kEnv = Buffer.from(crypto.hkdfSync('sha256', web, 'tumesa-envios-v1', 'envios|' + t, 32));
+  // HMAC-SHA-256 con K_env tal cual (sin derivar nada), primeros 16 bytes
+  const kEnv = kBytes;
   assert.strictEqual(m, crypto.createHmac('sha256', kEnv).update(`m|${t}|3|B|7|${res}`).digest().subarray(0, 16).toString('base64url'));
   assert.notStrictEqual(m, await E.marca(k, t, 3, 'A', '7', res), 'el grupo entra en la marca');
   assert.notStrictEqual(m, await E.marca(k, t, 4, 'B', '7', res), 'la jornada entra en la marca');
   assert.notStrictEqual(m, await E.marca(k, t, 3, 'B', '8', res), 'la mesa entra en la marca');
-  assert.notStrictEqual(m, await E.marca(k2, t, 3, 'B', '7', res), 'el campeonato entra en la clave');
+  assert.notStrictEqual(m, await E.marca(k, 'sp-prueba-otro', 3, 'B', '7', res), 'el campeonato entra en la marca');
+  assert.notStrictEqual(m, await E.marca(k2, t, 3, 'B', '7', res), 'otra clave, otra marca');
   const s = await E.sobre(k, t, 3, 'B', '7', sello, res);
   assert.deepStrictEqual(Object.keys(s).sort(), ['ct', 'iv', 'v']);
   assert(s.v === 1 && /^[A-Za-z0-9+/]{16}$/.test(s.iv) && /^[A-Za-z0-9+/]+={0,2}$/.test(s.ct) && s.ct.length % 4 === 0 && s.ct.length >= 24);   // lo que exige el servidor (jugador.js)
@@ -63,7 +66,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert.strictEqual(Buffer.concat([d.update(c.subarray(0, c.length - 16)), d.final()]).toString(), res);
   assert.strictEqual(await E.abrir(k, s, m, t, 3, 'B', '7', sello), res);
   assert.notStrictEqual(JSON.stringify(await E.sobre(k, t, 3, 'B', '7', sello, res)), JSON.stringify(s), 'un IV nuevo en cada envío');
-  bien('la marca y el sobre siguen API.md: HMAC y AES-GCM con K_env derivada de la clave de la web, AAD t|j|grupo|mesa|sello y forma que acepta el servidor');
+  bien('la marca y el sobre siguen API.md: HMAC y AES-GCM con K_env (la clave aleatoria del campeonato), AAD t|j|grupo|mesa|sello y forma que acepta el servidor');
   for (const [nombre, f] of [['otra jornada', () => E.abrir(k, s, m, t, 4, 'B', '7', sello)], ['otro grupo', () => E.abrir(k, s, m, t, 3, 'A', '7', sello)], ['otra mesa', () => E.abrir(k, s, m, t, 3, 'B', '8', sello)],
     ['otro sello', () => E.abrir(k, s, m, t, 3, 'B', '7', cripto.aB64url(crypto.randomBytes(16)))], ['otra clave', () => E.abrir(k2, s, m, t, 3, 'B', '7', sello)],
     ['otra marca', async () => E.abrir(k, s, await E.marca(k, t, 3, 'B', '7', 'J|2-0|1-1'), t, 3, 'B', '7', sello)], ['sobre roto', () => E.abrir(k, { v: 1, iv: s.iv, ct: s.ct.slice(0, -4) + 'AAAA' }, m, t, 3, 'B', '7', sello)]]) {
@@ -72,6 +75,33 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   const falso = await E.sobre(k, t, 3, 'B', '7', sello, 'J|2-1|nada');   // un sobre bueno con un resultado que no es canónico tampoco se abre
   assert.strictEqual(await E.abrir(k, falso, await E.marca(k, t, 3, 'B', '7', 'J|2-1|nada'), t, 3, 'B', '7', sello), null);
   bien('un sobre no se abre con otra jornada, grupo, mesa, sello, clave ni marca, ni si está roto o no lleva un resultado canónico');
+
+  // --- I1: K_env sale de datos/<id>/envios.json (aleatoria por campeonato), nunca de la clave de la web ---
+  const CK = require('./cripto_prueba.cjs');
+  const archivo = (webKey, contenido) => CK.cifrar(webKey, typeof contenido === 'string' ? contenido : JSON.stringify(contenido));   // lo que habría en el repositorio: un sobre cifrado con la clave de la web
+  const leerCon = (webKey, sobreArchivo) => async () => JSON.parse(CK.descifrar(webKey, sobreArchivo).toString('utf8'));       // lo que hace web.js: descifrar con la clave de la web y JSON.parse
+  const webA = crypto.randomBytes(32), webB = crypto.randomBytes(32), kAleatoria = crypto.randomBytes(32);
+  const bueno32 = { version: 1, k_env: kAleatoria.toString('base64url') };
+  const kLeida = await E.claveEnvios(leerCon(webA, archivo(webA, bueno32)), 'datos/sp-prueba-abcd/envios.json');
+  assert(kLeida instanceof Uint8Array && Buffer.from(kLeida).equals(kAleatoria), 'la pantalla lee K_env del archivo');
+  const kDespues = await E.claveEnvios(leerCon(webB, archivo(webB, bueno32)), 'datos/sp-prueba-abcd/envios.json');   // la mesa cambia la contraseña de la web y recifra el archivo
+  const kA = await E.claves(kLeida), kB = await E.claves(kDespues), sA = await E.sobre(kA, t, 3, 'B', '7', sello, res);
+  assert.strictEqual(await E.marca(kA, t, 3, 'B', '7', res), await E.marca(kB, t, 3, 'B', '7', res), 'la misma marca antes y después de cambiar la contraseña de la web');
+  assert.strictEqual(await E.abrir(kB, sA, await E.marca(kA, t, 3, 'B', '7', res), t, 3, 'B', '7', sello), res, 'un sobre de antes se abre con la clave de después');
+  const dañados = [['no hay archivo', async () => { throw new Error('datos/x/envios.json 404'); }], ['no descifra con esta clave', async () => { throw new Error('no descifra'); }],
+    ['no es un objeto', async () => null], ['es una lista', async () => [bueno32]], ['es un número', async () => 7], ['sin versión', async () => ({ k_env: bueno32.k_env })], ['otra versión', async () => ({ ...bueno32, version: 2 })],
+    ['versión en texto', async () => ({ ...bueno32, version: '1' })], ['sin k_env', async () => ({ version: 1 })], ['k_env no es texto', async () => ({ version: 1, k_env: { toString: 1 } })],
+    ['k_env de 31 bytes', async () => ({ version: 1, k_env: crypto.randomBytes(31).toString('base64url') })], ['k_env de 33 bytes', async () => ({ version: 1, k_env: crypto.randomBytes(33).toString('base64url') })],
+    ['k_env con letras que no son base64url', async () => ({ version: 1, k_env: '*'.repeat(43) })], ['k_env con relleno', async () => ({ version: 1, k_env: kAleatoria.toString('base64') })], ['k_env vacía', async () => ({ version: 1, k_env: '' })]];
+  for (const [nombre, leer] of dañados) assert.strictEqual(await E.claveEnvios(leer, 'x'), null, 'archivo dañado o ausente (' + nombre + '): no hay clave');
+  assert.strictEqual(await E.claveEnvios(leerCon(webB, archivo(webA, bueno32)), 'x'), null, 'un archivo cifrado con otra clave de la web tampoco vale');
+  assert.strictEqual(await E.claveEnvios(leerCon(webA, archivo(webA, 'esto no es json')), 'x'), null, 'ni uno que no sea JSON');
+  for (const mala of [null, undefined, new Uint8Array(31), new Uint8Array(33), 'x'.repeat(32)]) await assert.rejects(() => E.claves(mala), 'claves() solo acepta los 32 bytes de K_env (un Uint8Array)');
+  const codigoFuente = fs.readFileSync(path.join(__dirname, '../assets/envios.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert(!/HKDF|deriveBits|deriveKey|PBKDF2|det\.clave|claveWeb/.test(codigoFuente), 'envios.js no deriva nada de la clave de la web ni la recibe');
+  const web = fs.readFileSync(path.join(__dirname, '../assets/web.js'), 'utf8');
+  assert(!/resultado-listo[^\n]*clave: CLAVE/.test(web), 'web.js no le pasa a la pantalla del jugador la clave de la web');
+  bien('K_env sale de envios.json (aleatoria, versión 1, 32 bytes en base64url): cambiar la contraseña de la web y recifrar el archivo no cambia marcas ni sobres; sin archivo, dañado o de otra clave no hay clave; la clave de la web ya no entra en ninguna derivación');
 
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.stack.split('\n').slice(0, 8).join('\n')); process.exit(1); });
