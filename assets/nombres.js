@@ -19,6 +19,7 @@
        "personas": {                                    // opcional (lo escribe el panel): una por persona, con su CÓDIGO (assets/persona.js)
          "<código>": { "j": "J0008",                    // el jugador del ranking (si es federado)…
                        "nf": 1,                         // …o «no federado» (uno de los dos)
+                       "distinta": ["<código>"],        // el árbitro dijo que NO es la misma persona que estas (dos no federados con el mismo nombre): no se vuelve a preguntar
                        "alias": ["<código antiguo>"],   // códigos que se unieron a este: siguen valiendo y apuntan aquí (el último que se unió, al final)
                        "lic": { "actual": 921, "anterior": null },        // licencias corregidas a mano (solo las que el panel ya maneja)
                        "nom": { "rk": { "de": N, "a": N }, "t": { "<id del campeonato>": { "de": N, "a": N } } } } } }   // N = { n, a, a2 }: nombre corregido «a» sobre lo que traía «de»
@@ -55,6 +56,7 @@
     if (!P.esCodigo(cod) || !p || typeof p !== 'object' || Array.isArray(p)) return false;
     if ((p.j === undefined) === (p.nf === undefined) || (p.j !== undefined && !COD.test(p.j)) || (p.nf !== undefined && p.nf !== 1)) return false;
     if (p.alias !== undefined && !(Array.isArray(p.alias) && p.alias.every((a) => P.esCodigo(a) && a !== cod))) return false;
+    if (p.distinta !== undefined && !(Array.isArray(p.distinta) && p.distinta.every((a) => P.esCodigo(a) && a !== cod))) return false;
     if (p.lic !== undefined && !(p.lic && ['actual', 'anterior'].every((k) => p.lic[k] === null || p.lic[k] === undefined || (Number.isInteger(p.lic[k]) && p.lic[k] > 0 && p.lic[k] < 100000)))) return false;
     if (p.nom !== undefined) {
       if (!p.nom || typeof p.nom !== 'object') return false;
@@ -91,6 +93,8 @@
 
   /* ---------- personas y códigos ---------- */
   const personas = (d) => d.personas || {};
+  // La corrección de nombre de una persona en un campeonato (solo si es suya: un id como «constructor» no es la función de Object).
+  const corrDe = (p, w) => (p && p.nom && p.nom.t && Object.hasOwn(p.nom.t, w) ? p.nom.t[w] : null);
   const existeCodigo = (d, c) => Object.entries(personas(d)).some(([k, p]) => k === c || (p.alias || []).includes(c));
   const generar = (d, gen) => (gen ? gen() : P.nuevo((c) => existeCodigo(d, c)));
   // El código de persona de un jugador del ranking (J0008), o null si aún no tiene.
@@ -100,15 +104,13 @@
     if (!c) { c = generar(d, gen); (d.personas = d.personas || {})[c] = { j }; }
     return c;
   }
-  // La persona no federada de una forma: la de ese mismo registro (su código `p`, aunque la persona falte porque un panel anterior reescribió el archivo sin «personas»: entonces se vuelve a crear con ese código),
-  // o la única que ya tiene ese nombre; si no hay o hay varias, una nueva (nunca se une por parecido).
+  // La persona no federada de una forma: la de ese mismo registro (su código `p`, aunque la persona falte porque un panel anterior reescribió el archivo sin «personas»: entonces se vuelve a crear con ese código)
+  // o una nueva. Nunca se une por parecido ni por llamarse igual: dos no federados con el mismo nombre en campeonatos distintos son dos personas hasta que el árbitro conteste (`dudasNoFederados`, op «mismo»).
   function asegurarNf(d, t, c, f, gen) {
     const vale = (x) => x.p && personas(d)[x.p] && personas(d)[x.p].nf;
     const huerfano = (x) => x.p && P.esCodigo(x.p) && !existeCodigo(d, x.p);
     const mismo = d.no_federados.find((x) => (vale(x) || huerfano(x)) && norm(x.t) === norm(t) && x.c === c && x.f === f);
     if (mismo) { if (!vale(mismo)) (d.personas = d.personas || {})[mismo.p] = { nf: 1 }; return mismo.p; }
-    const ps = [...new Set(d.no_federados.filter((x) => vale(x) && norm(x.t) === norm(t)).map((x) => x.p))];
-    if (ps.length === 1) return ps[0];
     const n = generar(d, gen);
     (d.personas = d.personas || {})[n] = { nf: 1 };
     return n;
@@ -209,13 +211,40 @@
     }
     x.alias = [...new Set([...(x.alias || []), ...(y.alias || []), perdedor])].filter((c) => c !== k);
     if (y.lic && !x.lic) x.lic = y.lic;
+    if (y.distinta) x.distinta = [...new Set([...(x.distinta || []), ...y.distinta])];
     if (y.nom) {
       x.nom = x.nom || {};
       if (y.nom.rk && !x.nom.rk) x.nom.rk = y.nom.rk;
-      for (const [w, c] of Object.entries(y.nom.t || {})) { x.nom.t = x.nom.t || {}; if (!x.nom.t[w]) x.nom.t[w] = c; }
+      for (const [w, c] of Object.entries(y.nom.t || {})) { x.nom.t = x.nom.t || {}; if (!Object.hasOwn(x.nom.t, w)) x.nom.t[w] = c; }
     }
     delete d.personas[perdedor];
+    // Quien decía «distinta de <el que pasa a alias>» ahora dice «distinta de <el que queda>»; unir a mano deshace el «distintas» entre ellas.
+    for (const [pk, o] of Object.entries(personas(d))) if (o.distinta) { const m = [...new Set(o.distinta.map((c) => (c === perdedor ? k : c)))].filter((c) => c !== pk && personas(d)[c]); if (m.length) o.distinta = m; else delete o.distinta; }
   };
+  // mismo: { op: 'mismo', t, si }. El árbitro contesta si los no federados que se llaman `t` (sin tildes ni mayúsculas) son la misma persona: sí → se unen (queda el código más antiguo); no → se anota que son distintas.
+  OPS_PERSONA.mismo = (d, op) => {
+    const k = norm(op.t), cods = [...new Set(d.no_federados.filter((x) => x.p && personas(d)[x.p] && personas(d)[x.p].nf && norm(x.t) === k).map((x) => x.p))];
+    if (!k || cods.length < 2) return;
+    if (op.si === true) { for (const c of cods.slice(1)) OPS_PERSONA.unir(d, { a: cods[0], b: c }); }
+    else if (op.si === false) for (const a of cods) { const p = personas(d)[a]; const mas = cods.filter((c) => c !== a && !(p.distinta || []).includes(c) && !(personas(d)[c].distinta || []).includes(a)); if (mas.length) p.distinta = [...(p.distinta || []), ...mas]; }
+  };
+  const aparte = (d, a, b) => (personas(d)[a].distinta || []).includes(b) || (personas(d)[b].distinta || []).includes(a);
+  // Los nombres sin licencia que están en más de una persona y no se han contestado: [{ k (el nombre sin tildes), t, personas: [{ cod, campeonatos: [{ c, f }] }] }], donde se vio cada una (la más antigua primero).
+  function dudasNoFederados(d) {
+    const por = new Map();
+    for (const x of d.no_federados) {
+      if (!x.p || !personas(d)[x.p] || !personas(d)[x.p].nf || !norm(x.t)) continue;
+      const g = por.get(norm(x.t)) || por.set(norm(x.t), { k: norm(x.t), t: x.t, ps: new Map() }).get(norm(x.t));
+      (g.ps.get(x.p) || g.ps.set(x.p, []).get(x.p)).push({ c: x.c, f: x.f });
+    }
+    const out = [];
+    for (const g of por.values()) {
+      const cods = [...g.ps.keys()];
+      if (cods.length < 2 || !cods.some((a, i) => cods.slice(i + 1).some((b) => !aparte(d, a, b)))) continue;
+      out.push({ k: g.k, t: g.t, personas: cods.map((cod) => ({ cod, campeonatos: [...new Map(g.ps.get(cod).sort((u, v) => (u.f || '').localeCompare(v.f || '')).map((z) => [z.c, z])).values()] })) });
+    }
+    return out.sort((u, v) => u.k.localeCompare(v.k, 'es'));
+  }
   // separar: { op: 'separar', cod, formas: [{ t, c, f }], alias?: [código] }. Esas formas pasan a una persona nueva (no federada) con código nuevo, y con ella los alias (códigos que se unieron a `cod`) que diga `alias`:
   // quien guardó ese código con «Soy yo» sigue siendo la misma persona. Sin `alias`, el último que se unió; con [], ninguno. Un código que no es alias de `cod` se ignora.
   OPS_PERSONA.separar = (d, op, gen) => {
@@ -283,7 +312,7 @@
   // Los campeonatos de la web donde sale una persona: uno por campeonato, el más reciente primero. { w, c, f, u, q, t (cómo se apuntó), n, a, corr ({ de, a } o null) }
   function torneosDe(d, cod) {
     const p = personas(d)[cod], por = new Map();
-    for (const { x } of formasDePersona(d, cod)) if (x.w) { const q = x.n === undefined ? partir(x.t, null) : x; por.set(x.w, { w: x.w, c: x.c, f: x.f, u: x.u, q: x.q, t: x.t, n: q.n, a: q.a, corr: (p.nom && p.nom.t && p.nom.t[x.w]) || null }); }
+    for (const { x } of formasDePersona(d, cod)) if (x.w) { const q = x.n === undefined ? partir(x.t, null) : x; por.set(x.w, { w: x.w, c: x.c, f: x.f, u: x.u, q: x.q, t: x.t, n: q.n, a: q.a, corr: corrDe(p, x.w) }); }
     return [...por.values()].sort((u, v) => (v.f || '').localeCompare(u.f || ''));
   }
   // Cambia cómo sale el nombre de unas personas en un JSON de campeonato publicado (jornada_NN.json o actual.json). cambios: [{ u (nº de pareja o jugador), q (1 o 2), de (el nombre que sale ahora), a: { n, a, a2 } }].
@@ -322,7 +351,7 @@
   // La corrección de nombre guardada para un sitio (campeonato w, pareja o jugador u, 1 o 2): { cod, de, a } o null.
   function correccionDe(d, w, u, q) {
     for (const [cod, p] of Object.entries(personas(d))) {
-      const c = p.nom && p.nom.t && p.nom.t[w];
+      const c = corrDe(p, w);
       if (c && formasDePersona(d, cod).some(({ x }) => x.w === w && x.u === u && x.q === q)) return { cod, de: c.de, a: c.a };
     }
     return null;
@@ -542,7 +571,7 @@
       (p.nombres || []).forEach((texto, i) => {
         if (!texto) { par.push(null); return; }
         const s = sitios.get(`${p.id}|${i + 1}`);
-        const corr = s && personas(d)[s.cod].nom && personas(d)[s.cod].nom.t && personas(d)[s.cod].nom.t[w];
+        const corr = s && corrDe(personas(d)[s.cod], w);
         const valen = s ? [s.t, ...(corr ? [nombreCompleto(corr.a)] : [])] : [];
         if (s && valen.some((v) => norm(v) === norm(texto))) par.push(s.cod); else { par.push(null); sin++; }
       });
@@ -628,6 +657,6 @@
     return out;
   }
 
-  const API = { conNombreEnRanking, conNombresEnJson, codigoVigente, buscarPersonas, listaPersonas, torneosDe, correccionDe, formasDePersona, nombreCompleto, VERSION, VERSIONES, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
+  const API = { conNombreEnRanking, conNombresEnJson, dudasNoFederados, codigoVigente, buscarPersonas, listaPersonas, torneosDe, correccionDe, formasDePersona, nombreCompleto, VERSION, VERSIONES, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Nombres = API;
 })(typeof window !== 'undefined' ? window : globalThis);

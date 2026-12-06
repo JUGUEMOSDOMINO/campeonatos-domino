@@ -290,6 +290,12 @@ console.log('Ranking FVD (contrato 1.4, assets/ranking.js)');
     falla('VR0', (d) => { d.ranking[0].puntos.pop(); });
     falla('VR0', (d, x) => { x.estructura.push('L3'); });
   });
+  ok('VR0: el mensaje de versión nombra las versiones que acepta (1.4, 1.5 y 1.6), no solo la 1.4', () => {
+    const x = JSON.parse(JSON.stringify(r)); x.doc.version = '1.3';
+    const m = R.validar(x, {}).find((v) => v.cod === 'VR0' && /versi/.test(v.msg));
+    assert(m && /1\.4/.test(m.msg) && /1\.5/.test(m.msg) && /1\.6/.test(m.msg), m && m.msg);
+    for (const ok of ['1.4', '1.5', '1.6']) { const y = JSON.parse(JSON.stringify(r)); y.doc.version = ok; assert(!R.validar(y, {}).some((v) => /versi/.test(v.msg)), ok); }
+  });
   ok('VR7: la marca de abandono es de un torneo jugado en el que puntuó 0; el Excel con la hoja WEB en 1.3 ya no se publica', () => {
     falla('VR7', (d) => { d.ranking[0].abandonos = [0]; });                      // puntuó en ese torneo
     falla('VR7', (d) => { d.ranking[0].abandonos = [99]; });

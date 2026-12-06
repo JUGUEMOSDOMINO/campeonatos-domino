@@ -120,6 +120,17 @@ const poner = (api, docs) => {
   assert.strictEqual(await pg.locator('#revision-nombres .pend').count(), 4, 'la elegida ya no está pendiente');
   await pg.click('#revision-nombres button:has-text("Confirmar las")');
   assert.strictEqual(await pg.locator('#revision-nombres .pend').count(), 0);
+  // «Pepe Gil» y «Rosa Gil» salen sin licencia en dos campeonatos: el programa no los une solo, pregunta, dice dónde se vio cada uno y propone «la misma persona»
+  assert.deepStrictEqual(await pg.locator('#revision-nombres .dudas-nf').evaluateAll((l) => l.map((x) => x.dataset.nombre)), ['pepe gil', 'rosa gil']);
+  const dp = await pg.locator('.dudas-nf[data-nombre="pepe gil"]').textContent();
+  assert(/«Pepe Gil» sin licencia, en «Torneo A de Ejemplo» \(10\/10\/2026\) y en «Torneo B de Ejemplo» \(21\/11\/2026\)/.test(dp) && /Propuesta: es la misma persona/.test(dp), dp);
+  for (const w of [320, 390]) {
+    await pg.setViewportSize({ width: w, height: 900 });
+    assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#revision-nombres .dudas-nf *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 1)), true, `las preguntas de nombres repetidos se salen a ${w} px`);
+  }
+  await pg.setViewportSize({ width: 1000, height: 1100 });
+  await pg.click('#revision-nombres button:text-is("Confirmar las 2 propuestas: la misma persona")');
+  assert(/Contestado: es la misma persona/.test(await pg.locator('.dudas-nf[data-nombre="rosa gil"]').textContent()));
   assert(/Se da código a/.test(await pg.textContent('#rev-plan')), await pg.textContent('#rev-plan'));
   await pg.click('#rev-aplicar');
   await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(pg);
@@ -169,7 +180,9 @@ const poner = (api, docs) => {
   await revisar(pg);
   const claves = await pg.locator('#revision-nombres .pend').evaluateAll((l) => l.map((x) => x.dataset.clave));
   assert.deepStrictEqual(claves, ['torneo-c-2026-12-05|1|2'], 'solo «Tomás Gil»: ' + JSON.stringify(claves));
-  await pg.click('#revision-nombres button:has-text("Confirmar la propuesta")');
+  await pg.click('#revision-nombres button:text-is("Confirmar la propuesta")');
+  assert.deepStrictEqual(await pg.locator('#revision-nombres .dudas-nf').evaluateAll((l) => l.map((x) => x.dataset.nombre)), ['pepe gil'], 'el «Pepe Gil» del campeonato nuevo: ¿es el de antes? Se pregunta (y «Rosa Gil», ya contestada, no)');
+  await pg.click('#revision-nombres button:text-is("Confirmar la propuesta: la misma persona")');
   await pg.click('#rev-aplicar');
   await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(pg);
   const d2 = nombresDe(api), pj2 = personasDe(api), tC = pj2.torneos['torneo-c-2026-12-05'];
@@ -204,6 +217,53 @@ const poner = (api, docs) => {
   assert.deepStrictEqual(e3.errores, []);
   bien('si se corta al escribir personas.json, el archivo de nombres ya está guardado; «Reintentar» termina (personas.json y ranking) sin repartir otros códigos ni duplicar ninguno');
   await e3.ctx.close();
+
+  /* ============ 3b. «Son personas distintas»: queda anotado y no se vuelve a preguntar ============ */
+  console.log('Dos personas con el mismo nombre');
+  const e5 = await escenario([A, B]);
+  await abrir(e5.pg); await revisar(e5.pg);
+  await e5.pg.click('#revision-nombres button:has-text("Confirmar las")');
+  await e5.pg.click('.dudas-nf[data-nombre="pepe gil"] button:text-is("Son personas distintas")');
+  await e5.pg.click('.dudas-nf[data-nombre="rosa gil"] button:text-is("Es la misma persona")');
+  assert(/Contestado: son personas distintas/.test(await e5.pg.locator('.dudas-nf[data-nombre="pepe gil"]').textContent()));
+  await e5.pg.click('#rev-aplicar');
+  await e5.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(e5.pg);
+  const pj5 = personasDe(e5.api), tA5 = pj5.torneos['torneo-a-2026-10-10'], tB5 = pj5.torneos['torneo-b-2026-11-21'];
+  assert.notStrictEqual(tA5['1'][1], tB5['1'][1], 'los dos «Pepe Gil» siguen siendo dos personas, cada una con su código');
+  assert.strictEqual(tA5['2'][1], tB5['2'][1], 'y «Rosa Gil» es una sola');
+  assert(!/Pepe|Rosa|Gil/.test(JSON.stringify(pj5)), 'personas.json sigue sin nombres');
+  const d5 = nombresDe(e5.api);
+  assert.deepStrictEqual(NM.dudasNoFederados(d5), []);
+  const puts5 = [e5.api.putsProg.length, e5.api.puts.length];
+  await revisar(e5.pg);
+  assert.strictEqual(await e5.pg.locator('#revision-nombres .pend, #revision-nombres .dudas-nf').count(), 0, 'lo contestado no se vuelve a preguntar');
+  await e5.pg.click('#rev-aplicar');
+  await e5.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(e5.pg);
+  assert.deepStrictEqual([e5.api.putsProg.length, e5.api.puts.length], puts5, 'repetir no escribe nada');
+  assert.deepStrictEqual(e5.errores, []);
+  bien('«Son personas distintas»: cada «Pepe Gil» conserva su código, «Rosa Gil» se une, y al volver a revisar no se pregunta nada');
+  await e5.ctx.close();
+
+  /* ============ 3c. Otra mesa cambia el ranking mientras se revisa ============ */
+  console.log('El ranking cambia en medio');
+  const e6 = await escenario([A, B]);
+  await abrir(e6.pg); await revisar(e6.pg);
+  await e6.pg.click('#revision-nombres button:has-text("Confirmar las")');
+  await e6.pg.click('#revision-nombres button:text-is("Confirmar las 2 propuestas: la misma persona")');
+  const rutaRk = `datos/${RK.torneo.id}/actual.json`; let cambiado = 0;
+  e6.api.fallar = (m, clave, ruta) => {                                                          // justo antes de que el panel escriba el ranking, otra mesa lo cambia
+    if (m === 'PUT' && clave === 'web' && ruta === rutaRk && !cambiado) { cambiado++; const j = e6.api.json('web', rutaRk); j.torneo = { ...j.torneo, nombre: 'Ranking cambiado por otra mesa' }; e6.api.ponerCifrado(rutaRk, JSON.stringify(j) + '\n'); }
+    return null;
+  };
+  await e6.pg.click('#rev-aplicar');
+  await e6.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(e6.pg);
+  const rk6 = e6.api.json('web', rutaRk);
+  assert.strictEqual(cambiado, 1, 'la prueba cambió el ranking en medio');
+  assert.strictEqual(rk6.torneo.nombre, 'Ranking cambiado por otra mesa', 'lo que escribió la otra mesa sigue ahí: el panel releyó y volvió a calcular, no escribió lo viejo');
+  assert.deepStrictEqual([rk6.version, !!rk6.ranking[0].codigo, rk6.publicado], ['1.6', true, RK.publicado]);
+  assert.deepStrictEqual(e6.errores, []);
+  bien('si otra mesa cambia el ranking entre la lectura y la escritura, la revisión lo relee y no pisa su cambio');
+  await e6.ctx.close();
 
   /* ============ 4. Sin lista del ranking, sin token con permisos o sin contraseña: se dice y no se toca nada ============ */
   console.log('Lo que falta');

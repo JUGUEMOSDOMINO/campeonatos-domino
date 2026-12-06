@@ -347,13 +347,21 @@
     if (r === undefined) return;
     await actualizarPersonas((d) => { const x = PE().conTorneo(d, id, r && r.mapa); return r && r.alias ? PE().conAlias(x, r.alias, true) : x; }, mensaje);
   });
-  /* Lo mismo para varios campeonatos a la vez (la revisión de los ya publicados): se lee el archivo de nombres una vez y personas.json se escribe una vez, con todas las entradas. items: [{ id, participantes }]. */
-  const pasoPersonasLote = (items, mensaje) => paso('Actualizar los códigos de personas (personas.json)', async () => {
+  /* Lo mismo para varios campeonatos a la vez (la revisión de los ya publicados): se lee el archivo de nombres una vez y personas.json se escribe una vez, con todas las entradas. items: [{ id, participantes }].
+     Con `opciones.limpiar` (la revisión), salen de personas.json los campeonatos que ya no están en el índice de la web (si el índice no se puede leer, no se quita nada). */
+  const pasoPersonasLote = (items, mensaje, opciones) => paso('Actualizar los códigos de personas (personas.json)', async () => {
     const lista = typeof items === 'function' ? await items() : items;               // una función: se calcula al ejecutar, con lo publicado en ese momento
     const n = await leerNombres();                                                      // un error se lanza tal cual: «Reintentar»
     if (!n) throw new ErrorGH(0, 'No he podido leer el archivo de nombres para dar los códigos a la web: no existe o el token no llega a programas-domino.', 'prog');
     const alias = NM().aliasMapa(n.datos);
-    await actualizarPersonas((d) => { let x = d; for (const it of lista) x = PE().conTorneo(x, it.id, NM().asignaciones(n.datos, it.id, it.participantes).mapa); return PE().conAlias(x, alias, true); }, mensaje);
+    let vivos = null;
+    if (opciones && opciones.limpiar) { const i = await leer('web', 'datos/indice.json'); if (i && i.json && Array.isArray(i.json.torneos)) vivos = new Set([...i.json.torneos.map((t) => t && t.id), ...lista.map((it) => it.id)]); }
+    await actualizarPersonas((d) => {
+      let x = d;
+      for (const it of lista) x = PE().conTorneo(x, it.id, NM().asignaciones(n.datos, it.id, it.participantes).mapa);
+      if (vivos) for (const id of Object.keys(x.torneos)) if (!vivos.has(id)) x = PE().conTorneo(x, id, null);
+      return PE().conAlias(x, alias, true);
+    }, mensaje);
   });
   /* Lee un JSON de la web, deja que `transformar` (json → texto nuevo, o null si no hay nada que cambiar) lo cambie y lo escribe con el sha de lo que acaba de leer. Si otra mesa lo cambió entre medias,
      vuelve a leer y a transformar (hasta cuatro veces): nunca se escribe lo calculado con una lectura vieja. → true si escribió. */
