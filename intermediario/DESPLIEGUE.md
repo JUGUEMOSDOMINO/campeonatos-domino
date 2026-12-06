@@ -13,7 +13,7 @@ Qué es: un servicio pequeño en Cloudflare que recibe los resultados que envía
 ## 2. Subdominio «mesa-domino»
 
 1. En el panel: Compute (Workers) → **Subdominio de Workers** (Workers & Pages → «Account details» → «Change»).
-2. Escribe `mesa-domino`. Si estuviera cogido, elige otro parecido y avisa: la dirección del servicio cambia y la web tendrá que apuntar a ella.
+2. Escribe `mesa-domino`. Si estuviera cogido, elige otro parecido y avisa: la dirección del servicio cambia y la web tendrá que apuntar a ella (en `resultado.html` hay que cambiarla en dos líneas seguidas: el `connect-src` de la CSP y `<meta name="intermediario">`; `pruebas/probar_seguridad.cjs` falla si no coinciden).
 3. La dirección final será `https://resultados.mesa-domino.workers.dev` (el nombre `resultados` sale de `wrangler.toml`).
 
 ## 3. Preparar el ordenador
