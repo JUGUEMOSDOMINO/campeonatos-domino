@@ -57,7 +57,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   for (const f of ['retos', 'ejemplos-libro', 'federacion-jaume-i']) {
     const h = fs.readFileSync(path.join(raiz, f + '.html'), 'utf8');
     assert(new RegExp(`data-pagina="extra" data-extra="${f}"`).test(h) && /assets\/extras\.js/.test(h) && /assets\/web\.js/.test(h), f + ': no es una cáscara cifrada');
-    assert(!/<(article|section|details|textarea|img)\b/i.test(h.replace(/<img id="lightbox-img"[^>]*>/, '')), f + ': lleva contenido en el HTML');
+    assert(!/<(article|section|details|textarea|img)\b/i.test(h.replace(/<img id="lightbox-img"[^>]*>/, '').replace(/<img class="logo-barra"[^>]*>/, '')), f + ': lleva contenido en el HTML');
   }
   assert(!/titulo:\s*"|var anexos = \[\s*\{/.test(fs.readFileSync(path.join(raiz, 'assets/retos.js'), 'utf8')), 'retos.js lleva los ejemplos en claro');
   bien('retos, casos del libro y federación: cáscaras sin contenido en el HTML ni en el JS');
