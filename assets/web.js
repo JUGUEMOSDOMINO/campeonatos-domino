@@ -1087,7 +1087,7 @@
               if (jd && jd.clasificacion) clasi = jd.clasificacion;
             }
           }
-          mapaTorneos.set(nx, { id: hit.id, parts: (act && act.participantes) || [], clasi });
+          mapaTorneos.set(nx, { id: hit.id, nombre: (act && act.torneo && act.torneo.nombre) || '', parts: (act && act.participantes) || [], subs: (act && act.sustituciones) || [], clasi });
         }
       }
     } catch (e) { /* sin índice */ }
@@ -1132,24 +1132,75 @@
     }
   }
 
+  /* ¿Está esta persona en este torneo? Solo se pregunta cuando se tienen los participantes del torneo. Devuelve { p: su pareja (o jugador) en el torneo, o null si no se sabe cuál } o null si no está.
+     Por orden: 1) por código de persona (personas.json), que es definitivo; 2) por nombre: el del ranking y sus «otros nombres» de ese torneo (o sin torneo dicho), primero estricto y luego con la tolerancia del buscador.
+     Si una pareja lleva los dos códigos de otras personas, no es ella aunque el nombre se parezca. */
+  const ajena = (info, pt, cod) => {
+    const cs = [1, 2].filter((n) => pt['j' + n + '_nombre']).map((n) => codigoDe(info.id, pt.id, n));
+    return !!cod && cs.length > 0 && cs.every((c) => c && c !== cod);
+  };
+  const nombresEnTorneo = (f, x, info) => {
+    const es = (c) => [x.nombre, info.nombre].some((n) => n && norm(n) === norm(c));
+    const otros = (Array.isArray(f.otros_nombres) ? f.otros_nombres : []).filter((o) => o && typeof o.nombre === 'string' && o.nombre
+      && (!Array.isArray(o.campeonatos) || !o.campeonatos.length || o.campeonatos.some(es))).map((o) => o.nombre);
+    return [nombreRk(f), ...otros];
+  };
+  function buscarEnTorneo(f, x, info, cod) {
+    const asientos = (pt) => [1, 2].filter((n) => pt['j' + n + '_nombre']).map((n) => ({ pt, p: pt, nombre: completoDe(pt, n) }));
+    // quien salió por una sustitución sigue siendo de la pareja (no lleva código en personas.json: solo se busca por nombre)
+    const salidos = info.subs.filter((s) => s.sale_nombre && info.parts.some((p) => p.id === s.id)).map((s) => ({ p: info.parts.find((p) => p.id === s.id),
+      pt: { j1_nombre: s.sale_nombre, j1_apellido1: s.sale_apellido1, j1_apellido2: s.sale_apellido2 }, nombre: [s.sale_nombre, s.sale_apellido1, s.sale_apellido2].filter(Boolean).join(' ') }));
+    const libres = info.parts.filter((pt) => !ajena(info, pt, cod));
+    if (cod) { const u = info.parts.find((pt) => [1, 2].some((n) => codigoDe(info.id, pt.id, n) === cod)); if (u) return { p: u }; }
+    const nombres = nombresEnTorneo(f, x, info), estricto = (pt, palabras) => [norm(`${pt.j1_nombre || ''} ${pt.j1_apellido1 || ''}`), norm(`${pt.j2_nombre || ''} ${pt.j2_apellido1 || ''}`), norm(pt.corto || '')].some((txt) => palabras.every((w) => txt.includes(w)));
+    const unidades = [...libres.map((pt) => ({ pt, p: pt })), ...salidos];
+    for (const nombre of nombres) {
+      const palabras = norm(nombre).split(/\s+/).filter(Boolean);
+      const u = palabras.length && (unidades.find(({ pt }) => estricto(pt, palabras)) || unidades.find(({ pt }) => coincideJugador(pt, palabras)));
+      if (u) return { p: u.p };
+    }
+    if (!window.Buscar) return null;
+    const indice = Buscar.indexar([...libres.flatMap(asientos), ...salidos].map((u) => ({ nombres: [u.nombre], p: u.p })));
+    for (const nombre of nombres) {
+      const r = Buscar.consultar(indice, nombre).resultados, mejores = r.filter((y) => y.nivel === r[0].nivel && y.d === r[0].d);
+      if (r.length) { const ps = [...new Set(mejores.map((y) => y.item.p))]; return { p: ps.length === 1 ? ps[0] : null }; }   // si varias parejas encajan igual, está pero no se sabe en cuál
+    }
+    return null;
+  }
+  // La fila del ranking de quien juega de jugador `n` en la pareja `pt`: por su código o, si no, por su nombre (solo si una sola encaja).
+  function filaDeAsiento(info, pt, n, indiceRk) {
+    const c = codigoDe(info.id, pt.id, n);
+    if (c) { const fr = RKE.a.ranking.find((r) => vigente(r.codigo) === c); if (fr) return fr; }
+    if (!window.Buscar || !pt['j' + n + '_nombre']) return null;
+    const r = Buscar.consultar(indiceRk, completoDe(pt, n)).resultados;
+    return r.length && !(r[1] && r[1].nivel === r[0].nivel && r[1].d === r[0].d) ? r[0].item.f : null;
+  }
+  // La nota de quien se retiró. El ranking manda sobre quién se fue (caso 9); si no lo dice, se usa la marca de retirada del propio torneo.
+  function notaRetirada(f, k, par, info, indiceRk) {
+    if (seFue(f, k)) return TEXTO_ABANDONO;
+    if (!par || !par.ret) return null;
+    if (!par.j2_nombre) return 'Se retiró del torneo';                              // torneo individual
+    const otras = [1, 2].map((n) => filaDeAsiento(info, par, n, indiceRk)).filter((r) => r && r !== f);
+    return otras.length === 1 && seFue(otras[0], k) ? 'Su compañero de pareja se retiró' : 'Su pareja se retiró del torneo';
+  }
+
   async function fichaJugador(f) {
     const a = RKE.a, t = a.torneo, caja = $('#ficha');
     const porNombre = await obtenerMapaTorneos();
     await cargarPersonas();
     const cod = vigente(f.codigo);                                                // su código de persona, si el ranking lo trae: para «Soy yo»
-    const palabras = norm(nombreRk(f)).split(/\s+/).filter(Boolean);
     const fila = (k, v) => (v == null || v === '' ? null : [el('dt', null, k), el('dd', null, v)]);
-    // Solo los torneos donde sale: el mismo emparejamiento de siempre (`par`). Sin él, solo se quita el torneo si el ranking lo marca vacío (sin puntos) o, con sus datos a la vista, con 0 puntos; sin datos de ese torneo y con 0 se deja (duda).
+    const indiceRk = window.Buscar ? Buscar.indexar(a.ranking.map((r) => ({ f: r, nombres: [nombreRk(r), ...otrosNombres(r)] }))) : null;
+    // Todos los torneos en los que está, aunque no sume (se enseña «0»). Solo se quita uno cuando hay datos de ese torneo a la vista y ni su código, ni su nombre, ni el ranking la sitúan en él.
+    // Con duda (sin datos del torneo, o con código y sin personas.json que lo compruebe) se enseña: mejor uno de más que esconder uno donde juega.
+    // Un 0 del ranking no prueba nada (también lo lleva quien no jugó), así que solo puntos mayores que 0, o haberse ido, la sitúan sin mirar los datos.
     const torneosDondeSale = a.torneos.map((x, k) => ({ x, p: f.puntos[k], k })).filter(({ x }) => x.cargado).map((o) => {
-      const info = porNombre.get(norm(o.x.nombre)) || (o.x.id ? { id: o.x.id, parts: [], clasi: [] } : null);
-      const par = info && (
-        info.parts.find((pt) => {
-          const full = [norm(`${pt.j1_nombre || ''} ${pt.j1_apellido1 || ''}`), norm(`${pt.j2_nombre || ''} ${pt.j2_apellido1 || ''}`), norm(pt.corto || '')];
-          return full.some((txt) => palabras.every((w) => txt.includes(w)));
-        }) || info.parts.find((pt) => coincideJugador(pt, palabras))
-      );
-      return { ...o, info, par };
-    }).filter(({ p, k, info, par }) => par || seFue(f, k) || (p != null && !(p === 0 && info && info.parts.length)));
+      const info = porNombre.get(norm(o.x.nombre)) || (o.x.id ? { id: o.x.id, nombre: '', parts: [], subs: [], clasi: [] } : null);
+      const datos = !!(info && info.parts.length), hallado = datos ? buscarEnTorneo(f, o.x, info, cod) : null, par = hallado && hallado.p;
+      const duda = !datos || (!!cod && !PJ && o.p != null);
+      const sale = !!hallado || seFue(f, o.k) || o.p > 0 || duda;
+      return { ...o, info, par, sale, nota: sale && (par || seFue(f, o.k)) ? notaRetirada(f, o.k, par, info, indiceRk) : null };
+    }).filter((o) => o.sale);
     poner(caja,
       el('div', { class: 'ficha-titulo' }, el('h2', { id: 't-ficha' }, nombreRk(f)), cod ? botonYo(cod) : null),
       el('dl', { class: 'datos-ficha' },
@@ -1163,12 +1214,12 @@
             f.por_repartir ? el('span', null, etiquetaRepartir(f), ' ', `Su pareja ha recibido una plaza ${f.por_repartir === 'sp' ? 'del Súper Prestigio' : 'del Open'} que quedó suelta: todavía no han dicho si van.`) : null))),
       lineaOtrosNombres(f),
       el('h3', { class: 'sub' }, 'Puntos por torneo'),
-      torneosDondeSale.length ? el('ul', { class: 'puntos-ficha' }, torneosDondeSale.map(({ x, p, k, info, par }) => {
-        const filaClasi = par && info.clasi.find((r) => r.id === par.id);
-        const params = par ? { t: info.id, ver: 'clasificacion', g: filaClasi && filaClasi.grupo === 'B' ? 'B' : '', p: par.id } : (info ? { t: info.id } : null);
-        const nombreEl = info ? el('a', { href: url('torneo.html', params) }, x.nombre) : x.nombre;
+      torneosDondeSale.length ? el('ul', { class: 'puntos-ficha' }, torneosDondeSale.map(({ x, p, info, par, nota }) => {
+        const filaClasi = par && info.clasi.find((r) => r.id === par.id);                // a su fila de la clasificación si se la encuentra; si no, al torneo
+        const params = filaClasi ? { t: info.id, ver: 'clasificacion', g: filaClasi.grupo === 'B' ? 'B' : '', p: par.id } : (info ? { t: info.id } : null);
+        const nombreEl = params ? el('a', { href: url('torneo.html', params) }, x.nombre) : x.nombre;
         return el('li', null,
-          el('span', null, nombreEl, seFue(f, k) ? el('span', { class: 'sub' }, TEXTO_ABANDONO) : null),
+          el('span', null, nombreEl, nota ? el('span', { class: 'sub' }, nota) : null),
           el('b', null, p == null ? '—' : p));
       })) : el('p', { class: 'vacio' }, 'No aparece en ningún torneo de esta temporada.'),
       el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', onclick: () => { caja.hidden = true; poner(caja); document.dispatchEvent(new CustomEvent('ficha-cerrada')); } }, 'Cerrar la ficha')));
