@@ -102,7 +102,7 @@ describe('el árbitro y las reclamaciones', () => {
     expect((await w.publico()).json.mesas[0].estado).toBe('aceptado');
   });
 
-  it('descartar quita el envío de la web y se lo dice al jugador; el jugador puede mandar otro', async () => {
+  it('descartar quita el envío de la web y se lo dice al jugador; si manda otro, va a reclamaciones y el descarte sigue', async () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1); await w.enviar('P3', R1);
     expect((await cambiar(w, 'P1', 'descartado', { motivo: 'Resultado erróneo' })).status).toBe(200);
@@ -111,9 +111,31 @@ describe('el árbitro y las reclamaciones', () => {
     expect((await w.publico()).json.mesas).toEqual([]);
     // La versión cambió con la decisión del árbitro: hay que ver antes de modificar.
     expect((await w.enviar('P1', R1, { version: 1 })).status).toBe(409);
-    await w.yo('P1');
     const yo = (await w.yo('P1')).json.envio;
-    expect((await w.enviar('P1', R1, { version: yo.version })).json.estado).toBe('provisional');
+    const r = await w.enviar('P1', R1, { version: yo.version });
+    expect(r.status).toBe(200); expect(r.json).toMatchObject({ estado: 'revision', motivo: 'reclamacion' });
+    // El descarte del árbitro no se deshace solo: lo oficial sigue descartado y la web sigue sin la mesa.
+    const lista = (await w.admin('GET', '/j/1/envios')).json;
+    expect(lista.envios.find((e) => e.sello === w.personas.P1.sello)).toMatchObject({ estado: 'descartado', motivo: 'Resultado erróneo' });
+    expect(lista.reclamaciones).toHaveLength(1);
+    expect((await w.publico()).json.mesas).toEqual([]);
+    expect((await w.yo('P1')).json.envio).toMatchObject({ estado: 'revision', motivo: 'reclamacion', reclamacion: true });
+    // Solo el árbitro lo cambia: aceptar la reclamación la convierte en lo oficial.
+    expect((await cambiar(w, 'P1', 'aceptado', { reclamacion: true })).status).toBe(200);
+    expect(await w.estadoDe('P1')).toEqual({ estado: 'aceptado', motivo: null });
+  });
+
+  it('un envío descartado porque cambió la lista de mesas no es una decisión del árbitro: el nuevo lo sustituye', async () => {
+    const w = await mundo(); await w.escenario();
+    await w.enviar('P1', R1);
+    const fuera = { A: { 1: { i: ['P2'], d: ['P3', 'P4'] }, 2: { i: ['P5', 'P6'], d: ['P7', 'P8'] } }, B: { 1: { i: ['P1'], d: ['P9'] } } };
+    await w.subirMesas(1, fuera);
+    await w.subirMesas(1, { A: { 1: { i: ['P1', 'P2'], d: ['P3', 'P4'] }, 2: { i: ['P5', 'P6'], d: ['P7', 'P8'] } } });
+    const yo = (await w.yo('P1')).json.envio;
+    expect(yo).toMatchObject({ estado: 'descartado', motivo: 'lista_cambiada' });
+    const r = await w.enviar('P1', R2, { version: yo.version });
+    expect(r.status).toBe(200); expect(r.json).toMatchObject({ estado: 'revision', motivo: 'falta_pareja' });
+    expect(await w.filas('reclamaciones')).toHaveLength(0);
   });
 
   it('el árbitro tiene que decir el grupo: una mesa con el mismo número en otro grupo no se confunde', async () => {

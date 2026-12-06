@@ -136,12 +136,16 @@ export async function cambiarEstado(c, torneo, jornada) {
 }
 
 // ---------- cierres, avisos, pausa y borrado ----------
+// Reabrir una jornada de un campeonato cerrado deja el campeonato abierto (sin cerrado_en: ya no se borra a los 60 días) y la respuesta lo dice.
 export async function cerrarJornada(c, torneo, jornada) {
   const { cerrada } = await cuerpo(c, ['cerrada']);
   if (typeof cerrada !== 'boolean') rechazar(400, 'peticion_invalida');
-  const r = await c.db.prepare('UPDATE jornadas SET cerrada = ?3 WHERE torneo = ?1 AND jornada = ?2').bind(torneo, jornada, cerrada ? 1 : 0).run();
+  const [r, t] = await c.db.batch([
+    c.db.prepare('UPDATE jornadas SET cerrada = ?3, actualizada = ?4 WHERE torneo = ?1 AND jornada = ?2').bind(torneo, jornada, cerrada ? 1 : 0, c.ahora),
+    c.db.prepare('UPDATE torneos SET cerrado_en = NULL WHERE id = ?1 AND cerrado_en IS NOT NULL AND ?3 = 0 AND EXISTS (SELECT 1 FROM jornadas WHERE torneo = ?1 AND jornada = ?2)').bind(torneo, jornada, cerrada ? 1 : 0),
+  ]);
   if (!r.meta.changes) rechazar(404, 'no_encontrado');
-  return ok(c);
+  return ok(c, { campeonato_reabierto: t.meta.changes === 1 });
 }
 
 export async function cerrarCampeonato(c, torneo) {

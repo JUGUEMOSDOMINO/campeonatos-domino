@@ -13,7 +13,11 @@ Lo que debe hacer el navegador (el servidor no lo puede comprobar): `sello = HMA
 | `POST /v1/t/{t}/j/{j}/yo` | `{ codigo }` | `200 { jornada: "sin_abrir"\|"abierta"\|"cerrada", sello, grupo, mesa, lado, envio }`. `envio` es `null` o `{ version, sobre, marca, estado, motivo, hora, reclamacion }`; si hay reclamación, es esa | 400 · 401 · 415 · 429 · 503 |
 
 `estado`: `revision` · `provisional` · `aceptado` · `descartado`. `motivo` (en revisión): `falta_pareja`, `discrepancia`, `reclamacion`; si decidió el árbitro, su texto (≤ 120 caracteres) o `lista_cambiada`.
-Un envío por mesa (grupo y número) y jugador: el nuevo sustituye al anterior. Si el anterior estaba `aceptado`, el nuevo queda aparte como reclamación (`revision` / `reclamacion`) y lo oficial no cambia. Con la jornada cerrada solo vale `yo`.
+Un envío por mesa (grupo y número) y jugador: el nuevo sustituye al anterior. Si el anterior estaba `aceptado`, o lo descartó el árbitro (con su motivo), el nuevo queda aparte como reclamación (`revision` / `reclamacion`) y lo oficial no cambia: un descarte del árbitro no se deshace enviando otra vez; lo decide él. Lo que descartó el servidor al cambiar la lista de mesas (`lista_cambiada`) no es una decisión: el envío nuevo sí lo sustituye. Con la jornada cerrada solo vale `yo`.
+
+## El sello es fijo en todo el campeonato
+
+El `sello` sale solo del campeonato y del código de la persona (`"s|"+t+"|"+códigoPersona`), no de la jornada: es el mismo en todas las jornadas. Y el sello va en el AAD del sobre, así que no se puede cambiar por jornada sin que la web deje de poder abrirlo. Consecuencia, inevitable mientras el AAD lleve el sello: quien mire `/publico` puede **enlazar las jornadas de una misma persona** (el sello X de la jornada 3 es el sello X de la jornada 4) aunque no sepa quién es. No hay nombres ni resultados en claro, pero sí un seudónimo estable durante todo el campeonato (hasta que se borra).
 
 ## Web (sin código)
 
@@ -32,8 +36,8 @@ Token incorrecto o ausente: `401 token_no_valido`, y cuenta como fallo del panel
 | `POST /codigos/revocar` | `{ sellos: [sello] }` (hasta 500). Deja de valer al momento; los envíos se conservan | `{ revocados }` | 422 |
 | `GET /j/{j}/envios` | — | `{ jornada, envios: [ { grupo, mesa, lado, sello, version, estado, motivo, hora, sobre, marca } ], reclamaciones: [ { grupo, mesa, sello, estado, motivo, hora, sobre, marca } ] }` | |
 | `POST /j/{j}/estado` | `{ grupo, mesa, sello, estado: "aceptado"\|"descartado"\|"revision", motivo?, reclamacion? }`. `revision` devuelve el envío a la evaluación automática. Con `reclamacion: true`: `aceptado` la convierte en lo oficial, `descartado` la deja descartada | `{ ok }` | 400 · 404 |
-| `POST /j/{j}/cierre` | `{ cerrada: true\|false }`: cerrar (o reabrir) los envíos de la jornada | `{ ok }` | 404 |
-| `POST /cierre` | `{ cerrado: true\|false }`: cierra el campeonato (y sus jornadas). A los 60 días la limpieza lo borra todo. `false` frena ese borrado | `{ ok }` | 404 |
+| `POST /j/{j}/cierre` | `{ cerrada: true\|false }`: cerrar (o reabrir) los envíos de la jornada. **Reabrir una jornada de un campeonato cerrado deja el campeonato abierto** (le quita el cierre: ya no se borra a los 60 días) | `{ ok, campeonato_reabierto }`: `true` solo si con esa petición el campeonato estaba cerrado y ha vuelto a estar abierto | 404 |
+| `POST /cierre` | `{ cerrado: true\|false }`: cierra el campeonato (y sus jornadas). A los 60 días la limpieza lo borra todo. `false` frena ese borrado (un campeonato sin cerrar y sin ninguna actividad en 365 días también se borra) | `{ ok }` | 404 |
 | `GET /avisos` | — | `{ pausada, avisos: [ { id, tipo, detalle, hora } ] }`; `tipo`: `pausa_codigos` (100 fallos de códigos en 24 h), `codigo_varias_redes` (`detalle` = sello, usado desde más de 3 redes) | |
 | `POST /reanudar` | `{}`: levanta la pausa. Los fallos anteriores dejan de contar solo para el tope del campeonato; **no se borra ningún contador**: las redes y zonas que la provocaron siguen con sus topes | `{ ok }` | |
 | `DELETE /` (`DELETE /v1/admin/t/{t}`) | — | `{ ok }`: borra todo del campeonato, códigos incluidos | |
@@ -47,7 +51,7 @@ Dos capas. **La garantía son los contadores de D1**: se aplican dentro del mism
 - **Por campeonato:** a los 100 fallos en 24 h, `503 entrada_en_pausa`. En pausa entran solo las redes (/64 o /32) que hayan usado un código válido de ese campeonato en las últimas 24 h; el resto recibe el mismo 503. El panel reanuda con `POST /reanudar`, que no borra contadores: las redes y zonas que la provocaron siguen bloqueadas por sus topes, y volver a pausar exige otros 100 fallos nuevos.
 - **Panel (token):** 10 fallos en 1 h o 30 en 24 h por red, con contadores propios.
 - **Por código válido:** 20 envíos aceptados al día (`429 limite_diario`). Un envío rechazado (mesa ajena, versión vieja, jornada cerrada, tope) no cuenta.
-- Cron diario: borra contadores de más de 24 h y los campeonatos cerrados hace más de 60 días.
+- Cron diario: borra los contadores de más de 24 h, los avisos de campeonatos que no existen, los campeonatos cerrados hace más de 60 días y los que llevan 365 días sin actividad (sin lista de mesas, envíos, reclamaciones ni códigos nuevos). Como el cron pasa una vez al día, **un contador (con la huella de la IP) puede durar hasta 48 h**.
 
 La red es siempre la que pone Cloudflare en `CF-Connecting-IP`; `X-Forwarded-For` y similares se ignoran. La IP no se guarda ni se escribe en ningún registro: solo su huella con el PEPPER.
 

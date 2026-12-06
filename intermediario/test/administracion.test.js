@@ -257,6 +257,56 @@ describe('borrar y limpiar', () => {
     expect((await w.filas('codigos')).filter((f) => f.torneo === otro)).toHaveLength(1);
   });
 
+  it('el cron borra los avisos de campeonatos que no existen y deja los de los que sí', async () => {
+    const w = await mundo(); await w.escenario();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO avisos (torneo, tipo, detalle, hora) VALUES ('fantasma-sin-fila', 'pausa_codigos', '', ?1)").bind(w.reloj.t),
+      env.DB.prepare("INSERT INTO avisos (torneo, tipo, detalle, hora) VALUES (?1, 'codigo_varias_redes', 'x', ?2)").bind(w.torneo, w.reloj.t),
+    ]);
+    await w.cron();
+    expect((await w.filas('avisos')).map((a) => a.torneo)).toEqual([w.torneo]);
+  });
+
+  it('un campeonato sin ninguna actividad en 365 días se borra aunque no se cerrara; con actividad reciente, no', async () => {
+    const w = await mundo(); await w.escenario();
+    await w.enviar('P1', 'J|3-1');
+    w.reloj.avanzar(300 * DIA);
+    const otro = 'campeonato-activo';
+    await w.admin('POST', '/codigos', { codigos: [{ codigo: nuevo(), sello: await w.sello('PX') }] }, { torneo: otro });
+    w.reloj.avanzar(64 * DIA); await w.cron();
+    expect(await w.filas('envios')).toHaveLength(1);                     // 364 días: todavía
+    w.reloj.avanzar(2 * DIA); await w.cron();
+    for (const t of ['torneos', 'jornadas', 'mesas', 'codigos', 'envios']) expect((await w.filas(t)).filter((f) => (f.torneo ?? f.id) === w.torneo), t).toEqual([]);
+    expect((await w.filas('codigos')).filter((f) => f.torneo === otro)).toHaveLength(1);
+    expect((await w.filas('torneos')).map((t) => t.id)).toEqual([otro]);
+  });
+
+  it('un campeonato con actividad del árbitro (cierre o apertura de jornada) a los 300 días no se borra a los 366', async () => {
+    const w = await mundo(); await w.escenario();
+    w.reloj.avanzar(300 * DIA);
+    await w.admin('POST', '/j/1/cierre', { cerrada: true });
+    w.reloj.avanzar(66 * DIA); await w.cron();
+    expect(await w.filas('mesas')).toHaveLength(8);
+  });
+
+  it('reabrir una jornada de un campeonato cerrado lo deja abierto (sin cerrado_en) y la respuesta lo dice', async () => {
+    const w = await mundo(); await w.escenario();
+    await w.admin('POST', '/cierre', { cerrado: true });
+    expect((await w.filas('torneos'))[0].cerrado_en).not.toBe(null);
+    const r = await w.admin('POST', '/j/1/cierre', { cerrada: false });
+    expect(r.status).toBe(200); expect(r.json).toEqual({ ok: true, campeonato_reabierto: true });
+    expect((await w.filas('torneos'))[0].cerrado_en).toBe(null);
+    expect((await w.filas('jornadas'))[0].cerrada).toBe(0);
+    w.reloj.avanzar(90 * DIA); await w.cron();                           // ya no se borra a los 60 días
+    expect(await w.filas('mesas')).toHaveLength(8);
+  });
+
+  it('reabrir una jornada de un campeonato abierto, o cerrar una, no dice que se haya reabierto nada', async () => {
+    const w = await mundo(); await w.escenario();
+    expect((await w.admin('POST', '/j/1/cierre', { cerrada: true })).json).toEqual({ ok: true, campeonato_reabierto: false });
+    expect((await w.admin('POST', '/j/1/cierre', { cerrada: false })).json).toEqual({ ok: true, campeonato_reabierto: false });
+  });
+
   it('reabrir un campeonato cerrado frena su borrado', async () => {
     const w = await mundo(); await w.escenario();
     await w.admin('POST', '/cierre', { cerrado: true });
