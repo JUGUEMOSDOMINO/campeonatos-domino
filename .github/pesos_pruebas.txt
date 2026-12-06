@@ -1,0 +1,12 @@
+# Segundos medidos en Actions (ejecución del 2026-12-06). Solo sirve para repartir; una prueba que falte aquí pesa 10.
+probar_dispositivos.cjs 470
+probar_publicar.cjs 75
+probar_buscador.cjs 56
+probar_buscador_unico.cjs 45
+probar_rondas.cjs 15
+probar_web.cjs 14
+probar_borrador_web.cjs 13
+probar_seguridad.cjs 13
+probar_soy_yo.cjs 13
+probar_contrato.cjs 11
+probar_personas_apartado.cjs 10
