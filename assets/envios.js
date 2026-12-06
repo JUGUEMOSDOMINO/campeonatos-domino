@@ -4,6 +4,7 @@
 
    LO QUE VA AL SERVIDOR: el código (en el cuerpo, nunca en la dirección), el grupo y la mesa, el sobre cifrado y la marca. El resultado nunca sale en claro.
      resultado canónico, orientado por lados (izquierda primero, nunca por quién envía):  J|<partidas izq>-<partidas dcha>|<tantos izq>-<tantos dcha>   (partidas: 2-0, 2-1, 1-2 o 0-2)
+                o «no se ha jugado»:  NO-JUGADA  (el mismo texto para los dos lados, el que ya reconoce el intermediario en intermediario/test/estados.test.js)
      K_env    = 32 bytes AL AZAR por campeonato, guardados en datos/<campeonato>/envios.json, que va cifrado con la clave de la web como el resto de datos.
                 Descifrado, el archivo es { "version": 1, "k_env": "<32 bytes en base64url, 43 caracteres sin relleno>" }. Lo crea el panel (fase 3).
                 Nada se deriva de la clave de la web: cambiar la contraseña solo obliga a recifrar ese archivo y K_env sigue siendo la misma, así que los sellos, sobres y listas del campeonato en curso siguen valiendo.
@@ -30,6 +31,7 @@
   const deB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
   const PARTIDAS = ['2-0', '2-1', '1-2', '0-2'];
   const CANONICO = /^J\|(2-0|2-1|1-2|0-2)\|(\d{1,4})-(\d{1,4})$/;
+  const NO_JUGADA = 'NO-JUGADA';
 
   // partidas: '2-1' (izquierda-derecha); tantos: [izquierda, derecha]. null si no vale.
   function resultado(partidas, izq, dcha) {
@@ -37,6 +39,7 @@
     return PARTIDAS.includes(partidas) && ok(izq) && ok(dcha) ? `J|${partidas}|${izq}-${dcha}` : null;
   }
   function leerResultado(texto) {
+    if (texto === NO_JUGADA) return { noJugada: true };
     const m = CANONICO.exec(texto || '');
     return m ? { partidas: m[1].split('-').map(Number), tantos: [+m[2], +m[3]] } : null;
   }
@@ -69,7 +72,7 @@
     } catch (e) { return null; }
   }
 
-  const Envios = { LETRAS, esCodigo, forma, normalizar, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
+  const Envios = { LETRAS, NO_JUGADA, esCodigo, forma, normalizar, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
   if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
   if (!raiz.document) return;
 
@@ -216,10 +219,13 @@
         const yo = info.lado === 'i' ? 0 : 1;
         bloques.push(el('section', { class: 'envio-bloque', 'aria-labelledby': 't-envio' },
           el('h2', { id: 't-envio' }, e.reclamacion ? 'Tu reclamación' : 'Lo que has enviado'),
-          lec ? el('p', { class: 'envio-res' }, `Partidas: ${dosPartes(lec.partidas[yo], lec.partidas[1 - yo])}.`, el('br'), `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`)
+          lec && lec.noJugada ? el('p', { class: 'envio-res' }, 'No se ha jugado.')
+            : lec ? el('p', { class: 'envio-res' }, `Partidas: ${dosPartes(lec.partidas[yo], lec.partidas[1 - yo])}.`, el('br'), `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`)
             : el('p', { class: 'nota' }, 'No se puede leer lo que enviaste desde este navegador. Puedes enviarlo otra vez.'),
           el('p', null, el('span', { class: 'etq' + (e.estado === 'descartado' ? ' alerta' : '') }, etq), ' ', txt),
           Number.isFinite(e.hora) ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
+      } else if (m.estado === 'nd') {
+        return fin(tarjeta, el('p', { class: 'aviso' }, 'El árbitro ha marcado esta partida como no jugada. Si no es correcto, díselo a él.'));
       } else if (m.estado !== 'pendiente') {
         return fin(tarjeta, el('p', { class: 'aviso' }, 'Esta partida ya tiene resultado en la web. Si no es correcto, díselo al árbitro.'));
       }
@@ -230,30 +236,36 @@
 
     function formulario(info, e, actual) {
       const yo = info.lado === 'i' ? 0 : 1;
-      const radios = [['2-0', 'Ganamos 2 a 0'], ['2-1', 'Ganamos 2 a 1'], ['1-2', 'Perdimos 1 a 2'], ['0-2', 'Perdimos 0 a 2']].map(([v, txt], i) => {
+      const radios = [['2-0', 'Ganamos 2 a 0'], ['2-1', 'Ganamos 2 a 1'], ['1-2', 'Perdimos 1 a 2'], ['0-2', 'Perdimos 0 a 2'], [NO_JUGADA, 'No se ha jugado']].map(([v, txt], i) => {
         const r = el('input', { type: 'radio', name: 'partidas', id: 'p' + i, value: v });
-        if (actual && actual.partidas[yo] + '-' + actual.partidas[1 - yo] === v) r.checked = true;
+        if (actual && (actual.noJugada ? v === NO_JUGADA : actual.partidas[yo] + '-' + actual.partidas[1 - yo] === v)) r.checked = true;
+        r.addEventListener('change', () => { cuantos.hidden = r.value === NO_JUGADA; });
         return el('label', { class: 'opcion', for: 'p' + i }, r, el('span', null, txt));
       });
       const num = (id) => el('input', { id, type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '4', autocomplete: 'off', class: 'campo-tantos', required: true });
       const tmio = num('tantos-mios'), totro = num('tantos-otros');
-      if (actual) { tmio.value = String(actual.tantos[yo]); totro.value = String(actual.tantos[1 - yo]); }
+      const cuantos = el('div', { class: 'tantos' },
+        el('div', null, el('label', { for: 'tantos-mios' }, 'Tantos de tu pareja'), tmio),
+        el('div', null, el('label', { for: 'tantos-otros' }, 'Tantos de la otra pareja'), totro));
+      cuantos.hidden = !!(actual && actual.noJugada);
+      if (actual && !actual.noJugada) { tmio.value = String(actual.tantos[yo]); totro.value = String(actual.tantos[1 - yo]); }
       const msg = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
       const boton = el('button', { type: 'submit', class: 'boton' }, e ? 'Cambiar mi resultado' : 'Enviar resultado');
       const oficial = e && (e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada'));
       const form = el('form', { id: 'form-envio', novalidate: true },
-        el('fieldset', null, el('legend', null, '¿Cuántas partidas ha ganado cada pareja?'), radios),
-        el('div', { class: 'tantos' },
-          el('div', null, el('label', { for: 'tantos-mios' }, 'Tantos de tu pareja'), tmio),
-          el('div', null, el('label', { for: 'tantos-otros' }, 'Tantos de la otra pareja'), totro)),
+        el('fieldset', null, el('legend', null, '¿Cómo ha acabado la partida?'), radios),
+        cuantos,
         oficial ? el('p', { class: 'aviso alerta' }, 'Este resultado ya lo ha decidido el árbitro. Si envías otro, queda como reclamación y lo decide él; lo oficial no cambia hasta entonces.') : null,
         el('div', { class: 'acciones' }, boton), msg);
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        const p = form.querySelector('input[name=partidas]:checked'), vale = (c) => /^\d{1,4}$/.test(c.value.trim());
-        if (!p || !vale(tmio) || !vale(totro)) { msg.className = 'nota caja'; msg.textContent = 'Marca cuántas partidas ha ganado cada pareja y escribe los tantos de las dos parejas (solo cifras).'; return; }
-        const [pm, po] = p.value.split('-').map(Number), [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
-        const res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
+        const p = form.querySelector('input[name=partidas]:checked'), vale = (c) => /^\d{1,4}$/.test(c.value.trim()), no = p && p.value === NO_JUGADA;
+        if (!p || (!no && (!vale(tmio) || !vale(totro)))) { msg.className = 'nota caja'; msg.textContent = 'Marca cómo ha acabado la partida. Si se ha jugado, escribe los tantos de las dos parejas (solo cifras).'; return; }
+        let res = NO_JUGADA;
+        if (!no) {
+          const [pm, po] = p.value.split('-').map(Number), [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
+          res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
+        }
         if (!res) { msg.className = 'nota caja'; msg.textContent = 'Esos números no valen. Los tantos tienen que ser de 0 a 9999.'; return; }
         boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Enviando…';
         const r = await llamar('envio', { codigo, grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });

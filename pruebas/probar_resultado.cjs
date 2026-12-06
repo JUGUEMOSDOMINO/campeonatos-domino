@@ -344,6 +344,47 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
   await p.cerrar();
   bien('«Usar otro código» limpia todo y enseña solo lo del nuevo jugador; no se guarda nada en el navegador (ni almacenamiento, ni cookies, ni el código en la dirección) y sin violaciones de CSP ni peticiones fuera del intermediario simulado');
 
+  // --- I2: «No se ha jugado»: se puede enviar, se ve su estado, coincide con la otra pareja y no con un resultado ---
+  {
+    const w10 = await mundo(), p10 = await abrirPagina(b, w10), pg10 = p10.pg;
+    await pg10.waitForSelector('#codigo'); await entrar(pg10, w10.personas.P1.codigo); await pg10.waitForSelector('#form-envio');
+    assert.strictEqual(await pg10.locator('label.opcion', { hasText: 'No se ha jugado' }).count(), 1, 'hay una opción clara «No se ha jugado»');
+    assert(await pg10.locator('.tantos').isVisible(), 'con un resultado marcado se piden los tantos');
+    await radio(pg10, 'No se ha jugado');
+    assert(!(await pg10.locator('.tantos').isVisible()), 'con «No se ha jugado» no se piden tantos');
+    await sinCortes(pg10, 'formulario con «No se ha jugado» marcado');
+    await pg10.click('#form-envio button[type=submit]'); await pg10.waitForSelector('#t-envio');          // sin escribir tantos
+    assert.strictEqual(w10.abrirSobre(w10.de('P1')), 'NO-JUGADA', 'lo que sale, cifrado, es NO-JUGADA');
+    assert(!w10.peticiones[1].cuerpo.includes('NO-JUGADA') && !w10.peticiones[1].cuerpo.includes('jugada'), 'tampoco sale en claro');
+    let t10 = await texto(pg10);
+    assert(/Lo que has enviado\s+No se ha jugado\./.test(t10) && /EN REVISIÓN/i.test(t10) && /Falta que alguien de la otra pareja envíe su resultado/.test(t10) && !/No se puede leer/.test(t10), t10);
+    assert.strictEqual(await pg10.locator('input[name=partidas]:checked').evaluate((e) => e.parentElement.textContent), 'No se ha jugado', 'el formulario recuerda lo enviado');
+    assert(!(await pg10.locator('.tantos').isVisible()), 'y sigue sin pedir tantos');
+    await sinCortes(pg10, 'envío «No se ha jugado» hecho');
+    // la otra pareja manda lo mismo (desde el lado derecho): coinciden
+    const p11 = await abrirPagina(b, w10), pg11 = p11.pg;
+    await pg11.waitForSelector('#codigo'); await entrar(pg11, w10.personas.P2.codigo); await pg11.waitForSelector('#form-envio');
+    await radio(pg11, 'No se ha jugado'); await pg11.click('#form-envio button[type=submit]'); await pg11.waitForSelector('#t-envio');
+    assert.strictEqual(w10.abrirSobre(w10.de('P2')), 'NO-JUGADA'); assert.strictEqual(w10.de('P1').marca, w10.de('P2').marca, 'los dos lados sellan lo mismo');
+    assert(/PROVISIONAL/i.test(await texto(pg11)) && /Coincide con lo que ha enviado la otra pareja/.test(await texto(pg11)), await texto(pg11));
+    await pg10.click('button:has-text("Actualizar")'); await pg10.waitForFunction(() => /PROVISIONAL/i.test(document.body.innerText));
+    await sinCortes(pg11, 'coinciden en «No se ha jugado»'); await p11.cerrar(); await p10.cerrar();
+    // «No se ha jugado» contra un resultado: no coinciden
+    const w12 = await mundo(), p12 = await abrirPagina(b, w12), p13 = await abrirPagina(b, w12);
+    await p12.pg.waitForSelector('#codigo'); await entrar(p12.pg, w12.personas.P1.codigo); await p12.pg.waitForSelector('#form-envio'); await radio(p12.pg, 'No se ha jugado'); await p12.pg.click('#form-envio button[type=submit]'); await p12.pg.waitForSelector('#t-envio');
+    await p13.pg.waitForSelector('#codigo'); await entrar(p13.pg, w12.personas.P2.codigo); await p13.pg.waitForSelector('#form-envio'); await enviar(p13.pg, 'Ganamos 2 a 1', 700, 650); await p13.pg.waitForSelector('#t-envio');
+    assert(/EN REVISIÓN/i.test(await texto(p13.pg)) && /no coincide/.test(await texto(p13.pg)), await texto(p13.pg));
+    await p12.pg.click('button:has-text("Actualizar")'); await p12.pg.waitForFunction(() => /no coincide/.test(document.body.innerText));
+    assert(/Lo que has enviado\s+No se ha jugado\./.test(await texto(p12.pg)) && !/PROVISIONAL/i.test(await texto(p12.pg)));
+    await sinCortes(p12.pg, 'no coinciden'); await p12.cerrar(); await p13.cerrar();
+  }
+  // si el árbitro marcó la partida como no jugada, la pantalla lo dice con su texto (y no «ya tiene resultado»)
+  { const w14 = await mundo(), d14 = datos(); d14.emparejamientos = d14.emparejamientos.map((m) => (m.grupo === 'A' && m.mesa === 1 ? { ...m, estado: 'nd' } : m));
+    const p14 = await abrirPagina(b, w14, { datosActual: d14 }); await p14.pg.waitForSelector('#codigo'); await entrar(p14.pg, w14.personas.P1.codigo); await p14.pg.waitForSelector('#app > .acciones');
+    const t14 = await texto(p14.pg); assert(/El árbitro ha marcado esta partida como no jugada\. Si no es correcto, díselo a él\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
+    await sinCortes(p14.pg, 'partida marcada como no jugada por el árbitro'); await p14.cerrar(); }
+  bien('«No se ha jugado»: opción clara que quita los tantos; se envía (sale cifrado como NO-JUGADA), se ve su estado y se recuerda; coincide con la otra pareja (provisional), no coincide con un resultado (en revisión); si el árbitro la marcó como no jugada, lo dice con su texto; todo a 320 px sin cortes');
+
   // --- escritorio: lo mismo, más ancho ---
   { const w8 = await mundo(), p8 = await abrirPagina(b, w8, { ancho: 1000 }); await p8.pg.waitForSelector('#codigo'); await entrar(p8.pg, w8.personas.P5.codigo); await p8.pg.waitForSelector('#form-envio');
     await enviar(p8.pg, 'Ganamos 2 a 0', 600, 400); await p8.pg.waitForSelector('#t-envio'); assert.strictEqual(w8.abrirSobre(w8.de('P5')), 'J|2-0|600-400');

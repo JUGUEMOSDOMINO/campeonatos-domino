@@ -103,5 +103,18 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert(!/resultado-listo[^\n]*clave: CLAVE/.test(web), 'web.js no le pasa a la pantalla del jugador la clave de la web');
   bien('K_env sale de envios.json (aleatoria, versión 1, 32 bytes en base64url): cambiar la contraseña de la web y recifrar el archivo no cambia marcas ni sobres; sin archivo, dañado o de otra clave no hay clave; la clave de la web ya no entra en ninguna derivación');
 
+  // --- I2: «No se ha jugado» (NO-JUGADA, el mismo texto para los dos lados, como en intermediario/test/estados.test.js) ---
+  assert.strictEqual(E.NO_JUGADA, 'NO-JUGADA');
+  assert.deepStrictEqual(E.leerResultado('NO-JUGADA'), { noJugada: true });
+  for (const x of ['no-jugada', 'NO-JUGADA ', ' NO-JUGADA', 'NO-JUGADA|1', 'NO JUGADA', 'NOJUGADA', 'J|NO-JUGADA']) assert.strictEqual(E.leerResultado(x), null, x);
+  const mNo = await E.marca(k, t, 3, 'B', '7', E.NO_JUGADA);
+  assert.strictEqual(mNo, crypto.createHmac('sha256', kEnv).update(`m|${t}|3|B|7|NO-JUGADA`).digest().subarray(0, 16).toString('base64url'), 'se sella igual que en intermediario/test/ayuda.js: HMAC de «m|t|j|grupo|mesa|NO-JUGADA»');
+  assert.notStrictEqual(mNo, await E.marca(k, t, 3, 'B', '7', res), 'no coincide con un resultado');
+  assert.notStrictEqual(mNo, await E.marca(k, t, 3, 'A', '7', E.NO_JUGADA), 'sigue atada a su mesa');
+  const sNo = await E.sobre(k, t, 3, 'B', '7', sello, E.NO_JUGADA);
+  assert.strictEqual(await E.abrir(k, sNo, mNo, t, 3, 'B', '7', sello), 'NO-JUGADA', 'el sobre de «no se ha jugado» se abre');
+  assert.strictEqual(await E.abrir(k, sNo, m, t, 3, 'B', '7', sello), null, 'y no con la marca de un resultado');
+  bien('«No se ha jugado»: NO-JUGADA se lee, se sella y se abre como en el servidor; no coincide con un resultado ni con otra mesa; variantes (minúsculas, espacios, con otra cosa) no se leen');
+
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.stack.split('\n').slice(0, 8).join('\n')); process.exit(1); });

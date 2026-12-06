@@ -12,6 +12,7 @@
 .campo-codigo, .campo-tantos { box-sizing: border-box; width: 100%; padding: 12px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); color: var(--tinta); font: inherit; font-size: 1.2rem; }
 .campo-codigo { text-transform: uppercase; letter-spacing: .12em; }
 .tantos { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; margin-top: 8px; }
+.tantos[hidden] { display: none; }
 .envio-datos { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .envio-datos dt { color: var(--tinta2); }
 .envio-datos dd { margin: 0; font-weight: 700; min-width: 0; }
