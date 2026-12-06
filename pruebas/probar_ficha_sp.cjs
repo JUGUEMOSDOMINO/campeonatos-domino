@@ -26,7 +26,7 @@ const fila = (clave, nombre, apellido1, puntos, extra = {}) => ({ puesto: 0, emp
 const campeonato = (id, nombre, fecha, tipo, estado, pares, extra = {}) => ({ id, nombre, fecha, tipo, estado, extra,
   parts: pares.map(([n, a, b]) => part(n, a, 'Jugador', b, 'Compañero', extra.ret && extra.ret.includes(n) ? { ret: true, ret_desde: 2 } : {})), pares });
 const entrada = (c) => ({ id: c.id, nombre: c.nombre, tipo: c.tipo, temporada: '2026-27', fecha: c.fecha, estado: c.estado, jornada_actual: c.estado === 'terminado' ? 14 : 4, n_jornadas: 14, n_participantes: c.parts.length, ganador: null });
-const actual = (c) => ({ torneo: { id: c.id, nombre: c.nombre, tipo: c.tipo, fecha: c.fecha, estado: c.estado, n_jornadas: 14 }, jornadas: [1, 2, 3, 4].map((n) => ({ numero: n, completa: c.estado === 'terminado' || n < 4, publicado: '2026-12-05T09:57:00Z' })),
+const actual = (c) => ({ torneo: { id: c.id, nombre: c.nombre, tipo: c.tipo, fecha: c.fecha, estado: c.estado, n_jornadas: 14 }, jornadas: [1, 2, 3, 4].map((n) => ({ numero: n, completa: c.estado === 'terminado' || n < 4, publicado: 'pub' in c.extra ? c.extra.pub : '2026-12-05T09:57:00Z' })),
   participantes: c.parts, sustituciones: [], clasificacion: [] });
 const torneoRk = (col, nombre, fecha, tipo = 'asociacion', cargado = true) => ({ col, nombre, fecha, tipo, categoria: cargado ? 600 : null, parejas: cargado ? 30 : null, cargado });
 
@@ -51,17 +51,34 @@ const escenarios = {
     indice: [campeonato('sp-2026-27', SP_EN_JUEGO, '2026-10-13', 'sp', 'en_juego', [[1, 'olivia', 'marc'], [2, 'julia', 'raul'], [3, 'eloy', 'lola'], [4, 'nuria', 'quim', ]], { ret: [4] }), t1()],
     torneosRk: [torneoRk(1, 'TORNEO UNO DE PRUEBA', '2026-09-26'), torneoRk(2, '24º SP', '2026-10-13', 'sp', false)],
     filas: () => [fila('olivia', 'Olivia', 'Navarro', [0, null]), fila('julia', 'Julia', 'Ortiz', [0, null]), fila('eloy', 'Eloy', 'Sanz', [500, null]), fila('berta', 'Berta', 'Gil', [300, null]), fila('nuria', 'Nuria', 'Bosch', [0, null])],
-    esperado: [['TORNEO UNO DE PRUEBA 0', SP_EN_JUEGO + ' En juego · aún no puntúa'],                // Olivia: en los dos, por fecha: primero el torneo, luego el SP
+    esperado: [[SP_EN_JUEGO + ' En juego · aún no puntúa', 'TORNEO UNO DE PRUEBA 0'],                // Olivia: en los dos: primero el que está en juego (el SP), luego el terminado
       [SP_EN_JUEGO + ' En juego · aún no puntúa'],                                                  // Julia: solo en el SP (el torneo 1 tiene datos y no está)
-      ['TORNEO UNO DE PRUEBA 500', SP_EN_JUEGO + ' En juego · aún no puntúa'],
+      [SP_EN_JUEGO + ' En juego · aún no puntúa', 'TORNEO UNO DE PRUEBA 500'],
       ['TORNEO UNO DE PRUEBA 300'],                                                                 // Berta: no está en el SP: no sale
       [SP_EN_JUEGO + ' Su pareja se retiró del torneo En juego · aún no puntúa']]                   // Nuria: la pareja se retiró; el SP sigue en juego
   },
   'SP terminado y sin columna cargada: «No puntúa para el ranking»': {
-    indice: [campeonato('sp-2025-26', SP_EN_JUEGO + ' 2025', '2025-12-01', 'sp', 'terminado', [[1, 'olivia', 'marc']]), t1()],
+    indice: [campeonato('sp-2025-26', SP_EN_JUEGO + ' 2025', '2025-12-01', 'sp', 'terminado', [[1, 'olivia', 'marc']], { pub: '2025-12-02T10:00:00Z' }), t1()],
     torneosRk: [torneoRk(1, 'TORNEO UNO DE PRUEBA', '2026-09-26')],
     filas: () => [fila('olivia', 'Olivia', 'Navarro', [0]), fila('berta', 'Berta', 'Gil', [300])],
-    esperado: [[SP_EN_JUEGO + ' 2025 No puntúa para el ranking', 'TORNEO UNO DE PRUEBA 0'], ['TORNEO UNO DE PRUEBA 300']]                       // por fecha: el de 2025 va antes
+    esperado: [['TORNEO UNO DE PRUEBA 0', SP_EN_JUEGO + ' 2025 No puntúa para el ranking'], ['TORNEO UNO DE PRUEBA 300']]                       // terminados: el que acabó más tarde va antes
+  },
+  // Decisión del 06/12: de más reciente a más antiguo. Los en juego (sin terminar) por fecha de inicio; los terminados por fin (la última jornada publicada; sin ella, la fecha del torneo).
+  // Sin ninguna fecha, al final de su grupo; con la misma fecha, por nombre. Las columnas del ranking van en otro orden (A, B, C) y tampoco mandan.
+  'orden: en juego arriba (por inicio), terminados por fin, sin fecha al final, empates por nombre': {
+    indice: [
+      campeonato('a-x', 'TERMINADO A', '2026-09-26', 'parejas', 'terminado', [[1, 'olivia', 'pau']], { pub: '2026-09-27T10:00:00Z' }),
+      campeonato('b-x', 'TERMINADO B', '2026-10-02', 'parejas', 'terminado', [[1, 'olivia', 'pau']], { pub: '2026-10-03T10:00:00Z' }),            // empieza después de que A acabe
+      campeonato('c-x', 'TERMINADO C', '2026-08-01', 'parejas', 'terminado', [[1, 'olivia', 'pau']], { pub: '2026-10-20T10:00:00Z' }),            // empezó el primero y acabó el último
+      campeonato('ej-col', 'EN JUEGO CON COLUMNA', '2026-11-05', 'parejas', 'en_juego', [[1, 'olivia', 'pau']]),
+      campeonato('sp-2026-27', SP_EN_JUEGO, '2026-10-13', 'sp', 'en_juego', [[1, 'olivia', 'pau']]),                                             // sin columna cargada
+      campeonato('e-b', 'EMPATE B', '2026-08-30', 'parejas', 'terminado', [[1, 'olivia', 'pau']], { pub: '2026-09-01T10:00:00Z' }),
+      campeonato('e-a', 'EMPATE A', '2026-08-31', 'parejas', 'terminado', [[1, 'olivia', 'pau']], { pub: '2026-09-01T08:00:00Z' }),
+      campeonato('sin-f', 'SIN FECHA', null, 'parejas', 'terminado', [[1, 'olivia', 'pau']], { pub: null })],
+    torneosRk: [torneoRk(1, 'TERMINADO A', '2026-09-26'), torneoRk(2, 'TERMINADO B', '2026-10-02'), torneoRk(3, 'TERMINADO C', '2026-08-01'), torneoRk(4, 'EN JUEGO CON COLUMNA', '2026-11-05')],
+    filas: () => [fila('olivia', 'Olivia', 'Navarro', [100, 200, 300, 50])],
+    esperado: [['EN JUEGO CON COLUMNA 50', SP_EN_JUEGO + ' En juego · aún no puntúa', 'TERMINADO C 300', 'TERMINADO B 200', 'TERMINADO A 100',
+      'EMPATE A No puntúa para el ranking', 'EMPATE B No puntúa para el ranking', 'SIN FECHA No puntúa para el ranking']]
   },
   'el código de la persona es un alias: también sale el SP': {
     indice: [campeonato('sp-2026-27', SP_EN_JUEGO, '2026-10-13', 'sp', 'en_juego', [[1, 'olivia', 'marc']])],

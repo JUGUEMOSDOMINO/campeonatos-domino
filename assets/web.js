@@ -1079,7 +1079,9 @@
         if (jd && jd.clasificacion) clasi = jd.clasificacion;
       }
     }
-    return { id, nombre: (act && act.torneo && act.torneo.nombre) || '', parts: (act && act.participantes) || [], subs: (act && act.sustituciones) || [], clasi };
+    // Cuándo acabó: la última jornada publicada (el índice no lleva fecha de fin). Solo el día (AAAA-MM-DD); vacío si no consta.
+    const fin = ((act && Array.isArray(act.jornadas) ? act.jornadas : []).map((j) => String(j.publicado || '').slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop()) || '';
+    return { id, fin, estado: (act && act.torneo && act.torneo.estado) || '', nombre: (act && act.torneo && act.torneo.nombre) || '', parts: (act && act.participantes) || [], subs: (act && act.sustituciones) || [], clasi };
   }
   // Los códigos de persona (vigentes: siguiendo alias) que constan en un campeonato según personas.json.
   const codigosEn = (id) => new Set(PJ && Object.hasOwn(PJ.torneos, id) ? Object.values(PJ.torneos[id]).flat().map(vigente).filter(Boolean) : []);
@@ -1282,10 +1284,12 @@
       sinColumna.push({ x: { nombre: t.nombre, fecha: t.fecha, tipo: t.tipo }, p: null, k: -1, extra: t.estado === 'terminado' ? 'terminado' : 'en_juego', t, hayEntrada: !!e, consta: n !== undefined, entra, info, par,
         nota: entra ? notaRetirada(f, -1, par, info, indiceRk) : null });
     }
-    for (const o of sinColumna.filter((q) => q.entra)) {                          // por fecha, como el resto; sin fecha, al final
-      const i = o.x.fecha ? torneosDondeSale.findIndex((q) => q.x.fecha && q.x.fecha > o.x.fecha) : -1;
-      torneosDondeSale.splice(i < 0 ? torneosDondeSale.length : i, 0, o);
-    }
+    torneosDondeSale.push(...sinColumna.filter((q) => q.entra));
+    // De más reciente a más antiguo, con un solo criterio para todos (con o sin columna del ranking): primero los que no han terminado, por su fecha de inicio; después los terminados, por su fin
+    // (la última jornada publicada y, si no consta, la fecha del torneo). Sin fecha, al final de su grupo; con la misma fecha, por nombre. Una columna cargada sin datos del campeonato cuenta como terminada.
+    const dia = (d) => (/^\d{4}-\d{2}-\d{2}/.test(d || '') ? d.slice(0, 10) : '');
+    const claveOrden = (o) => { const terminado = ((o.t && o.t.estado) || (o.info && o.info.estado) || 'terminado') === 'terminado'; return { g: terminado ? 1 : 0, d: terminado ? dia(o.info && o.info.fin) || dia(o.x.fecha) : dia(o.x.fecha), n: o.x.nombre || '' }; };
+    torneosDondeSale.sort((p, q) => { const a = claveOrden(p), b = claveOrden(q); return a.g - b.g || (a.d === b.d ? 0 : !a.d ? 1 : !b.d ? -1 : b.d.localeCompare(a.d)) || a.n.localeCompare(b.n, 'es'); });
     poner(caja,
       el('div', { class: 'ficha-titulo' }, el('h2', { id: 't-ficha' }, nombreRk(f)), cod ? botonYo(cod) : null),
       el('dl', { class: 'datos-ficha' },

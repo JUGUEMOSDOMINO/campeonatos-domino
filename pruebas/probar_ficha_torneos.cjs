@@ -91,7 +91,7 @@ const sinDatosSP = { ...conPersonas, 'f-t3/actual.json': { torneo: { id: 'f-t3',
       const hayDatos = mapa !== sinDatosSP, hayCodigos = mapa === conPersonas;
 
       // 0 · con puntos
-      assert.deepStrictEqual((await ficha(0)).lis, ['TORNEO UNO 900', 'TORNEO DOS 800'].concat(hayDatos ? [] : ['SUPER PRESTIGIO DE PRUEBA 0']), NOMBRE(0));
+      assert.deepStrictEqual((await ficha(0)).lis, (hayDatos ? [] : ['SUPER PRESTIGIO DE PRUEBA 0']).concat(['TORNEO DOS 800', 'TORNEO UNO 900']), NOMBRE(0));
       // 1 a 3 · están en el SP con 0 puntos y otra forma del nombre: la errata, el segundo apellido que falta y su otro nombre de ese torneo
       for (const i of [1, 2, 3]) { const r = await sp(i); assert.strictEqual(r.sp, 'SUPER PRESTIGIO DE PRUEBA 0', NOMBRE(i) + ' ' + JSON.stringify(r.lis)); }
       bien('0 puntos con otra forma del nombre (errata, sin segundo apellido, otro nombre de ese torneo): sale en el SP con «0»');

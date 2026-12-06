@@ -110,7 +110,7 @@ for (const k of [1, 2, 3, 4, 5]) mapa[`r-t${k}/actual.json`] = { torneo: { id: '
     }
     bien('ficha: sin plaza no sale la fila ni «Sin plaza»; con plaza, media plaza o plaza por repartir, sí');
     const lista = async (n) => (await (await ficha(n)).locator('.puntos-ficha li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim());
-    assert.deepStrictEqual(await lista('Matilde Ruiz'), ['TORNEO UNO 900', 'TORNEO DOS 800']);
+    assert.deepStrictEqual(await lista('Matilde Ruiz'), ['TORNEO DOS 800', 'TORNEO UNO 900']);
     assert.deepStrictEqual(await lista('Fran Mas'), ['TORNEO TRES 0']);                              // jugó y sacó 0: sigue saliendo
     bien('ficha: con 2 de 5 torneos jugados salen solo esos dos; quien jugó y sacó 0 puntos sigue saliendo');
     const f = await ficha('Berta Gil');
