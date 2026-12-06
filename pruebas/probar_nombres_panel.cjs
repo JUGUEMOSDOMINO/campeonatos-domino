@@ -150,12 +150,23 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   await pg.click('button:has-text("Confirmar las 3 propuestas recordadas")');
   assert.strictEqual(await pg.locator('.pend').count(), 0);
   assert.strictEqual(await pg.locator('#copiar-bloque').count(), 1);
-  assert(/Se anota el campeonato de 6 nombres que ya estaban/.test(await plan(pg)) && /No hay nombres nuevos/.test(await plan(pg)), await plan(pg));
+  assert(/Se anota el campeonato de 6 nombres que ya estaban/.test(await plan(pg)) && /Se da código a 2 personas/.test(await plan(pg)), await plan(pg));        // «Pepe Gil» y «Rosa Gil» sin licencia en otro campeonato: personas nuevas hasta que el árbitro conteste en la revisión
   // regla 2: elegir otra forma para la página de este campeonato
   const tj2 = pg.locator('.nom-tarjeta[data-cod="J0001"]');
   await captura(pg, '2-elegir-entre-formas', '.nom-tarjeta[data-cod="J0001"]');
   await tj2.locator('input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]').check();
   await pg.waitForSelector('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]:checked');
+  // el apartado 6 («Nombres y jugadores») con esta subida a medias: buscar a alguien no deshace lo que se ha elegido en la subida
+  const planAntes = await plan(pg);
+  assert(/cómo sale cada persona que has cambiado/.test(planAntes), planAntes);
+  await pg.fill('#persona-buscar', 'lola'); await pg.click('#persona-buscar-boton');
+  await pg.waitForSelector('#persona-aviso, #persona-cabecera', { timeout: 60000 }); await sinEspera(pg);
+  assert.strictEqual(await pg.locator('#persona-aviso').filter({ hasText: /Abre antes la contraseña|Pega primero/ }).count(), 0, 'la prueba tiene que llegar a leer el archivo de nombres: ' + await pg.locator('#persona-aviso').allTextContents());
+  assert.strictEqual(await pg.locator('#persona-lista li, #persona-cabecera').count() > 0, true, 'encuentra a Lola');
+  await pg.click('#persona-lista li button, #persona-lista li a', { timeout: 3000 }).catch(() => {});
+  assert(await pg.locator('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]').isChecked(), 'lo elegido en la subida sigue elegido');
+  assert.strictEqual(await plan(pg), planAntes, 'y el plan de la subida es el mismo');
+  bien('buscar a una persona en el apartado 6 con una subida a medias no pierde lo elegido en la subida (estado propio, no el de la subida)');
   // dos subidas casi a la vez: otra mesa guarda en medio, sin perder nada de lo suyo ni de lo nuestro
   let hecho = false;
   api.fallar = (m, clave, ruta) => { if (!hecho && m === 'PUT' && clave === 'prog' && ruta === RUTA) { hecho = true; api.poner('prog', RUTA, NM.aTexto(NM.aplicar(archivoNombres(api), [{ op: 'forma', cod: 'J0003', t: 'Lolita Mora', n: 'Lolita', a: 'Mora', c: 'Otra mesa', f: '2026-12-01' }]))); } return null; };

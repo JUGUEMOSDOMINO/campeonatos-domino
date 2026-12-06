@@ -195,6 +195,23 @@ const GENTE = { 1: ['Matilde Ruiz', 'Pepe Gil'], 2: ['Lola Mora', 'Rosa Gil'] };
     assert.deepStrictEqual((await s.personas()).alias, {}, 'el archivo de nombres no tiene ese alias');
   });
 
+  await ok('la revisión (lote con «limpiar») quita de personas.json los campeonatos que ya no están en el índice de la web y deja los demás; sin índice no quita nada', async () => {
+    const s = await escenario({ web: { nums: [1], gente: GENTE } });
+    const x = P.nuevo(), y = P.nuevo();
+    await s.ponerWeb('datos/personas.json', P.aTexto(P.conTorneo(P.conTorneo(P.vacio(), 'campeonato-que-ya-no-esta-2026-01-01', { 1: [x, null] }), OTRO, { 1: [y, null] })));
+    await s.ponerWeb('datos/indice.json', C.aTexto({ version: '1.0', publicado: '2026-12-05T10:30:00Z', torneos: [entrada(1), entrada(1, OTRO)] }));
+    const lista = [{ id: ID, participantes: M.participantesDe(partida(1, GENTE)) }];
+    await M.pasoPersonasLote(lista, 'x').fn();
+    assert.deepStrictEqual(Object.keys((await s.personas()).torneos).sort(), ['campeonato-que-ya-no-esta-2026-01-01', ID, OTRO].sort(), 'sin «limpiar» no se quita nada, como antes');
+    await M.pasoPersonasLote(lista, 'x', { limpiar: true }).fn();
+    const pj = await s.personas();
+    assert.deepStrictEqual(Object.keys(pj.torneos).sort(), [ID, OTRO].sort(), 'el que ya no está en el índice se va');
+    assert.deepStrictEqual(pj.torneos[OTRO], { 1: [y, null] }, 'el que sigue en el índice (y no se revisó) no se toca');
+    s.repos[WEB].delete('datos/indice.json');
+    await s.ponerWeb('datos/personas.json', P.aTexto(P.conTorneo(pj, 'otro-que-sobra-2026-02-02', { 1: [x, null] })));
+    await M.pasoPersonasLote(lista, 'x', { limpiar: true }).fn();
+    assert(Object.keys((await s.personas()).torneos).includes('otro-que-sobra-2026-02-02'), 'si no se puede leer el índice, no se quita nada');
+  });
   console.log('Recalcular, no mezclar');
   await ok('un campeonato ya en la web: al publicar una partida más reciente, su entrada se sustituye entera con los números de pareja de ahora', async () => {
     const s = await escenario({ web: { nums: [1], gente: GENTE }, borr: { nums: [2], gente: { 5: ['Matilde Ruiz', 'Pepe Gil'] } },

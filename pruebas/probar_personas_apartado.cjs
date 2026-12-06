@@ -65,7 +65,9 @@ function semilla(docs, extra) {
       ops.push(j ? { op: 'forma', cod: j, t, n: x.nombre, a: x.ap1 || '', c, f, ...sitio } : { op: 'nofed', t, c, f, ...sitio });
     }
   }
-  const datos = NM.aplicar(NM.vacio(), [...ops, ...(extra || [])]);
+  const d0 = NM.aplicar(NM.vacio(), ops);
+  const contestadas = NM.dudasNoFederados(d0).map((q) => ({ op: 'mismo', t: q.k, si: true }));                // el árbitro ya contestó en la revisión que «Pepe Gil» y «Rosa Gil» sin licencia son los mismos
+  const datos = NM.aplicar(d0, [...contestadas, ...(extra || [])]);
   let pj = P.vacio();
   for (const d of docs) pj = P.conTorneo(pj, d.torneo.id, NM.asignaciones(datos, d.torneo.id, d.participantes.map((p) => ({ id: p.id, nombres: [nombreJ(p, 1), nombreJ(p, 2)] }))).mapa);
   return { datos, pj };
@@ -311,8 +313,11 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   const etiquetas = await e3.pg.locator('#persona-separar > .nom-op label').allInnerTexts();
   const iTomas = etiquetas.findIndex((x) => /Tomás Gil/.test(x));
   await e3.pg.uncheck('#persona-sep-' + (1 - iTomas));
-  assert.strictEqual(await e3.pg.locator('#persona-sep-codigos input[type=checkbox]').count(), 1, 'el código que se unió sale para elegir');
-  assert(await e3.pg.isChecked('#persona-sep-codigo-0'), 'y viene marcado por defecto: se va con la persona nueva');
+  const nAl = d3.personas[tomas].alias.length, ultimo = nAl - 1;
+  assert.strictEqual(await e3.pg.locator('#persona-sep-codigos input[type=checkbox]').count(), nAl, 'los códigos que se unieron salen para elegir');
+  assert(await e3.pg.isChecked('#persona-sep-codigo-' + ultimo), 'el último que se unió (el de Pepe) viene marcado por defecto: se va con la persona nueva');
+  assert.strictEqual(await e3.pg.locator('#persona-sep-codigos input:checked').count(), 1, 'y solo ese');
+  assert.strictEqual(d3.personas[tomas].alias[ultimo], pepe);
   assert(/Soy yo/.test(await e3.pg.textContent('#persona-sep-codigos')));
   await e3.pg.click('#persona-separar-boton');
   await hecho(e3.pg, 'son ahora otra persona');

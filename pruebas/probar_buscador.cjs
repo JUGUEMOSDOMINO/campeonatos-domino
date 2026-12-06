@@ -14,6 +14,8 @@ const PDF = require('../assets/clasifpdf.js');
 const K = require('./cripto_prueba.cjs');
 const base = process.argv[2] || 'http://localhost:8765';
 const D = 'd=datos/_prueba';
+// El campeonato ya pintado: una tabla o su mensaje de «vacío». La página trae un «Cargando…» (también un .vacio) que dura hasta que se leen los datos y personas.json; no vale como respuesta.
+const LISTO = '#contenido table, #contenido .vacio:not(:text-is("Cargando…"))';
 
 let fallos = 0, hechos = 0;
 const pruebas = [];
@@ -596,7 +598,7 @@ async function navegador() {
     await pg.goto(`${base}/index.html?${D}`); await pg.waitForSelector('.tarjeta'); await esc('ruiz'); await pg.waitForSelector('.persona h3'); assert.ok(!/\b46\s*\//.test(await pg.locator('#resultados').innerText()));
     await sinDesborde('portada con resultados');
     // C4: la página del campeonato enseña el nombre completo; el nombre corto sigue con el primer apellido
-    await pg.goto(`${base}/torneo.html?t=parejas-apellidos&ver=parejas&${D}`); await pg.waitForSelector('table, .vacio');
+    await pg.goto(`${base}/torneo.html?t=parejas-apellidos&ver=parejas&${D}`); await pg.waitForSelector(LISTO);
     const todo = await pg.locator('main').innerText();
     assert.ok(/Matilde Ruiz Soler/.test(todo) && /Toni Ballester Mas/.test(todo), todo.slice(0, 600));
     await pg.goto(`${base}/torneo.html?t=parejas-apellidos&ver=clasificacion&${D}`); await pg.waitForSelector('table.clasi');
@@ -608,7 +610,7 @@ async function navegador() {
     assert.ok(/Matilde Ruiz Soler/.test(await pg.locator('.podio-tarjeta').first().innerText()) || /Matilde Ruiz Soler/.test(await pg.locator('main').innerText()));
     await sinDesborde('campeonato con apellidos');
     // un campeonato 1.0 de antes se sigue viendo igual
-    await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&ver=parejas&${D}`); await pg.waitForSelector('table, .vacio');
+    await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&ver=parejas&${D}`); await pg.waitForSelector(LISTO);
     assert.ok(/Gemma Orts/.test(await pg.locator('main').innerText())); assert.ok(!/undefined|null/.test(await pg.locator('main').innerText()));
     bien('campeonato: nombre completo en Parejas, el corto con el primer apellido; los de antes (1.0) se ven igual');
     assert.deepStrictEqual(errs, [], errs.join(' | '));

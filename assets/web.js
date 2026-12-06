@@ -249,9 +249,10 @@
   // Los códigos de persona de la web (datos/personas.json, cifrado como todo lo demás). Si no está o no se entiende, la web sigue como si no hubiera códigos: se une por nombre.
   let PJ = null, cargadoPJ = null;
   const cargarPersonas = () => cargadoPJ || (cargadoPJ = leer(`${BASE}/personas.json`, true).then((d) => { const l = window.Persona ? window.Persona.leer(d) : { error: 1 }; return (PJ = l.error ? null : l.datos); }).catch(() => null));
-  const vigente = (c) => (PJ && window.Persona && c ? window.Persona.resolver(PJ, c) : null);
+  // El código vigente (siguiendo los alias de personas.json). Sin personas.json, o si no se entiende, vale el código tal cual (si es un código): la ficha del ranking sigue ofreciendo «Soy yo».
+  const vigente = (c) => (window.Persona && c ? (PJ ? window.Persona.resolver(PJ, c) : window.Persona.normalizar(c)) : null);
   // El código de la persona que juega como jugador `k` (1 o 2) de la pareja o puesto `id` de un campeonato.
-  const codigoDe = (torneo, id, k) => { const e = PJ && PJ.torneos[torneo]; return e && e[String(id)] ? vigente(e[String(id)][k - 1]) : null; };
+  const codigoDe = (torneo, id, k) => { const e = PJ && Object.hasOwn(PJ.torneos, torneo) ? PJ.torneos[torneo] : null; return e && e[String(id)] ? vigente(e[String(id)][k - 1]) : null; };
   // «Soy yo» de toda la web (assets/cifra.js): solo el código de persona, en este navegador. Se usa el vigente por si ese código se unió a otro.
   const miCodigo = () => { const c = window.Cifra.yoGuardado(); return c ? vigente(c) || c : null; };
   const BOTONES_YO = new Set();

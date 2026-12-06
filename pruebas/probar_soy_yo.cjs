@@ -50,10 +50,11 @@ function datos() {
 (async () => {
   const b = await chromium.launch();
   let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
-  async function nueva(w, { yo = null, bloquear = false } = {}) {
+  async function nueva(w, { yo = null, bloquear = false, personas = null } = {}) {
     const ctx = await b.newContext({ viewport: { width: w, height: 844 }, timezoneId: 'Europe/Madrid', locale: 'es-ES' });
     await K.recordarPrueba(ctx);
     const d = datos();
+    if (personas === 'falta') delete d.mapa['personas.json']; else if (personas === 'malo') d.mapa['personas.json'] = { v: 9, torneos: 'no' };
     await ctx.route('**/datos/_prueba/**', (route) => {
       const rel = new URL(route.request().url()).pathname.replace(/^.*\/datos\/_prueba\//, '');
       if (d.mapa[rel]) route.fulfill({ status: 200, contentType: 'application/json', body: sobre(d.mapa[rel]) }); else route.continue();
@@ -265,6 +266,23 @@ function datos() {
     bien('si el navegador impide guardar, no pasa nada: ni errores ni cambios, y la web sigue funcionando');
     await ctx.close();
   }
+  console.log(`F · sin datos/personas.json, o sin poder leerlo (${w} px)`);
+  for (const personas of ['falta', 'malo']) {
+    const { ctx, pg, errs } = await nueva(w, { personas });
+    await pg.goto(`${base}/ranking.html?r=ranking-une&j=1&${D}`);
+    await pg.waitForSelector('#ficha .ficha-titulo');
+    const bf = pg.locator('#ficha .ficha-titulo .soy-yo');
+    assert.strictEqual((await bf.innerText()).trim(), 'Soy yo', `la ficha del ranking 1.6 ofrece «Soy yo» con personas.json «${personas}»`);
+    await bf.click();
+    assert.strictEqual(await guardadoYo(pg), cM, 'guarda el código de la fila');
+    assert.strictEqual((await bf.innerText()).trim(), 'No soy yo');
+    await portada(pg); await escribe(pg, 'matilde');
+    assert.strictEqual((await pg.locator('#resultados .persona .soy-yo').first().innerText()).trim(), 'No soy yo', 'la portada reconoce el mismo código');
+    await torneo(pg, 't=c-segle');                                                              // los campeonatos sin personas.json siguen sin códigos: por torneo, como siempre
+    assert.deepStrictEqual(errs, []);
+    await ctx.close();
+  }
+  bien('sin personas.json (o con uno que no vale), la ficha del ranking y la portada siguen ofreciendo «Soy yo» con el código de la fila');
   }
   console.log(`\n${ok} bloques bien.`);
   await b.close();

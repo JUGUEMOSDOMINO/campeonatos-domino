@@ -89,7 +89,7 @@
     pub = pub || {};
     const v = [], d = r.doc, t = d.torneo;
     const add = (cod, msg) => v.push({ cod, gravedad: 'bloquea', msg });
-    if (!['1.4', '1.5', '1.6'].includes(d.version) || t.tipo !== 'ranking') add('VR0', 'Esta hoja WEB no es la del Excel del ranking (versión 1.4). Pide el Excel del ranking actualizado.');
+    if (!['1.4', '1.5', '1.6'].includes(d.version) || t.tipo !== 'ranking') add('VR0', 'Esta hoja WEB no es la del Excel del ranking (versión 1.4, 1.5 o 1.6). Pide el Excel del ranking actualizado.');
     if (r.estructura.length) add('VR0', `La hoja WEB no tiene el formato esperado: mira la celda ${r.estructura[0]}.`);
     if (r.celdasError.length) add('VR0', `Hay un error en la hoja WEB, en la celda ${r.celdasError[0]}${r.celdasError.length > 1 ? ' y otras ' + (r.celdasError.length - 1) : ''}.`);
     if (!ID.test(t.id || '')) add('VR0', 'El identificador del ranking no vale. Usa solo letras minúsculas, números y guiones (de 3 a 60 caracteres), en la hoja INICIO.');

@@ -514,7 +514,7 @@ table.rk { --f2: 7.4rem; }
 .casilla-pisar[hidden] { display: none; }
 
 /* Mesa de control: dudas del bloque para el ranking (quién es cada jugador) */
-.pend { display: grid; gap: 6px; border-top: 1px solid var(--linea); padding: 8px 0; min-width: 0; overflow-wrap: anywhere; }
+.pend, .dudas-nf { display: grid; gap: 6px; border-top: 1px solid var(--linea); padding: 8px 0; min-width: 0; overflow-wrap: anywhere; }
 .pend select { max-width: 100%; min-width: 0; }
 #copia, #copia-nota, #lectura p, #fuente-ranking, #pub-nota { overflow-wrap: anywhere; min-width: 0; }
 

@@ -433,5 +433,86 @@ ok('separar: el árbitro puede elegir qué códigos se lleva la persona nueva (n
   assert.doesNotThrow(() => N.aplicar(sin, [{ op: 'separar', cod: e, formas: [{ t: 'Ana Gil', c: A.c, f: A.f }] }]), 'sin alias no hay nada que mover');
 });
 
+console.log('Ids de campeonato con nombre de propiedad');
+ok('un campeonato que se llama «constructor» no rompe nada: correcciones, torneosDe, correccionDe, asignaciones y unir', () => {
+  for (const W of ['constructor']) {
+    let d = N.aplicar(N.vacio(), [
+      { op: 'forma', cod: 'J0001', t: 'Matilde Ruiz', n: 'Matilde', a: 'Ruiz', ...A, w: 'otro-torneo-2026-10-10', u: 1, q: 1 },
+      { op: 'forma', cod: 'J0001', t: 'Maty Ruiz', n: 'Maty', a: 'Ruiz', ...B, w: W, u: 2, q: 1 }]);
+    const j = N.codigoDeJ(d, 'J0001');
+    d = N.aplicar(d, [{ op: 'nombre', cod: j, en: 'otro-torneo-2026-10-10', de: { n: 'Matilde', a: 'Ruiz' }, a: { n: 'Mati', a: 'Ruiz' } }]);              // «nom.t» existe, con otro campeonato
+    assert.strictEqual(N.torneosDe(d, j).find((x) => x.w === W).corr, null, `torneosDe ${W}`);
+    assert.strictEqual(N.correccionDe(d, W, 2, 1), null, `correccionDe ${W}`);
+    assert.deepStrictEqual(N.asignaciones(d, W, [{ id: 2, nombres: ['Maty Ruiz', ''] }]).mapa, { 2: [j, null] }, `asignaciones ${W}`);
+    const d2 = N.aplicar(d, [{ op: 'nombre', cod: j, en: W, de: { n: 'Maty', a: 'Ruiz' }, a: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' } }]);
+    assert.deepStrictEqual(N.correccionDe(d2, W, 2, 1).a, { n: 'Matilde', a: 'Ruiz', a2: 'Soler' });
+    assert.deepStrictEqual(N.asignaciones(d2, W, [{ id: 2, nombres: ['Matilde Ruiz Soler', ''] }]).mapa, { 2: [j, null] });
+    assert.deepStrictEqual(N.leer(N.aTexto(d2)).datos, d2);
+    // unir con otra persona que también tiene corrección en ese campeonato: no se pierde ni se confunde
+    const e = N.aplicar(d2, [{ op: 'nofed', t: 'Pepe Gil', ...Cc, w: 'otro-torneo-2026-12-05', u: 3, q: 1 }]);
+    const pepe = e.no_federados.find((x) => x.t === 'Pepe Gil').p;
+    const f = N.aplicar(e, [{ op: 'nombre', cod: pepe, en: 'otro-torneo-2026-12-05', de: { n: 'Pepe', a: 'Gil' }, a: { n: 'José', a: 'Gil' } }, { op: 'unir', a: j, b: pepe }]);
+    assert.strictEqual(N.torneosDe(f, j).find((x) => x.w === W).corr.a.n, 'Matilde');
+    assert.strictEqual(N.torneosDe(f, j).find((x) => x.w === 'otro-torneo-2026-12-05').corr.a.n, 'José');
+    const g = N.aplicar(d2, [{ op: 'nombre', cod: j, en: W, de: { n: 'Maty', a: 'Ruiz' }, a: null }]);
+    assert.strictEqual(N.correccionDe(g, W, 2, 1), null, 'quitar la corrección');
+  }
+});
+
+console.log('Dos no federados con el mismo nombre');
+const pepes = (ops = []) => N.aplicar(N.vacio(), [{ op: 'nofed', t: 'Pepe Gil', ...A }, { op: 'nofed', t: 'pepe  GIL', ...B }, ...ops]);
+ok('el mismo nombre sin licencia en dos campeonatos NO se une solo: son dos personas, con dos códigos, hasta que el árbitro conteste', () => {
+  const d = pepes();
+  const [x, y] = d.no_federados.map((f) => f.p);
+  assert.ok(Persona.esCodigo(x) && Persona.esCodigo(y) && x !== y);
+  assert.deepStrictEqual(Object.keys(d.personas).sort(), [x, y].sort());
+  const otra = N.aplicar(d, [{ op: 'nofed', t: 'Pepe Gil', ...A }]);
+  assert.strictEqual(otra.no_federados.find((f) => f.c === A.c).p, x);
+  const dudas = N.dudasNoFederados(d);
+  assert.strictEqual(dudas.length, 1);
+  assert.deepStrictEqual([dudas[0].k, dudas[0].personas.map((p) => p.campeonatos.map((c) => c.c))], ['pepe gil', [[A.c], [B.c]]], 'dice en qué campeonato se vio cada una');
+  assert.deepStrictEqual(N.dudasNoFederados(N.aplicar(N.vacio(), [{ op: 'nofed', t: 'Ana Gil', ...A }, { op: 'nofed', t: 'Eva Gil', ...B }])), [], 'nombres distintos no se preguntan');
+});
+ok('«es la misma persona»: se unen (un solo código, el otro pasa a alias) y no se vuelve a preguntar, ni al repetir ni al volver a subir el campeonato', () => {
+  const d0 = pepes(), [x, y] = d0.no_federados.map((f) => f.p);
+  const d = N.aplicar(d0, [{ op: 'mismo', t: 'Pepe Gil', si: true }]);
+  assert.deepStrictEqual([d.no_federados.map((f) => f.p), d.personas[x].alias], [[x, x], [y]]);
+  assert.deepStrictEqual(N.dudasNoFederados(d), []);
+  const otra = N.aplicar(d, [{ op: 'nofed', t: 'Pepe Gil', ...B }, { op: 'mismo', t: 'Pepe Gil', si: true }]);
+  assert.deepStrictEqual(otra.no_federados.map((f) => f.p), [x, x], 'subir otra vez el campeonato B conserva el código');
+  assert.deepStrictEqual(N.dudasNoFederados(otra), []);
+  assert.strictEqual(N.aTexto(N.aplicar(otra, [])), N.aTexto(otra));
+});
+ok('«son personas distintas»: queda anotado, cada una conserva su código y no se vuelve a preguntar; un campeonato nuevo con ese nombre pregunta solo por la persona nueva', () => {
+  const d0 = pepes(), [x, y] = d0.no_federados.map((f) => f.p);
+  const d = N.aplicar(d0, [{ op: 'mismo', t: 'Pepe Gil', si: false }]);
+  assert.deepStrictEqual(d.no_federados.map((f) => f.p), [x, y]);
+  assert.deepStrictEqual(N.dudasNoFederados(d), []);
+  assert.ok(N.leer(N.aTexto(d)).datos, 'el archivo vale');
+  const re = N.aplicar(d, [{ op: 'nofed', t: 'Pepe Gil', ...A }, { op: 'nofed', t: 'Pepe Gil', ...B }]);
+  assert.deepStrictEqual(N.dudasNoFederados(re), [], 'lo contestado no se vuelve a preguntar');
+  const c3 = N.aplicar(d, [{ op: 'nofed', t: 'Pepe Gil', ...Cc }]);
+  const dudas = N.dudasNoFederados(c3);
+  assert.strictEqual(dudas.length, 1);
+  assert.deepStrictEqual(dudas[0].personas.map((p) => p.campeonatos.map((c) => c.c)), [[A.c], [B.c], [Cc.c]]);
+  const z = c3.no_federados.find((f) => f.c === Cc.c).p;
+  const si = N.aplicar(c3, [{ op: 'mismo', t: 'Pepe Gil', si: true }]);
+  assert.strictEqual(new Set(si.no_federados.map((f) => f.p)).size, 1, 'si luego dice que sí, se unen los tres');
+  assert.deepStrictEqual([...si.personas[x].alias].sort(), [y, z].sort());
+  assert.strictEqual(si.personas[x].distinta, undefined, 'y ya no queda el «distintas» de antes');
+  assert.ok(N.leer(N.aTexto(si)).datos);
+});
+ok('unir a mano dos que se habían dicho distintas las deja unidas y sin la marca; lo que apuntaba a un código que pasa a alias apunta al que queda', () => {
+  let d = N.aplicar(N.vacio(), [{ op: 'nofed', t: 'Pepe Gil', ...A }, { op: 'nofed', t: 'Pepe Gil', ...B }, { op: 'nofed', t: 'Rosa Gil', ...A }]);
+  d = N.aplicar(d, [{ op: 'mismo', t: 'Pepe Gil', si: false }]);
+  const [x, y] = d.no_federados.filter((f) => f.t === 'Pepe Gil').map((f) => f.p), r = d.no_federados.find((f) => f.t === 'Rosa Gil').p;
+  assert.deepStrictEqual(d.personas[x].distinta, [y]);
+  assert.strictEqual(N.aplicar(d, [{ op: 'unir', a: x, b: y }]).personas[x].distinta, undefined);
+  const f = N.aplicar(d, [{ op: 'unir', a: r, b: y }]);
+  assert.deepStrictEqual(f.personas[x].distinta, [r], 'y pasó a alias de r: «distinta de y» ahora es «distinta de r»');
+  assert.ok(N.leer(N.aTexto(f)).datos);
+  assert.ok(N.leer(JSON.stringify({ version: 2, jugadores: {}, no_federados: [], personas: { [x]: { nf: 1, distinta: ['no'] } } })).error, 'una marca que no es un código no vale');
+});
+
 console.log(`\n${hechos} bien, ${fallos} mal.`);
 process.exit(fallos ? 1 : 0);
