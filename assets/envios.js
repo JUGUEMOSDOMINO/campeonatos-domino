@@ -95,7 +95,7 @@
     limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado al árbitro.',
     marco: 'Esta página no se puede abrir dentro de otra. Ábrela directamente desde el enlace de la mesa de control.',
     jornada: 'La jornada de este campeonato no está bien publicada. Dale el resultado al árbitro.',
-    sinAbrir: (j) => `El árbitro todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado a él.`,
+    sinAbrir: (j) => `La mesa de control todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado al árbitro.`,
   };
 
   async function pantalla(det) {
@@ -238,7 +238,7 @@
           el('p', null, el('span', { class: 'etq' + (e.estado === 'descartado' ? ' alerta' : '') }, etq), ' ', txt),
           Number.isFinite(e.hora) && e.hora >= 0 && e.hora < 8.64e15 ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
       } else if (m.estado === 'nd') {
-        return fin(tarjeta, el('p', { class: 'aviso' }, 'El árbitro ha marcado esta partida como no jugada. Si no es correcto, díselo a él.'));
+        return fin(tarjeta, el('p', { class: 'aviso' }, 'La mesa de control ha marcado esta partida como no jugada. Si no es correcto, díselo al árbitro.'));
       } else if (m.estado !== 'pendiente') {
         return fin(tarjeta, el('p', { class: 'aviso' }, 'Esta partida ya tiene resultado en la web. Si no es correcto, díselo al árbitro.'));
       }

@@ -175,7 +175,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
     const w = await mundo(), p = await abrirPagina(b, w, { envios });
     await p.pg.waitForSelector('#app .aviso');
     const t = await texto(p.pg);
-    assert(/El árbitro todavía no ha abierto los envíos de la jornada 3\. Vuelve más tarde, o dale el resultado a él\./.test(t), nombre + ': ' + t);
+    assert(/La mesa de control todavía no ha abierto los envíos de la jornada 3\. Vuelve más tarde, o dale el resultado al árbitro\./.test(t), nombre + ': ' + t);
     assert.strictEqual(await p.pg.locator('#codigo, #form-envio').count(), 0, nombre + ': no deja escribir ni enviar'); assert.deepStrictEqual(w.peticiones, [], nombre + ': ninguna petición');
     await sinCortes(p.pg, 'envíos sin abrir (' + nombre + ')'); await p.cerrar();
   }
@@ -292,7 +292,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
   w.jornada = 'cerrada'; await actualizar(pg); t = await texto(pg);
   assert(/El árbitro ha cerrado esta jornada y ya no se puede cambiar nada desde aquí/.test(t) && /Lo que has enviado/.test(t) && await pg.locator('#form-envio').count() === 0, t);
   w.jornada = 'sin_abrir'; await actualizar(pg); t = await texto(pg);
-  assert(/El árbitro todavía no ha abierto los envíos de la jornada 3/.test(t) && await pg.locator('#form-envio').count() === 0, t);
+  assert(/La mesa de control todavía no ha abierto los envíos de la jornada 3/.test(t) && await pg.locator('#form-envio').count() === 0, t);
   w.jornada = 'abierta'; await actualizar(pg);
   bien('versión vieja: avisa, vuelve a leer y no reenvía solo; jornada cerrada o sin abrir: sin formulario y con la explicación');
 
@@ -385,7 +385,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
   // si el árbitro marcó la partida como no jugada, la pantalla lo dice con su texto (y no «ya tiene resultado»)
   { const w14 = await mundo(), d14 = datos(); d14.emparejamientos = d14.emparejamientos.map((m) => (m.grupo === 'A' && m.mesa === 1 ? { ...m, estado: 'nd' } : m));
     const p14 = await abrirPagina(b, w14, { datosActual: d14 }); await p14.pg.waitForSelector('#codigo'); await entrar(p14.pg, w14.personas.P1.codigo); await p14.pg.waitForSelector('#app > .acciones');
-    const t14 = await texto(p14.pg); assert(/El árbitro ha marcado esta partida como no jugada\. Si no es correcto, díselo a él\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
+    const t14 = await texto(p14.pg); assert(/La mesa de control ha marcado esta partida como no jugada\. Si no es correcto, díselo al árbitro\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
     await sinCortes(p14.pg, 'partida marcada como no jugada por el árbitro'); await p14.cerrar(); }
   bien('«No se ha jugado»: opción clara que quita los tantos; se envía (sale cifrado como NO-JUGADA), se ve su estado y se recuerda; coincide con la otra pareja (provisional), no coincide con un resultado (en revisión); si el árbitro la marcó como no jugada, lo dice con su texto; todo a 320 px sin cortes');
 
