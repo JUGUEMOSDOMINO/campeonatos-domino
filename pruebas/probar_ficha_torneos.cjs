@@ -36,7 +36,7 @@ const jugadores = [
   fila('Luis', 'Ortega', [0, 0, 0, 0, 0], { codigo: cLola })                                              // 12 · con código, pero otra persona con su mismo nombre juega en el SP con otro código
 ].map((f, i) => ({ ...f, puesto: i + 1 }));
 const ranking = { ...rk0, version: '1.6', torneo: { ...rk0.torneo, id: 'ranking-ficha', n_jugadores: jugadores.length, plazas_provisionales: false },
-  torneos: rk0.torneos.map((x, k) => ({ ...x, nombre: NOMBRES_T[k], id: 'f-t' + (k + 1) })), ranking: jugadores };
+  torneos: rk0.torneos.map((x, k) => ({ ...x, nombre: NOMBRES_T[k] })), ranking: jugadores };                  // sin `id` en cada torneo: así sale del Excel; la ficha los empareja con el índice
 const part = (id, n1, a1, n2, a2, extra = {}) => ({ id, j1_nombre: n1, j1_apellido1: a1, j2_nombre: n2, j2_apellido1: a2, corto: `${a1}-${a2}`, grupo: 'A', ret: false, ret_desde: null, ...extra });
 const juegan = {
   1: [part(1, 'Matilde', 'Ruiz', 'Pau', 'Nadal')],
@@ -51,7 +51,8 @@ const juegan = {
 const clasi3 = juegan[3].map((p, i) => ({ id: p.id, puesto: i + 1, grupo: 'A' }));
 const personasConLuis = P.conTorneo(P.vacio(), 'f-t3', { 4: [cOlga, null], 5: [cNora, cIvan], 9: [P.nuevo(), P.nuevo()] }); // en la pareja 9 consta «Luis Ortega» con otro código y su compañera, también con código
 const mapaBase = { 'ranking-ficha/actual.json': ranking,
-  'indice.json': { version: '1.0', publicado: '2026-12-05T18:30:00Z', torneos: [{ id: 'ranking-ficha', nombre: 'Ranking FVD Jaume I', tipo: 'ranking', temporada: '2026-27', fecha: '2027-01-23', estado: 'en_juego', jornada_actual: 5, n_jornadas: 5, n_participantes: jugadores.length, ganador: null }] } };
+  'indice.json': { version: '1.0', publicado: '2026-12-05T18:30:00Z', torneos: [{ id: 'ranking-ficha', nombre: 'Ranking FVD Jaume I', tipo: 'ranking', temporada: '2026-27', fecha: '2027-01-23', estado: 'en_juego', jornada_actual: 5, n_jornadas: 5, n_participantes: jugadores.length, ganador: null },
+    ...NOMBRES_T.map((n, k) => ({ id: 'f-t' + (k + 1), nombre: n, tipo: 'parejas', temporada: '2026-27', fecha: rk0.torneos[k].fecha, estado: 'terminado', jornada_actual: 1, n_jornadas: 1, n_participantes: 1, ganador: null }))] } };
 for (const k of [1, 2, 3, 4, 5]) mapaBase[`f-t${k}/actual.json`] = { torneo: { id: 'f-t' + k, nombre: NOMBRES_T[k - 1], tipo: 'parejas' }, participantes: juegan[k], clasificacion: k === 3 ? clasi3 : [] };
 const conPersonas = { ...mapaBase, 'personas.json': personasConLuis };
 const sinPersonas = { ...mapaBase };                                                                    // sin personas.json (404)
