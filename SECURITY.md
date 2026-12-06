@@ -192,6 +192,8 @@ Un token filtrado da acceso de escritura a la web y a los borradores privados. N
 6. Mira el registro de seguridad de la cuenta (Settings, Security log) por si se ha usado en algo más.
 7. Si alguien tocó `assets/` o las páginas, da la contraseña de la web por perdida: cámbiala cuando todo esté restaurado.
 
+**`intermediario/`** es el código de un servicio aparte (Cloudflare Workers y D1 en la UE) para que los jugadores del Súper Prestigio envíen el resultado de su mesa; aún no está desplegado ni lo usa la web, no ve resultados, nombres ni códigos de persona (solo sobres cifrados y marcas opacas), de la IP solo guarda una huella con clave secreta (se borra a las 24 h y puede durar hasta 48 h) y ningún secreto entra aquí nunca (ver `intermediario/DESPLIEGUE.md`).
+
 ## Revisar cuando cambie algo
 
 Si se añade una página, tiene que llevar las cuatro etiquetas `<meta>` (CSP, referrer, robots y googlebot) y ningún script ni estilo en línea. `pruebas/probar_seguridad.cjs` lo comprueba, y también que el token y la dirección de la API de GitHub solo aparecen en `assets/mesa.js` y que solo `mesa.js` (token) y `cifra.js` (clave) guardan algo en el navegador. `pruebas/probar_contrasena.cjs` falla si, existiendo `datos/clave.json`, queda en `datos/` algún archivo sin cifrar.
