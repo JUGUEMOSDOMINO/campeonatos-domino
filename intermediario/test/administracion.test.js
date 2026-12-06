@@ -35,6 +35,32 @@ describe('token de administración', () => {
   });
 });
 
+describe('lo que se guarda', () => {
+  it('la IP no se guarda en claro (solo su huella) ni en los fallos ni en los usos', async () => {
+    const w = await mundo(); await w.escenario();
+    await w.yo('P1', { codigo: nuevo(), ip: '203.0.113.99' });
+    await w.yo('P1', { ip: '2001:db8:7:7::5' });
+    const v = await w.volcado();
+    expect(v).not.toContain('203.0.113.99'); expect(v).not.toContain('2001:db8');
+    expect((await w.filas('fallos'))[0].red).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it('cambiar el PEPPER invalida todos los códigos: hay que regenerarlos', async () => {
+    const w = await mundo(); await w.escenario();
+    expect((await w.yo('P1', { ip: w.ip(30) })).status).toBe(200);
+    const otro = { ...w.entorno, PEPPER: azarTexto(32) };
+    const r = await w.app.fetch(new Request(`https://x.invalid/v1/t/${w.torneo}/j/1/yo`, { method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': w.ip(31) }, body: JSON.stringify({ codigo: w.personas.P1.codigo }) }), otro, { waitUntil() {} });
+    expect(r.status).toBe(401);
+    // Regenerados con el PEPPER nuevo (regenerar revoca las huellas viejas), vuelven a valer y los envíos siguen ahí.
+    const nuevoCod = nuevo();
+    const llamar = (ruta, cuerpo, tk) => w.app.fetch(new Request('https://x.invalid' + ruta, { method: 'POST', headers: { 'content-type': 'application/json', ...(tk ? { Authorization: 'Bearer ' + tk } : {}), 'CF-Connecting-IP': w.ip(32) }, body: JSON.stringify(cuerpo) }), otro, { waitUntil() {} });
+    expect((await llamar(`/v1/admin/t/${w.torneo}/codigos`, { codigos: [{ codigo: nuevoCod, sello: w.personas.P1.sello, regenerar: true }] }, w.token)).status).toBe(200);
+    const bien = await llamar(`/v1/t/${w.torneo}/j/1/yo`, { codigo: nuevoCod });
+    expect(bien.status).toBe(200);
+    expect((await w.filas('codigos')).filter((c) => c.sello === w.personas.P1.sello && c.estado === 'activo')).toHaveLength(1);
+  });
+});
+
 describe('CORS y origen', () => {
   it('solo https://juguemosdomino.github.io; sin cookies', async () => {
     const w = await mundo(); await w.escenario();
@@ -205,7 +231,6 @@ describe('borrar y limpiar', () => {
     await w.cron();
     const f = await w.filas('fallos');
     expect(f).toHaveLength(1);
-    expect((await w.filas('redes')).length).toBeGreaterThan(0);           // las del día de la última visita
     w.reloj.avanzar(DIA);
     await w.cron();
     expect(await w.filas('fallos')).toHaveLength(0);

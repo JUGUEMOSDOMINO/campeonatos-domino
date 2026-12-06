@@ -73,13 +73,13 @@ describe('fuerza bruta desde muchas redes: tope global del campeonato', () => {
     const r = await w.yo('P1', { ip: w.ip(200) });
     expect(r.status).toBe(503); expect(r.json.error).toBe('entrada_en_pausa');
     expect((await w.enviar('P1', 'J|3-1', { ip: w.ip(201) })).status).toBe(503);
-    const av = await w.admin('GET', '/avisos');
+    const av = await w.admin('GET', '/avisos', undefined, { ip: w.ip(250) });
     expect(av.status).toBe(200);
     expect(av.json.pausada).toBe(true);
     expect(av.json.avisos.filter((a) => a.tipo === 'pausa_codigos')).toHaveLength(1);
     // La pausa no afecta al panel ni a la consulta pública.
     expect((await w.publico(1)).status).toBe(200);
-    expect((await w.admin('POST', '/reanudar', {})).status).toBe(200);
+    expect((await w.admin('POST', '/reanudar', {}, { ip: w.ip(250) })).status).toBe(200);
     expect((await w.yo('P1', { ip: w.ip(200) })).status).toBe(200);
   });
 

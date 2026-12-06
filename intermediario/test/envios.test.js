@@ -65,7 +65,7 @@ describe('enviar el resultado de la mesa', () => {
   });
 
   it('sobre o marca mal formados: se rechazan', async () => {
-    const w = await mundo(); await w.escenario();
+    const w = await mundo({ limiteMinuto: 1000 }); await w.escenario();
     const malos = [
       (c) => { c.sobre = 'hola'; }, (c) => { c.sobre = { v: 1, iv: 'AAAA', ct: 'AAAA' }; },
       (c) => { c.sobre.v = 2; }, (c) => { c.sobre.extra = 1; }, (c) => { c.sobre.iv = '***'; }, (c) => { c.sobre.ct = ''; },
