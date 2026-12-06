@@ -1,0 +1,264 @@
+/* Pantalla del jugador (resultado.html): entra con su código personal, ve su partida de la jornada, envía el resultado y ve en qué estado está.
+   Habla solo con el intermediario de resultados (intermediario/API.md), en la dirección de <meta name="intermediario"> (la CSP solo deja esa).
+   Un código solo nunca publica nada: el servidor lo da por provisional cuando coinciden los dos lados y lo acepta el árbitro.
+
+   LO QUE VA AL SERVIDOR: el código (en el cuerpo, nunca en la dirección), el grupo y la mesa, el sobre cifrado y la marca. El resultado nunca sale en claro.
+     resultado canónico, orientado por lados (izquierda primero, nunca por quién envía):  J|<partidas izq>-<partidas dcha>|<tantos izq>-<tantos dcha>   (partidas: 2-0, 2-1, 1-2 o 0-2)
+     K_env    = HKDF-SHA-256 de la clave de la web (la que ya guarda assets/cifra.js), con sal «tumesa-envios-v1» e info «envios|<campeonato>». Un solo sitio: `claves`.
+                Si la mesa decide otra clave de envíos, solo cambia esa función. Cambiar la contraseña de la web cambia K_env.
+     marca    = HMAC(K_env, "m|t|j|grupo|mesa|resultado")[0..16] en base64url
+     sobre    = AES-GCM(K_env, iv de 12 bytes, AAD "t|j|grupo|mesa|sello"): { v: 1, iv, ct } en base64
+   El sello (la persona, opaca) lo devuelve el servidor en /yo. Aquí no se guarda nada: ni el código, ni el resultado, ni nada en el navegador (sin cookies, sin almacenamiento). */
+(function (raiz) {
+  'use strict';
+
+  /* ---------- código personal: 2 letras y 4 cifras, la última de control (mismo cálculo que intermediario/src/codigo.js) ---------- */
+  const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ';            // sin I, L, O ni Ñ
+  const FORMA = /^[A-HJKMNP-Z]{2}\d{4}$/;
+  const control = (cinco) => { let s = 0; for (let i = 0; i < 5; i++) s += (i + 1) * (i < 2 ? LETRAS.indexOf(cinco[i]) : +cinco[i]); return s % 11; };
+  const esCodigo = (c) => typeof c === 'string' && FORMA.test(c) && control(c.slice(0, 5)) === +c[5];
+  const forma = (t) => (typeof t === 'string' ? t.replace(/[\s-]+/g, '').toUpperCase() : '');
+  // Lo que escribe la persona → el código en mayúsculas, o null si no cuadra (mal escrito: no sale ninguna petición).
+  const normalizar = (t) => { const c = forma(t); return typeof t === 'string' && t.length <= 40 && esCodigo(c) ? c : null; };
+
+  /* ---------- resultado, marca y sobre ---------- */
+  const sutil = raiz.crypto.subtle, enc = new TextEncoder();
+  const aB64 = (u) => btoa(String.fromCharCode(...u));
+  const aB64url = (u) => aB64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const deB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+  const PARTIDAS = ['2-0', '2-1', '1-2', '0-2'];
+  const CANONICO = /^J\|(2-0|2-1|1-2|0-2)\|(\d{1,4})-(\d{1,4})$/;
+
+  // partidas: '2-1' (izquierda-derecha); tantos: [izquierda, derecha]. null si no vale.
+  function resultado(partidas, izq, dcha) {
+    const ok = (n) => Number.isInteger(n) && n >= 0 && n <= 9999;
+    return PARTIDAS.includes(partidas) && ok(izq) && ok(dcha) ? `J|${partidas}|${izq}-${dcha}` : null;
+  }
+  function leerResultado(texto) {
+    const m = CANONICO.exec(texto || '');
+    return m ? { partidas: m[1].split('-').map(Number), tantos: [+m[2], +m[3]] } : null;
+  }
+
+  async function claves(claveWeb, torneo) {
+    const crudo = claveWeb instanceof Uint8Array ? claveWeb : new Uint8Array(await sutil.exportKey('raw', claveWeb));
+    const base = await sutil.importKey('raw', crudo, 'HKDF', false, ['deriveBits']);
+    const k = new Uint8Array(await sutil.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('tumesa-envios-v1'), info: enc.encode('envios|' + torneo) }, base, 256));
+    return { hmac: await sutil.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), aes: await sutil.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decrypt']) };
+  }
+  const marca = async (k, t, j, grupo, mesa, res) => aB64url(new Uint8Array(await sutil.sign('HMAC', k.hmac, enc.encode(`m|${t}|${j}|${grupo}|${mesa}|${res}`))).slice(0, 16));
+  async function sobre(k, t, j, grupo, mesa, sello, res) {
+    const iv = raiz.crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await sutil.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, enc.encode(res)));
+    return { v: 1, iv: aB64(iv), ct: aB64(ct) };
+  }
+  // El resultado de un sobre, o null si no es de esta clave o no cuadra con su marca (la web descarta lo que no descifre o cuya marca no recalcule).
+  async function abrir(k, s, marcaDada, t, j, grupo, mesa, sello) {
+    try {
+      const res = new TextDecoder('utf-8', { fatal: true }).decode(await sutil.decrypt({ name: 'AES-GCM', iv: deB64(s.iv), additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, deB64(s.ct)));
+      return leerResultado(res) && (await marca(k, t, j, grupo, mesa, res)) === marcaDada ? res : null;
+    } catch (e) { return null; }
+  }
+
+  const Envios = { LETRAS, esCodigo, forma, normalizar, resultado, leerResultado, claves, marca, sobre, abrir };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
+  if (!raiz.document) return;
+
+  /* =====================================================================
+     LA PANTALLA
+     ===================================================================== */
+  const ID = /^[a-z0-9][a-z0-9-]{2,59}$/;
+  const T = {
+    codigoMalo: 'Código no válido. Revisa que lo has escrito bien. Si sigue sin funcionar, pregunta en la mesa de control.',
+    pausa: 'La entrada con código está en pausa. Avisa a la mesa de control.',
+    red: 'Ahora mismo no se puede enviar desde aquí. La web sigue funcionando. Avisa al árbitro y dale el resultado, o prueba otra vez dentro de un rato.',
+    intentos: 'Demasiados intentos. Espera un rato y prueba otra vez.',
+    limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado al árbitro.',
+  };
+
+  async function pantalla(det) {
+    const { el, poner, instante } = raiz.TuMesa, $ = (s) => raiz.document.querySelector(s);
+    const qs = new URLSearchParams(raiz.location.search), t = qs.get('t'), app = $('#app');
+    const aviso = (txt, clase) => poner(app, el('p', { class: clase || 'aviso alerta', role: 'status' }, txt));
+    if (!ID.test(t || '')) return aviso('Falta el campeonato. Pide a la mesa de control el enlace de esta página.');
+
+    let a;
+    try { a = await det.leer(`${det.base}/${t}/actual.json`, true); } catch (e) {
+      return aviso(/ 404$/.test(e.message) ? 'Este campeonato no está en la web.' : 'No se ha podido abrir el campeonato. Comprueba la conexión y prueba otra vez dentro de un minuto.');
+    }
+    if (!a.torneo || a.torneo.tipo !== 'sp') return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado al árbitro.');
+    const j = a.jornada.numero, partidas = a.emparejamientos || [], porId = new Map((a.participantes || []).map((p) => [p.id, p]));
+    const cab = $('#cab-resultado');
+    poner(cab, el('p', { class: 'linea' }, `${a.torneo.nombre} · Jornada ${j}`),
+      el('p', { class: 'linea' }, el('a', { href: 'torneo.html?t=' + t + (det.base !== 'datos' ? '&d=' + det.base : '') }, 'Ver el campeonato')));
+
+    if (!partidas.length || a.jornada.sin_sortear) {
+      return aviso(`El árbitro todavía no ha publicado los emparejamientos de la jornada ${j}. Cuando los publique, podrás enviar aquí el resultado de tu mesa.`);
+    }
+    const aviso0 = a.jornada.emparejamiento === 'provisional' ? el('p', { class: 'nota' }, 'Los emparejamientos de esta jornada todavía no están fijados y pueden cambiar.') : null;
+    const K = await claves(det.clave, t);
+    let codigo = null;                                   // solo en memoria; se borra al salir
+
+    /* ---- red ---- */
+    async function llamar(ruta, cuerpo) {
+      const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), 15000);
+      try {
+        const base = raiz.document.querySelector('meta[name=intermediario]').content;
+        const r = await fetch(`${base}/v1/t/${t}/j/${j}/${ruta}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal });
+        let json = null; try { json = await r.json(); } catch (e) { /* sin cuerpo */ }
+        return { status: r.status, json };
+      } catch (e) { return { status: 0, json: null }; } finally { clearTimeout(reloj); }
+    }
+    // El texto de un fallo que no es del envío en sí. Todos los fallos del código dicen lo mismo.
+    function textoFallo(r) {
+      const e = r.json && r.json.error;
+      if (r.status === 401) return T.codigoMalo;
+      if (r.status === 503 && e === 'entrada_en_pausa') return T.pausa;
+      if (r.status === 429) return e === 'limite_diario' ? T.limite : T.intentos;
+      return T.red;
+    }
+
+    /* ---- pantalla 1: el código ---- */
+    function pedirCodigo(mensaje) {
+      codigo = null;
+      const campo = el('input', { id: 'codigo', type: 'text', class: 'campo-codigo', maxlength: '12', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', 'aria-describedby': 'ayuda-codigo', required: true });
+      const msg = el('p', { id: 'codigo-msg', class: 'nota', role: 'status', 'aria-live': 'polite' });
+      const boton = el('button', { type: 'submit', class: 'boton' }, 'Entrar');
+      const form = el('form', { id: 'form-codigo', novalidate: true },
+        el('label', { for: 'codigo' }, 'Tu código personal'),
+        el('p', { id: 'ayuda-codigo', class: 'nota' }, 'Son dos letras y cuatro cifras. Te lo ha dado la mesa de control. Valen mayúsculas y minúsculas.'),
+        campo, el('div', { class: 'acciones' }, boton), msg);
+      if (mensaje) { msg.className = 'nota caja'; msg.textContent = mensaje; }
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const c = normalizar(campo.value);
+        if (!c) { msg.className = 'nota caja'; msg.textContent = T.codigoMalo; campo.select(); return; }   // nada sale del navegador
+        boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Comprobando…';
+        codigo = c;
+        const ok = await cargar();
+        if (ok !== true) { codigo = null; msg.className = 'nota caja'; msg.textContent = ok; boton.disabled = false; campo.select(); }
+      });
+      poner(app, el('section', { class: 'envio-bloque' }, el('h2', null, 'Entra con tu código'), form));
+      campo.focus();
+    }
+
+    /* ---- pantalla 2: mi partida, mi envío y el formulario ---- */
+    const nombres = (ids) => ids.map((id) => (porId.get(id) || {}).corto || 'Pareja ' + id).join(' y ');
+    const dosPartes = (n, m) => `tu pareja ${n}, la otra pareja ${m}`;
+    function textoEstado(e) {
+      const motivo = e.motivo && !['falta_pareja', 'discrepancia', 'reclamacion', 'lista_cambiada'].includes(e.motivo) ? e.motivo : null;
+      const dice = motivo ? ` El árbitro dice: «${motivo}».` : '';
+      if (e.reclamacion) {
+        if (e.estado === 'aceptado') return ['Aceptado', 'Tu reclamación está aceptada. Ahora es el resultado oficial.'];
+        if (e.estado === 'descartado') return ['Descartado', 'El árbitro ha descartado tu reclamación.' + dice];
+        return ['En revisión', 'Es una reclamación. El árbitro la decidirá; mientras tanto, lo oficial no cambia.'];
+      }
+      if (e.estado === 'aceptado') return ['Aceptado', 'El árbitro ha aceptado este resultado.'];
+      if (e.estado === 'provisional') return ['Provisional', 'Coincide con lo que ha enviado la otra pareja. El árbitro todavía tiene que confirmarlo.'];
+      if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.' : 'El árbitro ha descartado este envío.' + dice];
+      if (e.estado === 'revision') {
+        if (e.motivo === 'discrepancia') return ['En revisión', 'Lo enviado por las dos parejas no coincide. El árbitro lo revisará.'];
+        if (e.motivo === 'falta_pareja') return ['En revisión', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
+        return ['En revisión', 'El árbitro lo está revisando.' + dice];
+      }
+      return ['Sin estado', 'No se sabe en qué estado está. Pregunta al árbitro.'];
+    }
+
+    // Pide a /yo lo mío y lo pinta. Devuelve true, o el texto del fallo (lo pinta quien llama).
+    async function cargar(antes) {
+      const r = await llamar('yo', { codigo });
+      if (r.status !== 200 || !r.json) return textoFallo(r);
+      await pintar(r.json, antes);
+      return true;
+    }
+    function pintarFallo(txt) { poner(app, el('p', { class: 'aviso alerta', role: 'status' }, txt), botones()); }
+    function botones() {
+      return el('div', { class: 'acciones' },
+        el('button', { type: 'button', class: 'boton sec', onclick: () => cargar().then((ok) => { if (ok !== true) pintarFallo(ok); }) }, 'Actualizar'),
+        el('button', { type: 'button', class: 'boton sec', onclick: () => pedirCodigo() }, 'Usar otro código'));
+    }
+
+    async function pintar(info, antes) {
+      const hecho = [antes ? el('p', { class: 'aviso', role: 'status' }, antes) : null, aviso0];
+      const fin = (...kids) => poner(app, hecho, kids, botones());
+      if (info.jornada === 'sin_abrir') return fin(el('p', { class: 'aviso alerta' }, `El árbitro todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado a él.`));
+      if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu código es correcto, pero no estás en ninguna mesa de la jornada ${j}. Avisa al árbitro.`));
+      const m = partidas.find((x) => x.grupo === info.grupo && String(x.mesa_grupo != null ? x.mesa_grupo : x.mesa) === info.mesa);
+      if (!m) return fin(el('p', { class: 'aviso alerta' }, `Tu mesa (grupo ${info.grupo}, mesa ${info.mesa}) no sale en los emparejamientos publicados. Avisa al árbitro.`));
+      const mios = info.lado === 'i' ? m.izq : m.dcha, otros = info.lado === 'i' ? m.dcha : m.izq;
+      const tarjeta = el('section', { class: 'envio-bloque', 'aria-labelledby': 't-mesa' },
+        el('h2', { id: 't-mesa' }, 'Tu partida'),
+        el('dl', { class: 'envio-datos' },
+          el('dt', null, 'Jornada'), el('dd', null, String(j)),
+          el('dt', null, 'Grupo y mesa'), el('dd', null, `${info.grupo}, mesa ${info.mesa}`),
+          el('dt', null, 'Tu pareja'), el('dd', null, nombres(mios)),
+          el('dt', null, 'Contra'), el('dd', null, nombres(otros))));
+      const e = info.envio;
+      let actual = null;
+      const bloques = [tarjeta];
+      if (e) {
+        const res = await abrir(K, e.sobre, e.marca, t, j, info.grupo, info.mesa, info.sello);
+        const lec = res && leerResultado(res);
+        actual = lec;
+        const [etq, txt] = textoEstado(e);
+        const yo = info.lado === 'i' ? 0 : 1;
+        bloques.push(el('section', { class: 'envio-bloque', 'aria-labelledby': 't-envio' },
+          el('h2', { id: 't-envio' }, e.reclamacion ? 'Tu reclamación' : 'Lo que has enviado'),
+          lec ? el('p', { class: 'envio-res' }, `Partidas: ${dosPartes(lec.partidas[yo], lec.partidas[1 - yo])}.`, el('br'), `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`)
+            : el('p', { class: 'nota' }, 'No se puede leer lo que enviaste desde este navegador. Puedes enviarlo otra vez.'),
+          el('p', null, el('span', { class: 'etq' + (e.estado === 'descartado' ? ' alerta' : '') }, etq), ' ', txt),
+          Number.isFinite(e.hora) ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
+      } else if (m.estado !== 'pendiente') {
+        return fin(tarjeta, el('p', { class: 'aviso' }, 'Esta partida ya tiene resultado en la web. Si no es correcto, díselo al árbitro.'));
+      }
+      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'El árbitro ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo a él.'));
+      bloques.push(formulario(info, e, actual));
+      fin(...bloques);
+    }
+
+    function formulario(info, e, actual) {
+      const yo = info.lado === 'i' ? 0 : 1;
+      const radios = [['2-0', 'Ganamos 2 a 0'], ['2-1', 'Ganamos 2 a 1'], ['1-2', 'Perdimos 1 a 2'], ['0-2', 'Perdimos 0 a 2']].map(([v, txt], i) => {
+        const r = el('input', { type: 'radio', name: 'partidas', id: 'p' + i, value: v });
+        if (actual && actual.partidas[yo] + '-' + actual.partidas[1 - yo] === v) r.checked = true;
+        return el('label', { class: 'opcion', for: 'p' + i }, r, el('span', null, txt));
+      });
+      const num = (id) => el('input', { id, type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '4', autocomplete: 'off', class: 'campo-tantos', required: true });
+      const tmio = num('tantos-mios'), totro = num('tantos-otros');
+      if (actual) { tmio.value = String(actual.tantos[yo]); totro.value = String(actual.tantos[1 - yo]); }
+      const msg = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
+      const boton = el('button', { type: 'submit', class: 'boton' }, e ? 'Cambiar mi resultado' : 'Enviar resultado');
+      const oficial = e && (e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada'));
+      const form = el('form', { id: 'form-envio', novalidate: true },
+        el('fieldset', null, el('legend', null, '¿Cuántas partidas ha ganado cada pareja?'), radios),
+        el('div', { class: 'tantos' },
+          el('div', null, el('label', { for: 'tantos-mios' }, 'Tantos de tu pareja'), tmio),
+          el('div', null, el('label', { for: 'tantos-otros' }, 'Tantos de la otra pareja'), totro)),
+        oficial ? el('p', { class: 'aviso alerta' }, 'Este resultado ya lo ha decidido el árbitro. Si envías otro, queda como reclamación y lo decide él; lo oficial no cambia hasta entonces.') : null,
+        el('div', { class: 'acciones' }, boton), msg);
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const p = form.querySelector('input[name=partidas]:checked'), vale = (c) => /^\d{1,4}$/.test(c.value.trim());
+        if (!p || !vale(tmio) || !vale(totro)) { msg.className = 'nota caja'; msg.textContent = 'Marca cuántas partidas ha ganado cada pareja y escribe los tantos de las dos parejas (solo cifras).'; return; }
+        const [pm, po] = p.value.split('-').map(Number), [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
+        const res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
+        if (!res) { msg.className = 'nota caja'; msg.textContent = 'Esos números no valen. Los tantos tienen que ser de 0 a 9999.'; return; }
+        boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Enviando…';
+        const r = await llamar('envio', { codigo, grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });
+        if (r.status === 200) { const ok = await cargar('Enviado.'); if (ok !== true) pintarFallo('Enviado, pero no se ha podido volver a leer. ' + ok); return; }
+        const err = r.json && r.json.error;
+        if (r.status === 409 || r.status === 403) {   // algo cambió: se vuelve a leer y se explica
+          const txt = err === 'version_vieja' ? 'Tu envío había cambiado desde otro sitio. Mira lo que hay ahora y, si quieres cambiarlo, vuelve a enviarlo.'
+            : err === 'jornada_cerrada' ? 'El árbitro ha cerrado la jornada: este envío no ha entrado.' : err === 'jornada_no_abierta' ? 'La jornada no está abierta: este envío no ha entrado.' : 'Tu mesa ha cambiado: este envío no ha entrado.';
+          const ok = await cargar(txt); if (ok !== true) pintarFallo(ok); return;
+        }
+        if (r.status === 401) { pedirCodigo(T.codigoMalo); return; }
+        boton.disabled = false; msg.className = 'nota caja'; msg.textContent = textoFallo(r);
+      });
+      return el('section', { class: 'envio-bloque', 'aria-labelledby': 't-form' }, el('h2', { id: 't-form' }, e ? 'Cambiar mi resultado' : 'Enviar el resultado'), form);
+    }
+
+    pedirCodigo();
+  }
+
+  raiz.document.addEventListener('resultado-listo', (ev) => { pantalla(ev.detail); });
+})(typeof window !== 'undefined' ? window : globalThis);

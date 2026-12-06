@@ -1,0 +1,21 @@
+/* Pantalla del jugador (resultado.html). Con 320 px de ancho nada se corta: todo en una columna y los textos largos se parten. */
+.envio-bloque { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); padding: 16px; margin: 0 0 14px; max-width: 460px; overflow-wrap: anywhere; }
+.envio-bloque h2 { margin: 0 0 8px; font-size: 1.2rem; }
+.envio-bloque label { display: block; font-weight: 700; margin: 12px 0 4px; }
+.envio-bloque label.opcion { display: flex; }
+.envio-bloque .opcion { font-weight: 400; margin: 0; padding: 8px 0; }
+.envio-bloque .opcion input { width: 22px; height: 22px; margin: 0; }
+.envio-bloque fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.envio-bloque legend { font-weight: 700; padding: 0; margin: 0 0 4px; }
+.envio-bloque p { margin: 0 0 8px; }
+.envio-bloque p.nota { margin-bottom: 8px; }
+.campo-codigo, .campo-tantos { box-sizing: border-box; width: 100%; padding: 12px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); color: var(--tinta); font: inherit; font-size: 1.2rem; }
+.campo-codigo { text-transform: uppercase; letter-spacing: .12em; }
+.tantos { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; margin-top: 8px; }
+.envio-datos { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.envio-datos dt { color: var(--tinta2); }
+.envio-datos dd { margin: 0; font-weight: 700; min-width: 0; }
+.envio-res { font-weight: 700; }
+#app > .aviso, #app > .vacio, #app > .acciones { max-width: 460px; box-sizing: border-box; overflow-wrap: anywhere; }
+#app > .aviso { margin: 0 0 12px; }
+#app .acciones .boton { min-height: 44px; }

@@ -193,7 +193,18 @@ Un token filtrado da acceso de escritura a la web y a los borradores privados. N
 6. Mira el registro de seguridad de la cuenta (Settings, Security log) por si se ha usado en algo más.
 7. Si alguien tocó `assets/` o las páginas, da la contraseña de la web por perdida: cámbiala cuando todo esté restaurado.
 
-**`intermediario/`** es el código de un servicio aparte (Cloudflare Workers y D1 en la UE) para que los jugadores del Súper Prestigio envíen el resultado de su mesa; aún no está desplegado ni lo usa la web, no ve resultados, nombres ni códigos de persona (solo sobres cifrados y marcas opacas), de la IP solo guarda una huella con clave secreta (se borra a las 24 h y puede durar hasta 48 h) y ningún secreto entra aquí nunca (ver `intermediario/DESPLIEGUE.md`).
+**`intermediario/`** es el código de un servicio aparte (Cloudflare Workers y D1 en la UE) para que los jugadores del Súper Prestigio envíen el resultado de su mesa; aún no está desplegado y solo lo usa `resultado.html` (ver «La pantalla del jugador»), no ve resultados, nombres ni códigos de persona (solo sobres cifrados y marcas opacas), de la IP solo guarda una huella con clave secreta (se borra a las 24 h y puede durar hasta 48 h) y ningún secreto entra aquí nunca (ver `intermediario/DESPLIEGUE.md`).
+
+### La pantalla del jugador (`resultado.html`, `assets/envios.js`)
+
+Es la única página que habla con el intermediario, y por eso la única con otra CSP (ver «Qué protege el sitio»). Está detrás de la contraseña de la web, como las demás, y no está enlazada desde ninguna otra: la mesa da el enlace `resultado.html?t=<id del campeonato>`.
+
+- El jugador entra con su código personal de envío (2 letras y 4 cifras, la última de control; distinto del código de persona). El navegador comprueba la cifra antes de enviar: un código mal escrito no sale. Con un código que no existe, el servidor y la pantalla dicen lo mismo que con uno mal escrito.
+- Lo que sale hacia el intermediario, siempre por `POST` y con el código solo en el cuerpo (nunca en la dirección): el código, el grupo y la mesa, un sobre cifrado y una marca. El resultado no sale en claro. El sobre y la marca los calcula el navegador con una clave de envíos (`K_env`) que `assets/envios.js` deriva con HKDF de la clave de la web (la que ya guarda `cifra.js`), así que el intermediario no la ve y quien no tiene la contraseña de la web no puede abrir un sobre. Si se cambia la contraseña de la web, `K_env` cambia: los envíos hechos antes ya no se abren con la clave nueva.
+- La pantalla no guarda nada: ni el código, ni el resultado, ni un nombre; no usa `localStorage`, `sessionStorage`, cookies ni la caché. El código vive en una variable mientras la página está abierta y se borra al pulsar «Usar otro código».
+- Solo enseña la mesa de ese jugador (su pareja y la contraria, con el nombre corto que ya sale en la web) y su propio envío. Nada de otras mesas, de los envíos de la otra pareja ni de sus códigos.
+- Si el intermediario no responde o está en pausa, dice que se avise al árbitro y la web sigue igual; el árbitro sube el resultado como siempre.
+- `pruebas/probar_resultado.cjs` la prueba en un navegador contra un intermediario simulado en la propia prueba (nunca la red real), a 320 px y a 1000 px, `probar_envios.cjs` comprueba el código de control contra el del servidor y el formato del sobre y de la marca, y `probar_seguridad.cjs` lo de la CSP, el único `fetch` y que no se guarda nada.
 
 ## Revisar cuando cambie algo
 

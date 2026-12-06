@@ -1,0 +1,341 @@
+// resultado.html (pantalla del jugador) en un navegador de verdad, contra un intermediario SIMULADO aquí mismo (page.route): nunca se llama a la red real.
+// Datos y códigos inventados. El intermediario simulado hace lo que dice intermediario/API.md: exige el cuerpo exacto, comprueba el sobre y la marca con la clave de envíos,
+// guarda un envío por mesa y jugador, calcula el estado y devuelve los mismos errores. Uso: node pruebas/probar_resultado.cjs [url-base, por defecto http://localhost:8765]
+const assert = require('assert');
+const crypto = require('crypto');
+const fs = require('fs'), path = require('path');
+const { pathToFileURL } = require('url');
+const { chromium } = require('playwright');
+const K = require('./cripto_prueba.cjs');
+const base = process.argv[2] || 'http://localhost:8765';
+const T = 'sp-envios-prueba', J = 3, SERVIDOR = (/<meta name="intermediario" content="([^"]*)">/.exec(fs.readFileSync(path.join(__dirname, '../resultado.html'), 'utf8')) || [])[1];
+let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
+
+// ---------- el campeonato inventado (lo que publicaría la web) ----------
+const NOMBRES = { 1: 'Ferrer-Mas', 2: 'Roig-Sanz', 3: 'Tormo-Ibáñez', 4: 'Llopis-Cano', 5: 'Bosch-Mira', 6: 'Soler-Vidal', 7: 'Pastor-Nadal', 8: 'Grau-Serra', 9: 'Fernández-de-la-Vega-y-Montesinos-de-Alcántara' };
+const mesa = (grupo, n, izq, dcha, estado = 'pendiente') => ({ grupo, mesa: n, mesa_grupo: n, izq: [izq], dcha: [dcha], estado, ausentes: [], p_izq: estado === 'jugada' ? 2 : null, p_dcha: estado === 'jugada' ? 0 : null, t_izq: estado === 'jugada' ? 600 : null, t_dcha: estado === 'jugada' ? 410 : null });
+const datos = (o = {}) => ({
+  version: '1.1', publicado: '2026-12-06T10:00:00Z', jornadas: [], sustituciones: [], clasificacion: [],
+  torneo: { id: T, nombre: 'CAMPEONATO DE PRUEBA DE ENVÍOS', tipo: 'sp', temporada: '2026-27', n_jornadas: 14, estado: 'en_juego', hay_b: true, jornada_b: 2, n_b: 4 },
+  jornada: { numero: J, completa: false, mesas_pendientes: 4, sorteo: null, sin_sortear: false, emparejamiento: 'fijado', plazo_desde: '2026-12-01', plazo_hasta: '2026-12-14' },
+  participantes: Object.entries(NOMBRES).map(([id, corto]) => ({ id: +id, corto, j1_nombre: 'Uno', j1_apellido1: 'Inventado', grupo: +id >= 5 ? 'B' : 'A', zona: null, ret: false, ret_desde: null })),
+  emparejamientos: [mesa('A', 1, 1, 2), mesa('A', 2, 3, 4), mesa('B', 1, 5, 6), mesa('B', 2, 7, 8, 'jugada'), mesa('B', 3, 9, 8)],
+  ...o });
+
+// ---------- el intermediario simulado ----------
+const kEnv = Buffer.from(crypto.hkdfSync('sha256', K.clavePrueba(), 'tumesa-envios-v1', 'envios|' + T, 32));
+const hmac16 = (t) => crypto.createHmac('sha256', kEnv).update(t).digest().subarray(0, 16).toString('base64url');
+const sellos = {};
+async function mundo() {
+  const { nuevo, esCodigo } = await import(pathToFileURL(path.join(__dirname, '../intermediario/src/codigo.js')).href);
+  const gente = { P1: ['A', '1', 'i'], P2: ['A', '1', 'd'], P3: ['A', '2', 'i'], P4: ['A', '2', 'd'], P5: ['B', '1', 'i'], P6: ['B', '1', 'd'], P7: ['B', '2', 'i'], P8: ['B', '2', 'd'], P9: null, P10: ['B', '3', 'i'] };
+  const w = { personas: {}, envios: new Map(), reclamaciones: new Map(), jornada: 'abierta', pausa: false, caido: false, peticiones: [], tarda: 0, esCodigo, nuevo };
+  for (const [n, m] of Object.entries(gente)) { const codigo = nuevo(); w.personas[n] = { codigo, sello: sellos[n] || (sellos[n] = crypto.randomBytes(16).toString('base64url')), mesa: m }; }
+  const porCodigo = (c) => Object.values(w.personas).find((p) => p.codigo === c);
+  const clave = (p, g, m) => `${J}|${g}|${m}|${p.sello}`;
+  const oficial = (e) => e && (e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada'));
+  w.recalcular = (g, m) => {
+    const fs_ = [...w.envios.entries()].filter(([k, e]) => e.grupo === g && e.mesa === m && e.estado !== 'descartado').map(([, e]) => e);
+    const marcas = new Set(fs_.map((e) => e.marca)), lados = new Set(fs_.map((e) => e.lado));
+    for (const e of fs_) if (e.estado === 'revision' || e.estado === 'provisional') {
+      const bien_ = marcas.size === 1 && lados.size === 2;
+      e.estado = bien_ ? 'provisional' : 'revision'; e.motivo = bien_ ? null : marcas.size > 1 ? 'discrepancia' : 'falta_pareja';
+    }
+  };
+  w.de = (n) => w.envios.get(clave(w.personas[n], ...w.personas[n].mesa.slice(0, 2)));
+  w.abrirSobre = (e) => { // lo que haría la web: descifrar con la clave de envíos, comprobar la marca y el AAD
+    const c = Buffer.from(e.sobre.ct, 'base64'), d = crypto.createDecipheriv('aes-256-gcm', kEnv, Buffer.from(e.sobre.iv, 'base64'));
+    d.setAAD(Buffer.from(`${T}|${J}|${e.grupo}|${e.mesa}|${e.sello}`)); d.setAuthTag(c.subarray(c.length - 16));
+    const res = Buffer.concat([d.update(c.subarray(0, c.length - 16)), d.final()]).toString();
+    assert.strictEqual(hmac16(`m|${T}|${J}|${e.grupo}|${e.mesa}|${res}`), e.marca, 'la marca no recalcula');
+    return res;
+  };
+  w.atender = async (route) => {
+    const r = route.request(), cors = { 'access-control-allow-origin': new URL(base).origin, 'access-control-allow-headers': 'Content-Type', 'access-control-allow-methods': 'POST', vary: 'Origin' };
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (status, cuerpo) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, body: JSON.stringify(cuerpo) });
+    const err = (status, error, extra = {}) => json(status, { error, mensaje: error, ...extra });
+    const url = new URL(r.url()), cab = await r.allHeaders(), cuerpo = r.postData();
+    w.peticiones.push({ metodo: r.method(), url: r.url(), ruta: url.pathname + url.search, cab, cuerpo });
+    if (w.tarda) await new Promise((x) => setTimeout(x, w.tarda));
+    if (w.caido === 'abortar') return route.abort('failed');
+    if (w.caido) return json(w.caido, { error: 'error_interno', mensaje: 'Error interno' });
+    const m = new RegExp(`^/v1/t/${T}/j/(\\d+)/(yo|envio)$`).exec(url.pathname);
+    assert(m && r.method() === 'POST' && +m[1] === J, 'ruta inesperada: ' + r.method() + ' ' + url.pathname);
+    assert(/^application\/json/.test(cab['content-type']) && !cab.cookie && !cab.authorization, 'cabeceras');
+    let b; try { b = JSON.parse(cuerpo); } catch (e) { return err(400, 'peticion_invalida'); }
+    const claves = Object.keys(b).sort().join();
+    if (m[2] === 'yo') assert.strictEqual(claves, 'codigo', 'cuerpo de /yo'); else assert.strictEqual(claves, 'codigo,grupo,marca,mesa,sobre,version', 'cuerpo de /envio');
+    if (w.pausa) return err(503, 'entrada_en_pausa');
+    const p = typeof b.codigo === 'string' && /^[A-Z]{2}\d{4}$/.test(b.codigo) ? porCodigo(b.codigo) : null;
+    if (!p) return err(401, 'codigo_no_valido');
+    const [g, mm, lado] = p.mesa || [null, null, null], e = p.mesa ? w.envios.get(clave(p, g, mm)) : null, rec = p.mesa ? w.reclamaciones.get(clave(p, g, mm)) : null;
+    if (m[2] === 'yo') {
+      const v = rec ? { version: e.version, sobre: rec.sobre, marca: rec.marca, estado: rec.estado, motivo: rec.motivo, hora: rec.hora, reclamacion: true }
+        : e ? { version: e.version, sobre: e.sobre, marca: e.marca, estado: e.estado, motivo: e.motivo, hora: e.hora, reclamacion: false } : null;
+      return json(200, { jornada: w.jornada, sello: p.sello, grupo: g, mesa: mm, lado, envio: v });
+    }
+    if (w.limiteDiario) return err(429, 'limite_diario');
+    assert(typeof b.mesa === 'string' && typeof b.grupo === 'string' && Number.isInteger(b.version), 'tipos del envío');
+    assert(Object.keys(b.sobre).sort().join() === 'ct,iv,v' && b.sobre.v === 1 && /^[A-Za-z0-9+/]{16}$/.test(b.sobre.iv) && b.sobre.ct.length % 4 === 0 && b.sobre.ct.length >= 24 && Buffer.byteLength(JSON.stringify(b.sobre)) <= 1024, 'sobre mal formado');
+    assert(/^[A-Za-z0-9_-]{22}$/.test(b.marca), 'marca mal formada');
+    if (w.jornada === 'sin_abrir') return err(409, 'jornada_no_abierta');
+    if (w.jornada === 'cerrada') return err(409, 'jornada_cerrada');
+    if (!p.mesa || b.grupo !== g || b.mesa !== mm) return err(403, 'mesa_ajena');
+    const vigente = e ? e.version : 0;
+    if (b.version !== vigente) return err(409, 'version_vieja', { version_vigente: vigente });
+    const nuevoEnvio = { grupo: g, mesa: mm, lado, sello: p.sello, sobre: b.sobre, marca: b.marca, hora: Date.UTC(2026, 11, 6, 10, 30), version: vigente + 1 };
+    w.abrirSobre(nuevoEnvio);   // tiene que abrirse con la clave de envíos y su marca tiene que recalcular
+    if (oficial(e)) {
+      w.reclamaciones.set(clave(p, g, mm), { sobre: b.sobre, marca: b.marca, estado: 'revision', motivo: 'reclamacion', hora: nuevoEnvio.hora }); e.version += 1;
+      return json(200, { version: e.version, estado: 'revision', motivo: 'reclamacion', lado });
+    }
+    w.envios.set(clave(p, g, mm), { ...nuevoEnvio, estado: 'revision', motivo: 'falta_pareja' });
+    w.recalcular(g, mm);
+    const f = w.envios.get(clave(p, g, mm));
+    return json(200, { version: f.version, estado: f.estado, motivo: f.motivo, lado });
+  };
+  return w;
+}
+
+// ---------- el navegador ----------
+const ANCHO = 320;
+async function abrirPagina(b, w, { datosActual = datos(), ancho = ANCHO, conClave = true, url = `resultado.html?t=${T}&d=datos/_prueba` } = {}) {
+  const ctx = await b.newContext({ viewport: { width: ancho, height: 700 }, acceptDownloads: true });
+  if (conClave) await K.recordarPrueba(ctx);
+  const pg = await ctx.newPage(), r = { ctx, pg, malos: [], externas: [] };
+  pg.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && r.malos.push(m.text()));
+  pg.on('pageerror', (e) => r.malos.push(e.message));
+  pg.on('request', (q) => { const u = new URL(q.url()); if (!['data:', 'blob:'].includes(u.protocol) && u.origin !== new URL(base).origin && u.origin !== SERVIDOR) r.externas.push(q.url()); });
+  await pg.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); });
+  await pg.route(`**/datos/_prueba/${T}/actual.json*`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(K.cifrar(K.clavePrueba(), JSON.stringify(datosActual))) }));
+  await pg.route(`${SERVIDOR}/**`, (rt) => w.atender(rt));
+  await pg.goto(`${base}/${url}`);
+  r.cerrar = async () => { assert.deepStrictEqual([await pg.evaluate(() => window.__csp), r.malos, r.externas], [[], [], []], 'CSP, consola y peticiones externas'); await ctx.close(); };
+  return r;
+}
+const texto = (pg) => pg.locator('main').innerText();
+async function entrar(pg, codigo) { await pg.fill('#codigo', codigo); await pg.click('#form-codigo button[type=submit]'); }
+// A 320 px nada se sale ni se corta: ninguna caja pasa del ancho, y ningún texto queda recortado.
+async function sinCortes(pg, donde) {
+  const m = await pg.evaluate(() => {
+    const ancho = window.innerWidth, malos = [];
+    if (document.documentElement.scrollWidth > ancho) malos.push('scroll horizontal ' + document.documentElement.scrollWidth);
+    for (const e of document.querySelectorAll('header *, main *, footer *')) {
+      const r = e.getBoundingClientRect(); if (!r.width && !r.height) continue;
+      if (r.right > ancho + 0.5 || r.left < -0.5) malos.push(`${e.tagName}.${e.className} sale (${Math.round(r.left)}..${Math.round(r.right)})`);
+      const cs = getComputedStyle(e);
+      if (!['INPUT', 'BUTTON', 'SELECT'].includes(e.tagName) && /hidden|clip/.test(cs.overflowX + cs.overflow) && e.scrollWidth > e.clientWidth + 1) malos.push(`${e.tagName}.${e.className} recorta`);
+    }
+    return malos;
+  });
+  assert.deepStrictEqual(m, [], donde + ': a 320 px se corta algo');
+}
+const radio = (pg, txt) => pg.locator('label.opcion', { hasText: txt }).click();
+async function enviar(pg, partidas, mios, otros) { await radio(pg, partidas); await pg.fill('#tantos-mios', String(mios)); await pg.fill('#tantos-otros', String(otros)); await pg.click('#form-envio button[type=submit]'); }
+const MALO = 'Código no válido. Revisa que lo has escrito bien. Si sigue sin funcionar, pregunta en la mesa de control.';
+const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control.';
+
+(async () => {
+  assert(SERVIDOR && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(SERVIDOR), 'resultado.html no lleva <meta name="intermediario">');
+  const b = await chromium.launch();
+
+  // --- sin emparejamientos: aviso claro, nada que escribir y ninguna petición ---
+  for (const [nombre, d] of [['lista vacía', datos({ emparejamientos: [] })], ['sin sortear', datos({ jornada: { ...datos().jornada, sin_sortear: true } })]]) {
+    const w = await mundo(), p = await abrirPagina(b, w, { datosActual: d });
+    await p.pg.waitForSelector('#app .aviso');
+    const t = await texto(p.pg);
+    assert(/El árbitro todavía no ha publicado los emparejamientos de la jornada 3/.test(t), t);
+    assert.strictEqual(await p.pg.locator('#codigo').count(), 0); assert.deepStrictEqual(w.peticiones, []);
+    await sinCortes(p.pg, 'sin emparejamientos'); await p.cerrar();
+  }
+  bien('sin emparejamientos publicados (lista vacía o sin sortear): aviso claro de que el árbitro aún no los ha publicado, sin formulario y sin ninguna petición');
+
+  // --- sin la contraseña de la web, solo el candado ---
+  { const w = await mundo(), p = await abrirPagina(b, w, { conClave: false }); await p.pg.waitForSelector('#candado #clave');
+    assert.strictEqual(await p.pg.locator('#codigo, #app').count(), 0); assert.deepStrictEqual(w.peticiones, []); await p.cerrar(); }
+  bien('sin la contraseña de la web solo sale el candado: ni formulario del código ni peticiones');
+
+  // --- la pantalla del código: teclado, 320 px, cifra de control ---
+  {
+    const w = await mundo(), p = await abrirPagina(b, w), pg = p.pg;
+    await pg.waitForSelector('#codigo');
+    const c = await pg.locator('#codigo').evaluate((e) => ({ type: e.type, cap: e.getAttribute('autocapitalize'), auto: e.autocomplete, ac: e.getAttribute('autocorrect'), sp: e.getAttribute('spellcheck'), eh: e.getAttribute('enterkeyhint'), max: e.maxLength, lab: e.labels[0] && e.labels[0].textContent }));
+    assert.deepStrictEqual(c, { type: 'text', cap: 'characters', auto: 'off', ac: 'off', sp: 'false', eh: 'go', max: 12, lab: 'Tu código personal' });
+    assert.strictEqual(await pg.locator('#codigo').evaluate((e) => getComputedStyle(e).textTransform), 'uppercase');
+    assert.strictEqual(await pg.evaluate(() => document.activeElement.id), 'codigo', 'el cursor ya está en el código');
+    assert(/dos letras y cuatro cifras/.test(await texto(pg)) && /mayúsculas y minúsculas/.test(await texto(pg)));
+    await sinCortes(pg, 'pantalla del código');
+    // cifra de control mala: no sale ninguna petición
+    const p1 = w.personas.P1.codigo, malo = p1.slice(0, 5) + String((+p1[5] + 1) % 10);
+    assert(!w.esCodigo(malo));
+    await entrar(pg, malo); await pg.waitForFunction((m) => document.querySelector('#codigo-msg').textContent === m, MALO);
+    assert.deepStrictEqual(w.peticiones, [], 'un código mal escrito no sale del navegador');
+    for (const t of ['', 'AB12', 'ab 12 3', 'AI1234', '123456']) { await entrar(pg, t); assert.strictEqual(await pg.locator('#codigo-msg').textContent(), MALO, t); }
+    assert.deepStrictEqual(w.peticiones, []);
+    // con la forma y la cifra bien pero que no existe: sale una petición y el mensaje es EXACTAMENTE el mismo
+    let ajeno; do ajeno = w.nuevo(); while (Object.values(w.personas).some((x) => x.codigo === ajeno));
+    await entrar(pg, ajeno); await pg.waitForFunction(() => document.querySelector('#codigo-msg').textContent.startsWith('Código no válido'));
+    assert.strictEqual(await pg.locator('#codigo-msg').textContent(), MALO);
+    assert.strictEqual(w.peticiones.length, 1);
+    await sinCortes(pg, 'código no válido');
+    await p.cerrar();
+  }
+  bien('código: teclado adecuado (texto, mayúsculas, sin autocorrección), 320 px sin cortes; cifra de control mala y textos raros no salen del navegador; uno que no existe da exactamente el mismo mensaje');
+
+  // --- entrar (minúsculas, espacios), ver mi partida y nada de otras personas ---
+  const w = await mundo();
+  w.envios.set(`${J}|A|1|${w.personas.P2.sello}`, { grupo: 'A', mesa: '1', lado: 'd', sello: w.personas.P2.sello, sobre: { v: 1, iv: 'AAAAAAAAAAAAAAAA', ct: 'x'.repeat(40) }, marca: 'A'.repeat(22), hora: 1, version: 1, estado: 'revision', motivo: 'falta_pareja' });   // un envío de la otra pareja ya hecho (que esta pantalla no debe enseñar)
+  w.envios.get(`${J}|A|1|${w.personas.P2.sello}`).sobre = (() => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', kEnv, iv); c.setAAD(Buffer.from(`${T}|${J}|A|1|${w.personas.P2.sello}`)); const ct = Buffer.concat([c.update('J|0-2|555-777'), c.final(), c.getAuthTag()]); return { v: 1, iv: iv.toString('base64'), ct: ct.toString('base64') }; })();
+  w.envios.get(`${J}|A|1|${w.personas.P2.sello}`).marca = hmac16(`m|${T}|${J}|A|1|J|0-2|555-777`);
+  const p = await abrirPagina(b, w), pg = p.pg;
+  const antes = await pg.evaluate(() => [Object.keys(localStorage).sort(), Object.keys(sessionStorage), document.cookie]);
+  const c1 = w.personas.P1.codigo, escrito = ' ' + c1.slice(0, 2).toLowerCase() + '-' + c1.slice(2) + ' ';
+  await pg.waitForSelector('#codigo'); await entrar(pg, escrito); await pg.waitForSelector('#t-mesa');
+  assert.strictEqual(w.peticiones.length, 1);
+  const q = w.peticiones[0];
+  assert.deepStrictEqual([q.metodo, new URL(q.url).origin + new URL(q.url).pathname, JSON.parse(q.cuerpo)], ['POST', `${SERVIDOR}/v1/t/${T}/j/${J}/yo`, { codigo: c1 }]);
+  assert(!q.url.toLowerCase().includes(c1.toLowerCase()) && !q.cab.cookie && !q.cab.authorization && q.cab.referer === undefined, 'el código va en el cuerpo, nunca en la dirección; sin cookies, sin Authorization, sin Referer');
+  let t = await texto(pg);
+  assert(/Tu partida/.test(t) && /Jornada\s+3/.test(t) && /A, mesa 1/.test(t) && /Tu pareja\s+Ferrer-Mas/.test(t) && /Contra\s+Roig-Sanz/.test(t), t);
+  for (const ajeno of ['Tormo-Ibáñez', 'Llopis-Cano', 'Bosch-Mira', 'Soler-Vidal', 'Pastor-Nadal', 'Grau-Serra', 'Fernández', '555', '777']) assert(!t.includes(ajeno), 'sale algo de otra persona: ' + ajeno);
+  assert(!(await pg.content()).includes(w.personas.P2.sello) && !(await pg.content()).includes(c1), 'ni el sello de otro ni el código quedan en la página');
+  assert.strictEqual(await pg.locator('#codigo').count(), 0);
+  assert(await pg.locator('#form-envio').count() === 1 && /Enviar el resultado/.test(t));
+  await sinCortes(pg, 'mi partida y el formulario'); bien('código en minúsculas con guion y espacios: sale POST /yo con el código solo en el cuerpo; muestra mi pareja, mi mesa y el grupo, y nada de otras mesas ni de la otra pareja (ni su envío)');
+
+  // --- enviar, ver el estado, modificar: un solo envío que sustituye al anterior ---
+  await enviar(pg, 'Ganamos 2 a 1', 640, 590);
+  await pg.waitForSelector('#t-envio');
+  assert.strictEqual(w.peticiones.length, 3, 'yo, envio, yo');
+  const e1 = JSON.parse(w.peticiones[1].cuerpo);
+  assert.deepStrictEqual([e1.codigo, e1.grupo, e1.mesa, e1.version, Object.keys(e1).sort().join()], [c1, 'A', '1', 0, 'codigo,grupo,marca,mesa,sobre,version']);
+  assert(!w.peticiones[1].cuerpo.includes('640') && !w.peticiones[1].cuerpo.includes('J|'), 'el resultado no sale en claro');
+  assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-1|640-590');
+  t = await texto(pg);
+  assert(/Enviado\./.test(t) && /Lo que has enviado/.test(t) && /Partidas: tu pareja 2, la otra pareja 1\./.test(t) && /Tantos: tu pareja 640, la otra pareja 590\./.test(t) && /EN REVISIÓN/i.test(t) && /Lo enviado por las dos parejas no coincide\. El árbitro lo revisará/.test(t), t);   // la otra pareja ya había enviado otra cosa
+  assert(/Enviado el 06\/12\/2026/.test(t) && /Cambiar mi resultado/.test(t));
+  assert(!t.includes('555') && !t.includes('777'), 'ni siquiera con el envío hecho sale lo de la otra pareja');
+  assert.strictEqual(await pg.locator('input[name=partidas]:checked').evaluate((e) => e.value), '2-1');
+  assert.deepStrictEqual(await pg.evaluate(() => [document.querySelector('#tantos-mios').value, document.querySelector('#tantos-otros').value]), ['640', '590']);
+  await sinCortes(pg, 'envío hecho');
+  await enviar(pg, 'Perdimos 1 a 2', 500, 600); await pg.waitForFunction(() => /tu pareja 1, la otra pareja 2/.test(document.body.innerText));
+  const e2 = JSON.parse(w.peticiones[3].cuerpo); assert.strictEqual(e2.version, 1, 'el segundo envío lleva la versión del primero');
+  assert.strictEqual([...w.envios.values()].filter((e) => e.sello === w.personas.P1.sello).length, 1, 'un solo envío por mesa y jugador');
+  assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|1-2|500-600'); assert.strictEqual(w.de('P1').version, 2);
+  assert(/Tantos: tu pareja 500, la otra pareja 600/.test(await texto(pg)));
+  bien('un envío por mesa y jugador: el segundo sustituye al primero (versión 1 → 2), se ve lo enviado con su estado y el resultado nunca sale en claro (el simulado abre el sobre y recalcula la marca)');
+
+  // --- los estados, vistos desde mi lado; discrepancia y provisional sin ver nada de la otra pareja ---
+  const actualizar = async (pg_) => { await pg_.click('button:has-text("Actualizar")'); await pg_.waitForTimeout(150); };
+  assert(/El árbitro lo revisará|Lo enviado por las dos parejas no coincide/.test(await texto(pg)), 'el envío de la otra pareja (0-2, 555-777) no coincide con el mío');
+  assert(/no coincide/.test(await texto(pg)) && /EN REVISIÓN/i.test(await texto(pg)));
+  // la otra pareja corrige y manda lo mismo que yo (J|1-2|500-600 visto de izquierda a derecha)
+  Object.assign(w.de('P2'), { marca: hmac16(`m|${T}|${J}|A|1|J|1-2|500-600`), sobre: (() => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', kEnv, iv); c.setAAD(Buffer.from(`${T}|${J}|A|1|${w.personas.P2.sello}`)); const ct = Buffer.concat([c.update('J|1-2|500-600'), c.final(), c.getAuthTag()]); return { v: 1, iv: iv.toString('base64'), ct: ct.toString('base64') }; })() });
+  w.recalcular('A', '1'); await actualizar(pg);
+  t = await texto(pg); assert(/PROVISIONAL/i.test(t) && /Coincide con lo que ha enviado la otra pareja\. El árbitro todavía tiene que confirmarlo/.test(t), t);
+  for (const [estado, motivo, reclamacion, busca, etq] of [
+    ['aceptado', null, false, /El árbitro ha aceptado este resultado/, 'Aceptado'],
+    ['descartado', 'Tantos mal sumados: repetid la cuenta', false, /El árbitro ha descartado este envío\. El árbitro dice: «Tantos mal sumados: repetid la cuenta»/, 'Descartado'],
+    ['descartado', 'lista_cambiada', false, /La lista de mesas ha cambiado y este envío ya no vale/, 'Descartado'],
+    ['revision', 'discrepancia', false, /Lo enviado por las dos parejas no coincide/, 'En revisión'],
+    ['revision', 'Esperando el acta de la mesa', false, /El árbitro lo está revisando\. El árbitro dice: «Esperando el acta de la mesa»/, 'En revisión']]) {
+    Object.assign(w.de('P1'), { estado, motivo }); await actualizar(pg); t = await texto(pg);
+    assert(busca.test(t) && new RegExp(etq, 'i').test(t), `${estado}/${motivo}: ${t}`);
+    await sinCortes(pg, `estado ${estado}/${motivo}`);
+  }
+  Object.assign(w.de('P1'), { estado: 'descartado', motivo: 'Y'.repeat(120) }); await actualizar(pg); await sinCortes(pg, 'motivo de 120 caracteres del árbitro');
+  bien('estados que ve el jugador: en revisión (falta la otra pareja, discrepancia, motivo del árbitro), provisional, aceptado y descartado (con su motivo o por cambio de lista); con un motivo largo del árbitro, a 320 px no se corta');
+
+  // --- ya decidido por el árbitro: un envío nuevo es una reclamación ---
+  Object.assign(w.de('P1'), { estado: 'aceptado', motivo: null }); await actualizar(pg);
+  assert(/Este resultado ya lo ha decidido el árbitro\. Si envías otro, queda como reclamación/.test(await texto(pg)));
+  await enviar(pg, 'Perdimos 0 a 2', 300, 700); await pg.waitForSelector('#t-envio:has-text("Tu reclamación")');
+  t = await texto(pg); assert(/Es una reclamación\. El árbitro la decidirá; mientras tanto, lo oficial no cambia/.test(t) && /Tantos: tu pareja 300, la otra pareja 700/.test(t), t);
+  assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|1-2|500-600', 'lo oficial no cambia'); assert.strictEqual(w.abrirSobre({ ...w.de('P1'), ...w.reclamaciones.get(`${J}|A|1|${w.personas.P1.sello}`) }), 'J|0-2|300-700');
+  w.reclamaciones.get(`${J}|A|1|${w.personas.P1.sello}`).estado = 'aceptado'; await actualizar(pg);
+  assert(/Tu reclamación está aceptada/.test(await texto(pg)));
+  bien('si lo anterior ya lo decidió el árbitro, avisa antes de enviar y el envío nuevo queda como reclamación (lo oficial no cambia), con su estado');
+
+  // --- versión vieja (cambió desde otro dispositivo), jornada cerrada, sin abrir ---
+  w.reclamaciones.clear(); Object.assign(w.de('P1'), { estado: 'revision', motivo: 'falta_pareja' }); await actualizar(pg);
+  const visto = w.de('P1').version; w.de('P1').version += 3;   // otro móvil del mismo jugador lo cambió mientras tanto
+  await enviar(pg, 'Ganamos 2 a 0', 600, 100);
+  await pg.waitForSelector('#app .aviso:has-text("había cambiado desde otro sitio")');
+  assert.strictEqual(JSON.parse(w.peticiones[w.peticiones.length - 2].cuerpo).version, visto, 'se mandó la versión que se había visto');
+  assert(/Tantos: tu pareja 500, la otra pareja 600/.test(await texto(pg)), 'se vuelve a leer lo que hay y no se reenvía solo');
+  w.jornada = 'cerrada'; await actualizar(pg); t = await texto(pg);
+  assert(/El árbitro ha cerrado esta jornada y ya no se puede cambiar nada desde aquí/.test(t) && /Lo que has enviado/.test(t) && await pg.locator('#form-envio').count() === 0, t);
+  w.jornada = 'sin_abrir'; await actualizar(pg); t = await texto(pg);
+  assert(/El árbitro todavía no ha abierto los envíos de la jornada 3/.test(t) && await pg.locator('#form-envio').count() === 0, t);
+  w.jornada = 'abierta'; await actualizar(pg);
+  bien('versión vieja: avisa, vuelve a leer y no reenvía solo; jornada cerrada o sin abrir: sin formulario y con la explicación');
+
+  // --- errores de red, del servidor, límites y pausa (con el mismo mensaje para todos) ---
+  const fallo = async (pg_) => { await actualizar(pg_); return texto(pg_); };
+  w.caido = 'abortar'; t = await fallo(pg); assert(/Ahora mismo no se puede enviar desde aquí\. La web sigue funcionando\. Avisa al árbitro y dale el resultado/.test(t), t);
+  assert(await pg.locator('header').isVisible() && await pg.locator('.pie').isVisible(), 'la web sigue ahí'); await sinCortes(pg, 'intermediario caído');
+  w.caido = 500; t = await fallo(pg); assert(/Avisa al árbitro y dale el resultado/.test(t), t);
+  w.caido = 0; w.pausa = true; t = await fallo(pg); assert(t.includes(PAUSA) && !/Código no válido/.test(t), t);
+  await sinCortes(pg, 'pausa');
+  w.pausa = false; await actualizar(pg);
+  w.limiteDiario = true; await enviar(pg, 'Ganamos 2 a 0', 600, 100); await pg.waitForSelector('#form-envio .caja:has-text("Has enviado demasiadas veces hoy")'); w.limiteDiario = false;
+  w.caido = 'abortar'; await enviar(pg, 'Ganamos 2 a 0', 600, 100); await pg.waitForSelector('#form-envio .caja:has-text("Avisa al árbitro y dale el resultado")');
+  assert(await pg.locator('#form-envio button[type=submit]').isEnabled(), 'se puede volver a intentar'); w.caido = 0;
+  bien('intermediario caído (sin respuesta o con error): la web sigue y dice que se avise al árbitro; pausa (503): el mismo mensaje de siempre; límite diario: lo dice; el botón no se queda bloqueado');
+  // el mensaje de pausa es el mismo con un código bueno y con uno que no existe (no distingue causas)
+  { const w2 = await mundo(); w2.pausa = true; const p2 = await abrirPagina(b, w2); await p2.pg.waitForSelector('#codigo');
+    await entrar(p2.pg, w2.personas.P1.codigo); await p2.pg.waitForFunction(() => /pausa/.test(document.querySelector('#codigo-msg').textContent)); const bueno = await p2.pg.locator('#codigo-msg').textContent();
+    let aj; do aj = w2.nuevo(); while (Object.values(w2.personas).some((x) => x.codigo === aj));
+    await entrar(p2.pg, aj); await p2.pg.waitForFunction(() => /pausa/.test(document.querySelector('#codigo-msg').textContent)); assert.strictEqual(await p2.pg.locator('#codigo-msg').textContent(), bueno); assert.strictEqual(bueno, PAUSA);
+    await p2.cerrar(); }
+  bien('pausa de la entrada: un código bueno y uno que no existe reciben exactamente el mismo mensaje');
+  { const w3 = await mundo(); w3.caido = 'abortar'; const p3 = await abrirPagina(b, w3); await p3.pg.waitForSelector('#codigo'); await entrar(p3.pg, w3.personas.P1.codigo);
+    await p3.pg.waitForFunction(() => /Avisa al árbitro/.test(document.querySelector('#codigo-msg').textContent)); await sinCortes(p3.pg, 'caído al entrar');
+    w3.caido = 0; await p3.pg.click('#form-codigo button[type=submit]'); await p3.pg.waitForSelector('#t-mesa'); await p3.cerrar(); }
+  bien('si el intermediario no responde al entrar, lo dice y al volver a probar entra');
+
+  // --- otras situaciones de la partida ---
+  for (const [quien, esperado, formulario] of [['P9', /Tu código es correcto, pero no estás en ninguna mesa de la jornada 3\. Avisa al árbitro\./, 0], ['P7', /Esta partida ya tiene resultado en la web\. Si no es correcto, díselo al árbitro\./, 0], ['P10', /Tu pareja\s+Fernández-de-la-Vega-y-Montesinos-de-Alcántara/, 1]]) {
+    const w4 = await mundo(), p4 = await abrirPagina(b, w4); await p4.pg.waitForSelector('#codigo'); await entrar(p4.pg, w4.personas[quien].codigo); await p4.pg.waitForSelector('#app > .acciones');
+    const tt = await texto(p4.pg); assert(esperado.test(tt), quien + ': ' + tt); assert.strictEqual(await p4.pg.locator('#form-envio').count(), formulario, quien);
+    await sinCortes(p4.pg, quien); await p4.cerrar();
+  }
+  { const w5 = await mundo(), d5 = datos(); d5.emparejamientos = d5.emparejamientos.filter((m) => !(m.grupo === 'A' && m.mesa === 1));
+    const p5 = await abrirPagina(b, w5, { datosActual: d5 }); await p5.pg.waitForSelector('#codigo'); await entrar(p5.pg, w5.personas.P1.codigo); await p5.pg.waitForSelector('#app > .acciones');
+    const tt = await texto(p5.pg); assert(/Tu mesa \(grupo A, mesa 1\) no sale en los emparejamientos publicados\. Avisa al árbitro\./.test(tt) && await p5.pg.locator('#form-envio').count() === 0, tt); await p5.cerrar(); }
+  { const w6 = await mundo(), p6 = await abrirPagina(b, w6, { url: `resultado.html?d=datos/_prueba` }); await p6.pg.waitForSelector('#app .aviso'); assert(/Falta el campeonato/.test(await texto(p6.pg))); assert.deepStrictEqual(w6.peticiones, []); await p6.cerrar(); }
+  { const w7 = await mundo(), p7 = await abrirPagina(b, w7, { datosActual: datos({ torneo: { ...datos().torneo, tipo: 'parejas' } }) }); await p7.pg.waitForSelector('#app .aviso'); assert(/todavía no recibe resultados desde aquí/.test(await texto(p7.pg))); await p7.cerrar(); }
+  bien('sin mesa en la jornada, partida que ya tiene resultado, mesa que no sale en lo publicado (nada que enviar), nombres larguísimos a 320 px, sin campeonato en la dirección y campeonato que no es Súper Prestigio');
+
+  // --- «Usar otro código»: no queda nada del anterior; y nada en el navegador ---
+  await pg.click('button:has-text("Usar otro código")'); await pg.waitForSelector('#codigo');
+  assert.strictEqual(await pg.locator('#codigo').inputValue(), '');
+  const contenido = await pg.content(); assert(!contenido.includes(c1) && !contenido.includes(w.personas.P1.sello));
+  await entrar(pg, w.personas.P3.codigo); await pg.waitForSelector('#t-mesa'); t = await texto(pg);
+  assert(/Tu pareja\s+Tormo-Ibáñez/.test(t) && !t.includes('Ferrer-Mas') && !t.includes('Roig-Sanz'), t);
+  const despues = await pg.evaluate(() => [Object.keys(localStorage).sort(), Object.keys(sessionStorage), document.cookie, location.href, document.title]);
+  assert.deepStrictEqual([despues[0], despues[1], despues[2]], antes, 'no se guarda nada nuevo en el navegador');
+  assert(await p.ctx.cookies().then((c) => c.length === 0), 'ninguna cookie');
+  const todo = JSON.stringify(await pg.evaluate(() => [{ ...localStorage }, { ...sessionStorage }]));
+  for (const per of Object.values(w.personas)) assert(!todo.includes(per.codigo) && !despues[3].includes(per.codigo) && !despues[4].includes(per.codigo), 'el código no está ni en el almacenamiento ni en la dirección ni en el título');
+  assert(w.peticiones.every((x) => !x.url.includes(w.personas.P1.codigo) && !x.url.includes('?')), 'ninguna dirección lleva el código ni parámetros');
+  await p.cerrar();
+  bien('«Usar otro código» limpia todo y enseña solo lo del nuevo jugador; no se guarda nada en el navegador (ni almacenamiento, ni cookies, ni el código en la dirección) y sin violaciones de CSP ni peticiones fuera del intermediario simulado');
+
+  // --- escritorio: lo mismo, más ancho ---
+  { const w8 = await mundo(), p8 = await abrirPagina(b, w8, { ancho: 1000 }); await p8.pg.waitForSelector('#codigo'); await entrar(p8.pg, w8.personas.P5.codigo); await p8.pg.waitForSelector('#form-envio');
+    await enviar(p8.pg, 'Ganamos 2 a 0', 600, 400); await p8.pg.waitForSelector('#t-envio'); assert.strictEqual(w8.abrirSobre(w8.de('P5')), 'J|2-0|600-400');
+    assert(/EN REVISIÓN/i.test(await texto(p8.pg)) && /Recibido\. Falta que alguien de la otra pareja envíe su resultado\./.test(await texto(p8.pg))); await sinCortes(p8.pg, 'escritorio');
+    assert(/B, mesa 1/.test(await texto(p8.pg))); await p8.cerrar(); }
+  // la otra pareja (lado derecho) manda el resultado orientado igual: izquierda primero
+  { const w9 = await mundo(), p9 = await abrirPagina(b, w9); await p9.pg.waitForSelector('#codigo'); await entrar(p9.pg, w9.personas.P2.codigo); await p9.pg.waitForSelector('#form-envio');
+    await enviar(p9.pg, 'Ganamos 2 a 1', 700, 650); await p9.pg.waitForSelector('#t-envio');
+    assert.strictEqual(w9.abrirSobre(w9.de('P2')), 'J|1-2|650-700', 'el lado derecho se orienta igual que el izquierdo: izquierda primero');
+    assert(/Partidas: tu pareja 2, la otra pareja 1\./.test(await texto(p9.pg)) && /Tantos: tu pareja 700, la otra pareja 650\./.test(await texto(p9.pg)));
+    await p9.cerrar(); }
+  bien('el resultado va orientado por lados (izquierda primero) venga de quien venga: el lado derecho que gana 2-1 con 700-650 manda J|1-2|650-700 y lo ve como «tu pareja 2, la otra 1»');
+
+  await b.close();
+  console.log(`\n${ok} comprobaciones bien`);
+})().catch((e) => { console.error('FALLA:', e.stack.split('\n').slice(0, 40).join('\n')); process.exit(1); });
