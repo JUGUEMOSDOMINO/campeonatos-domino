@@ -37,20 +37,21 @@ function cacheFalsa(reloj) {
   };
 }
 
-// limiteMinuto = 60 como en wrangler.toml. conCache: usa la caché simulada (por defecto no hay caché, para ver siempre lo último).
-export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase().replace(/[^a-z0-9]/g, 'x'), limiteMinuto = 60, conCache = false } = {}) {
+// limiteMinuto = 60 y limitePublico = 300 como en wrangler.toml. conCache: usa la caché simulada (por defecto no hay caché, para ver siempre lo último).
+export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase().replace(/[^a-z0-9]/g, 'x'), limiteMinuto = 60, limitePublico = 300, conCache = false } = {}) {
   await vaciar();
   const pepper = azarTexto(32), token = azarTexto(32), kEnv = azar(32);
   const reloj = { t: Date.UTC(2026, 11, 6, 10, 0, 0), avanzar(ms) { this.t += ms; } };
   const sql = [];
   const db = { prepare: (s) => { sql.push(s.replace(/\s+/g, ' ').trim()); return env.DB.prepare(s); }, batch: (l) => env.DB.batch(l) };
-  const entorno = { DB: db, LIMITE_RED: limitador(reloj, limiteMinuto, 60000), PEPPER: pepper, HUELLA_TOKEN_ADMIN: await sha256hex(token) };
-  const app = crear({ ahora: () => reloj.t, cache: conCache ? cacheFalsa(reloj) : null });
+  const cache = conCache ? cacheFalsa(reloj) : null;
+  const entorno = { DB: db, LIMITE_RED: limitador(reloj, limiteMinuto, 60000), LIMITE_PUBLICO: limitador(reloj, limitePublico, 60000), PEPPER: pepper, HUELLA_TOKEN_ADMIN: await sha256hex(token) };
+  const app = crear({ ahora: () => reloj.t, cache });
   const clave = await crypto.subtle.importKey('raw', kEnv, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const claveAes = await crypto.subtle.importKey('raw', kEnv, 'AES-GCM', false, ['encrypt', 'decrypt']);
   const hmac16 = async (t) => new Uint8Array(await crypto.subtle.sign('HMAC', clave, enc.encode(t))).slice(0, 16);
 
-  const w = { torneo, pepper, token, reloj, sql, entorno, app, claveAes, kEnv, personas: {} };
+  const w = { torneo, pepper, token, reloj, sql, entorno, app, cache, claveAes, kEnv, personas: {} };
 
   // ---- HTTP ----
   w.llamar = async (metodo, ruta, { cuerpo, crudo, ip = '203.0.113.1', origen = ORIGEN, token: tk, tipo = 'application/json', cabeceras = {} } = {}) => {

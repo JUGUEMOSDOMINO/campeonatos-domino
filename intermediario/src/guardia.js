@@ -6,6 +6,8 @@
 //     Contado con el propio intento, equivale a «se pasa del tope si, con él, hay más de N».
 //   - Si no hay sitio, el código ni se consulta (la consulta lleva el mismo «no hay sitio» dentro) y la respuesta (429 o 503) no dice nada de él.
 //   - Un código bueno no deja fila; un intento rechazado por un tope tampoco (castigarlo más no sirve y alargaría el castigo de quien comparte red).
+//   - Pausa del campeonato (100 fallos desde la última reanudación): solo pasan las redes admitidas (código válido en las últimas 24 h), y cada una puede
+//     fallar 3 veces desde que empezó la pausa. Tope duro (200 fallos en 24 h, reanudar no lo levanta): no pasa nadie, ni con un código bueno.
 // Ningún fallo revela qué códigos existen: código inexistente, revocado o de otro campeonato hacen exactamente el mismo trabajo
 // (una HMAC y el mismo lote) y dan exactamente la misma respuesta.
 import { LIMITES as L } from './limites.js';
@@ -25,9 +27,10 @@ export async function huellaDeRed(c, clase = 'r') {
   c.zona = clase === 'r' ? await huella(c.env.PEPPER, 'z|' + prefijoAmplio(ip)) : null;
 }
 
-// Límite por minuto de Cloudflare (60 por red y clase). Es de MEJOR ESFUERZO: cuenta por ubicación y no es exacto. La garantía son los contadores de D1.
-export async function limitarRed(c) {
-  const r = await c.env.LIMITE_RED.limit({ key: c.red });
+// Límite por minuto de Cloudflare: 60 por red en las rutas de jugador (LIMITE_RED) y 300 en /publico (LIMITE_PUBLICO, aparte). Es de MEJOR ESFUERZO: cuenta
+// por ubicación y no es exacto. La garantía son los contadores de D1. Un rechazo de /publico no apunta nada en D1: no cuenta para ningún otro tope.
+export async function limitarRed(c, limite = 'LIMITE_RED') {
+  const r = await c.env[limite].limit({ key: c.red });
   if (!r.success) throw tope();
 }
 
@@ -36,15 +39,24 @@ const n = (donde, ventana) => `(SELECT COUNT(*) FROM fallos WHERE ${donde} AND h
 // La red (o su zona) ya no tiene sitio. En el panel ?2 es NULL y no hay tope de zona.
 const SIN_SITIO_RED = `(${n('red = ?1', L.horaMs)} >= ${L.fallosHora} OR ${n('red = ?1', L.ventanaMs)} >= ${L.fallosDia} OR (?2 IS NOT NULL AND ${n('zona = ?2', L.ventanaMs)} >= ${L.fallosZonaDia}))`;
 // Fallos del campeonato desde que se reanudó por última vez (reanudar no borra nada: solo marca desde cuándo se cuenta la pausa).
-const FALLOS_PAUSA = `(SELECT COUNT(*) FROM fallos WHERE torneo = ?3 AND hora > MAX(?4 - ${L.ventanaMs}, COALESCE((SELECT reanudado_en FROM torneos WHERE id = ?3), 0)))`;
-// En pausa: el campeonato llegó al tope y esta red no ha usado un código válido de él en las últimas 24 h.
-const EN_PAUSA = `(${FALLOS_PAUSA} >= ${L.globalDia} AND NOT EXISTS (SELECT 1 FROM redes WHERE torneo = ?3 AND red = ?1 AND hora > ?4 - ${L.ventanaMs}))`;
+const FALLOS_PAUSA_DONDE = `torneo = ?3 AND hora > MAX(?4 - ${L.ventanaMs}, COALESCE((SELECT reanudado_en FROM torneos WHERE id = ?3), 0))`;
+const FALLOS_PAUSA = `(SELECT COUNT(*) FROM fallos WHERE ${FALLOS_PAUSA_DONDE})`;
+// Tope duro: los fallos de las últimas 24 h, pase lo que pase con la reanudación. Vale para todos, también para las redes admitidas.
+const TOPE_DURO = `((SELECT COUNT(*) FROM fallos WHERE torneo = ?3 AND hora > ?4 - ${L.ventanaMs}) >= ${L.topeDuroDia})`;
+// La pausa empezó con el fallo número «globalDia» de los que cuentan para ella (orden de apuntado). Los fallos de esta red apuntados DESPUÉS de ese son
+// los que ha hecho durante la pausa; los de antes no cuentan (ya pasaron por los topes por red).
+const FALLOS_DE_MI_RED_EN_PAUSA = `(SELECT COUNT(*) FROM fallos WHERE ${FALLOS_PAUSA_DONDE} AND red = ?1
+  AND rowid > COALESCE((SELECT rowid FROM fallos WHERE ${FALLOS_PAUSA_DONDE} ORDER BY rowid LIMIT 1 OFFSET ${L.globalDia - 1}), 0))`;
+// En pausa (o en el tope duro) no se mira ningún código. Excepción de la pausa: una red que usó un código válido de este campeonato en las últimas 24 h,
+// mientras no haya fallado ya «fallosRedEnPausa» veces desde que empezó la pausa.
+const EN_PAUSA = `(${TOPE_DURO} OR (${FALLOS_PAUSA} >= ${L.globalDia} AND (
+  NOT EXISTS (SELECT 1 FROM redes WHERE torneo = ?3 AND red = ?1 AND hora > ?4 - ${L.ventanaMs}) OR ${FALLOS_DE_MI_RED_EN_PAUSA} >= ${L.fallosRedEnPausa})))`;
 const CODIGO_ACTIVO = `EXISTS (SELECT 1 FROM codigos WHERE huella = ?5 AND estado = 'activo')`;
 
-export async function fallosDelCampeonato(c, torneo) {
-  return (await c.db.prepare(`SELECT ${FALLOS_PAUSA} AS n`).bind(null, null, torneo, c.ahora).first()).n;
+// Lo que dice el panel: pausa por 100 fallos (desde la última reanudación) o tope duro de 200 en 24 h.
+export async function estaPausado(c, torneo) {
+  return (await c.db.prepare(`SELECT (${FALLOS_PAUSA} >= ${L.globalDia} OR ${TOPE_DURO}) AS p`).bind(null, null, torneo, c.ahora).first()).p === 1;
 }
-export const estaPausado = async (c, torneo) => (await fallosDelCampeonato(c, torneo)) >= L.globalDia;
 
 // Código de envío → sello (o rechazo). Un solo lote: tope, consulta del código, fallo y aviso de pausa.
 export async function autenticarCodigo(c, torneo, texto) {
@@ -60,6 +72,10 @@ export async function autenticarCodigo(c, torneo, texto) {
       WHERE NOT ${CODIGO_ACTIVO} AND EXISTS (SELECT 1 FROM torneos WHERE id = ?3) AND ${FALLOS_PAUSA} >= ${L.globalDia}
         AND NOT EXISTS (SELECT 1 FROM avisos WHERE torneo = ?3 AND tipo = 'pausa_codigos'
           AND hora > MAX(?4 - ${L.ventanaMs}, COALESCE((SELECT reanudado_en FROM torneos WHERE id = ?3), 0)))`).bind(...p),
+    // Aviso del tope duro, una vez cada 24 h.
+    c.db.prepare(`INSERT INTO avisos (torneo, tipo, detalle, hora) SELECT ?3, 'tope_fallos_dia', '', ?4
+      WHERE NOT ${CODIGO_ACTIVO} AND EXISTS (SELECT 1 FROM torneos WHERE id = ?3) AND ${TOPE_DURO}
+        AND NOT EXISTS (SELECT 1 FROM avisos WHERE torneo = ?3 AND tipo = 'tope_fallos_dia' AND hora > ?4 - ${L.ventanaMs})`).bind(...p),
   ]);
   const f = r.results[0];
   if (f.rojo) throw tope();
