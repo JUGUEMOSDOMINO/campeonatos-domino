@@ -1,0 +1,26 @@
+# Intermediario de resultados. SIN ids de cuenta ni de base de datos reales: ver DESPLIEGUE.md.
+# Los secretos (PEPPER y HUELLA_TOKEN_ADMIN) NO van aquí: se ponen con «wrangler secret put».
+name = "resultados"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+# Dirección pública: <name>.<subdominio de la cuenta>.workers.dev (ver DESPLIEGUE.md, paso del subdominio «mesa-domino»).
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "resultados-domino"
+# MARCADOR: sustituir por el id que dé «wrangler d1 create resultados-domino --jurisdiction eu» (nunca subirlo al repositorio).
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Tope por red: 10 intentos por minuto (los demás límites están en src/limites.js y la base de datos).
+[[ratelimits]]
+name = "LIMITE_RED"
+# MARCADOR: número elegido por nosotros, solo identifica este contador dentro de la cuenta.
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+# Limpieza diaria (contadores de más de 24 h y campeonatos cerrados hace más de 60 días).
+[triggers]
+crons = ["23 3 * * *"]
