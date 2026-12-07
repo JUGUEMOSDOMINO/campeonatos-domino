@@ -1,0 +1,2 @@
+/* Panel de envíos de los jugadores (envios.html) y el aviso de los tokens de publicar.html. Móvil primero: con 320 px de ancho nada se corta, todo en una columna y los textos largos se parten. */
+.aviso-rojo { color: var(--marca); font-weight: 700; margin: 12px 0 0; overflow-wrap: anywhere; }

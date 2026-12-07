@@ -26,7 +26,7 @@
         el('p', null, 'Hay un token guardado en este navegador.'),
         msg ? el('p', { class: 'nota' + (malo ? ' caja' : '') }, msg) : null,
         el('div', { class: 'acciones' },
-          el('button', { type: 'button', class: 'boton sec', onclick: () => { M.token.borrar(); pintarToken(); cargarTorneos(); if (AR && AR.cargar) AR.cargar(); } }, 'Quitar el token')));
+          el('button', { type: 'button', id: 'token-quitar', class: 'boton sec', onclick: () => { M.token.borrar(); pintarToken(); cargarTorneos(); if (AR && AR.cargar) AR.cargar(); } }, 'Quitar el token de GitHub')));
       return;
     }
     const campo = el('input', { type: 'password', id: 'token', autocomplete: 'off', 'aria-label': 'Token de GitHub', placeholder: 'Pega aquí el token de GitHub' });
@@ -49,6 +49,30 @@
     }));
     poner($('#token-estado'),
       el('p', null, 'La primera vez hace falta un token de GitHub con acceso a tres repositorios: campeonatos-domino, campeonatos-borradores y programas-domino (las copias privadas y la sección «Archivos»). En los tres, el permiso «Contents: Read and write», y a nada más. Pégalo aquí. No lo escribas en ningún chat ni correo.'),
+      campo, el('div', { class: 'acciones' }, boton), nota);
+  }
+
+  /* El token del intermediario de resultados, en el mismo paso 1. Aquí solo se guarda y se quita: esta página no habla con el Worker (su CSP no lo deja); se comprueba en envios.html. */
+  function pintarTokenEnv(msg, malo) {
+    const caja = $('#token-env-estado');
+    if (M.tokenEnv.obtener()) {
+      poner(caja,
+        el('p', null, 'Hay un token del intermediario guardado en este navegador. Se comprueba en «Envíos de los jugadores» (paso 9).'),
+        msg ? el('p', { class: 'nota' + (malo ? ' caja' : '') }, msg) : null,
+        el('div', { class: 'acciones' }, el('button', { type: 'button', id: 'token-env-quitar', class: 'boton sec', onclick: () => { M.tokenEnv.borrar(); pintarTokenEnv(); } }, 'Quitar el token del intermediario')));
+      return;
+    }
+    const campo = el('input', { type: 'password', id: 'token-env', autocomplete: 'off', 'aria-label': 'Token del intermediario', placeholder: 'Pega aquí el token del intermediario' });
+    const nota = el('p', { class: 'nota' + (malo ? ' caja' : ''), 'aria-live': 'polite' }, msg || '');
+    const boton = el('button', { type: 'button', id: 'token-env-guardar', class: 'boton' }, 'Guardar el token del intermediario');
+    boton.addEventListener('click', () => {
+      const v = campo.value.trim();
+      if (!M.tokenEnv.valido(v)) { nota.textContent = v ? 'Eso no tiene la forma de un token del intermediario (entre 16 y 200 letras, cifras y signos, sin espacios). Cópialo otra vez entero.' : 'Pega primero el token.'; nota.className = 'nota caja'; return; }
+      const guardado = M.tokenEnv.guardar(v);
+      pintarTokenEnv(guardado ? 'Token guardado en este navegador.' : 'El navegador no deja guardar el token (¿ventana privada?). Se usará solo hasta que cierres esta pestaña.', !guardado);
+    });
+    poner(caja,
+      el('p', null, 'Para recibir los resultados de los jugadores del Súper Prestigio hace falta, además, el token del intermediario (el servicio de resultados). Aquí solo se guarda: se comprueba en la página «Envíos de los jugadores» (paso 9, envios.html). No lo escribas en ningún chat ni correo.'),
       campo, el('div', { class: 'acciones' }, boton), nota);
   }
 
@@ -2241,7 +2265,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     if (document.body.dataset.pagina !== 'publicar') return;
-    pintarToken();
+    pintarToken(); pintarTokenEnv();
     $('#archivo').addEventListener('change', alElegirArchivo);
     $('#publicar').addEventListener('click', () => Espera.tarea('publicar', E.modo === 'guardar' ? 'Guardando el archivo…' : E.dest === 'borr' ? 'Guardando el borrador…' : 'Publicando…', publicar, { escribe: true }));
     $('#cancelar').addEventListener('click', cancelarSubida);
