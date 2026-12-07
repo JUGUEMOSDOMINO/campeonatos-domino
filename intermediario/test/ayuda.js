@@ -123,6 +123,13 @@ export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase()
   w.yo = (nombre, { jornada = 1, ip, codigo } = {}) => w.llamar('POST', `/v1/t/${torneo}/j/${jornada}/yo`, { cuerpo: { codigo: codigo ?? w.personas[nombre].codigo }, ip });
   w.publico = (jornada = 1, o = {}) => w.llamar('GET', `/v1/t/${torneo}/j/${jornada}/publico`, o);
   w.estadoDe = async (nombre, o) => { const r = await w.yo(nombre, o); return r.json?.envio ? { estado: r.json.envio.estado, motivo: r.json.envio.motivo } : r; };
+  // Lo que lee el panel (GET /envios): la `version` del envío de este jugador en esa mesa. Es lo que el panel manda después como `visto` al aceptar.
+  w.versionEnPanel = async (nombre, { jornada = 1, grupo = 'A', mesa = '1' } = {}) => (await w.admin('GET', `/j/${jornada}/envios`)).json.envios.find((e) => e.sello === w.personas[nombre].sello && e.grupo === grupo && e.mesa === mesa)?.version;
+  // POST /estado como lo hace el panel: con lo que acaba de leer (`visto`). visto: null = no mandarlo; un número = mandar ese (uno viejo, por ejemplo).
+  w.decidir = async (nombre, estado, extra = {}, { jornada = 1, grupo = 'A', mesa = '1', visto } = {}) => {
+    const v = visto === undefined ? await w.versionEnPanel(nombre, { jornada, grupo, mesa }) : visto;
+    return w.admin('POST', `/j/${jornada}/estado`, { grupo, mesa, sello: w.personas[nombre].sello, estado, ...extra, ...(v === null || v === undefined ? {} : { visto: v }) });
+  };
   w.filas = async (tabla) => (await env.DB.prepare('SELECT * FROM ' + tabla).all()).results;
   w.volcado = async () => JSON.stringify(Object.fromEntries(await Promise.all(TABLAS.map(async (t) => [t, await w.filas(t)]))));
   // Redes distintas: ip(n) = un /24 propio de IPv4; v6(a, b, host) = el /64 «b» del /48 «a».

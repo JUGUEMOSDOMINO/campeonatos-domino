@@ -77,9 +77,9 @@ const docJornada = (n) => ({ ...actualJornada(n), jornada: { numero: n, completa
 // Lo que envía un jugador (sobre y marca con la K_env del campeonato) y lo que el Worker simulado guarda.
 const E = require('../assets/envios.js');
 const llaves = () => E.claves(new Uint8Array(kEnv));
-async function enviar(w, { j = 3, grupo = 'A', mesaN = '1', persona, res, estado }) {
+async function enviar(w, { j = 3, grupo = 'A', mesaN = '1', persona, res, estado, hora }) {
   const k = await llaves(), s = await C.sello(await C.claveSellos(new Uint8Array(kEnv)), T, persona);
-  return w.sembrarEnvio({ j, grupo, mesa: mesaN, sello: s, sobre: await E.sobre(k, T, j, grupo, mesaN, s, res), marca: await E.marca(k, T, j, grupo, mesaN, res), estado });
+  return w.sembrarEnvio({ j, grupo, mesa: mesaN, sello: s, sobre: await E.sobre(k, T, j, grupo, mesaN, s, res), marca: await E.marca(k, T, j, grupo, mesaN, res), estado, hora });
 }
 
 module.exports = { base, SERVIDOR, TOKEN, T, OTRO, kEnv, personas, W, C, P, E, K, part, mesa, base_, actualChico, personasChico, actualGrande, personasGrande, indice, selloDe, abrir, elegir, sinCodigosEn, actualJornada, personasJornada, empJornada, docJornada, enviar, llaves };

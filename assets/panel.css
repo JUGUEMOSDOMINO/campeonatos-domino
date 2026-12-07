@@ -58,6 +58,9 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 .mesa-card.estado-coinciden { border-left-color: #2e7d32; }
 .mesa-card.estado-aceptada { border-left-color: #1b5e20; }
 .mesa-card.estado-incoherente, .mesa-card.estado-a_medias { border-left-color: var(--marca); }
+.reclamacion { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--marca); border-radius: var(--radio); min-width: 0; }
+.reclamacion summary { cursor: pointer; font-weight: 700; color: var(--marca); overflow-wrap: anywhere; }
+.reclamacion .nota { margin: 6px 0; }
 .envio-linea { padding: 6px 0; border-top: 1px dashed var(--linea); }
 .envio-quien { display: block; font-weight: 700; }
 .envio-que { display: block; }

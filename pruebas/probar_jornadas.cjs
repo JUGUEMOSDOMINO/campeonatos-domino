@@ -153,46 +153,133 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
     return { w, r, pg };
   };
   const Y2 = 'J|2-0|500-300';
+  const hayEnTarjeta = (pg, g, m, re) => pg.waitForFunction(([x, src]) => new RegExp(src).test((document.querySelector(`.mesa-card[data-mesa="${x}"]`) || {}).innerText || ''), [`${g}|${m}`, re.source]);
+  const leerOtraVez = async (pg) => { await pg.click('#jornada-leer'); await pg.waitForTimeout(300); };
   {
     const { w: w5, r: r5, pg: p5 } = await pagina();
     await enviar(w5, { mesaN: '2', persona: P(3, 1), res: X }); await enviar(w5, { mesaN: '2', persona: P(4, 1), res: Y });
     await p5.click('#jornada-leer'); await p5.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|2"]') || {}).innerText || ''));
     await enviar(w5, { mesaN: '2', persona: P(3, 1), res: Y2 });      // Eva cambia su envío después de que la mesa de control lo leyera
+    const antes = estadosPOST(w5).length;
     await tarjeta(p5, 'A', '2').locator('.envio-linea', { hasText: 'Eva' }).locator('button:has-text("Aceptar este envío")').click();
     await p5.waitForSelector('#jornada-mensaje.malo:has-text("no es lo que viste")');
+    assert(/no se ha aceptado lo nuevo/.test(await p5.textContent('#jornada-mensaje')), await p5.textContent('#jornada-mensaje'));
     const m = await texto(tarjeta(p5, 'A', '2'));
-    assert(/Viste/.test(m) && /Ahora la mesa tiene/.test(m) && /no entra en el bloque del Excel/.test(m) && /Escribir el mío/.test(m) && /desaparece/.test(m), m);
+    assert(/Viste/.test(m) && /no se ha aceptado lo nuevo/.test(m) && /no entra en el bloque del Excel/.test(m) && /Escribir el mío/.test(m) && /desaparece/.test(m), m);
+    assert(/500-300/.test(m), 'el envío nuevo de Eva está a la vista: ' + m);
     assert(await p5.$eval('.mesa-card[data-mesa="A|2"] .aviso-cambio', (e) => e.classList.contains('malo')), 'el aviso va en rojo');
     assert.strictEqual(await p5.$eval('#excel-bloque', (e) => e.hidden), true, 'la mesa cuyo resultado cambió no entra en el bloque');
     assert(/Faltan 3 mesas/.test(await p5.textContent('#excel-notas')), await p5.textContent('#excel-notas'));
     const eva = await selloDe(P(3, 1)), gema = await selloDe(P(4, 1));
-    assert.strictEqual(w5.envios.get(`3|A|2|${eva}`).estado, 'aceptado', 'en el intermediario queda aceptado el envío NUEVO de Eva (identifica solo por grupo, mesa y sello)');
-    assert.strictEqual(w5.envios.get(`3|A|2|${gema}`).estado, 'descartado');
-    await p5.click('#jornada-leer'); await p5.waitForTimeout(300);
-    assert(/Ahora la mesa tiene/.test(await texto(tarjeta(p5, 'A', '2'))), 'al volver a leer el aviso sigue');
+    assert.notStrictEqual(w5.envios.get(`3|A|2|${eva}`).estado, 'aceptado', 'el intermediario NO acepta el envío nuevo de Eva');
+    assert.notStrictEqual(w5.envios.get(`3|A|2|${gema}`).estado, 'descartado', 'ni descarta el otro');
+    const intentos = estadosPOST(w5).slice(antes); assert.deepStrictEqual(intentos.map((x) => x.estado), ['aceptado'], 'se intentó aceptar y, al decir «cambiado», no se manda nada más (ningún descarte)');
+    assert(Number.isInteger(intentos[0].visto), 'la aceptación lleva lo que se vio: ' + JSON.stringify(intentos[0]));
+    await leerOtraVez(p5);
+    assert(/no se ha aceptado lo nuevo/.test(await texto(tarjeta(p5, 'A', '2'))), 'al volver a leer el aviso sigue (está en la memoria de la página)');
     assert.strictEqual(await p5.$eval('#excel-bloque', (e) => e.hidden), true);
-    await tarjeta(p5, 'A', '2').locator('button:has-text("Escribir el mío")').click();   // la salida: escribirlo la mesa de control
-    await p5.selectOption('#mio-partidas', '2-0'); await p5.fill('#mio-izq', '500'); await p5.fill('#mio-dcha', '300'); await p5.click('#mio-guardar'); await p5.click('#confirmar-si');
-    await p5.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
-    assert.strictEqual(await p5.$eval('#excel-bloque', (e) => e.textContent), '3\t2\t0\t500\t300\t2\n', 'escrito a mano vale aunque lo aceptado hubiera cambiado');
-    assert.strictEqual(await p5.locator('.aviso-cambio').count(), 0);
+    // Recargar la página (una página nueva sobre el mismo intermediario: el aviso, que vivía en la memoria, se va): la mesa NO está aceptada y no entra en el bloque (antes entraba con el resultado nuevo).
+    await r5.cerrar();
+    const r5b = await abrir(b, { w: w5, ...opciones() }), q5 = r5b.pg; await elegir(q5); await q5.waitForSelector('.mesa-card[data-mesa="A|2"]');
+    const tras = await texto(tarjeta(q5, 'A', '2'));
+    assert(!/Aceptada/.test(tras) && /500-300/.test(tras) && /no están de acuerdo/.test(tras), 'tras recargar la mesa sigue sin aceptar y con el envío nuevo a la vista: ' + tras);
+    assert.strictEqual(await q5.$eval('#excel-bloque', (e) => e.hidden), true, 'tras recargar tampoco entra en el bloque');
+    assert.strictEqual(await q5.locator('.aviso-cambio').count(), 0, 'el aviso era de la memoria de la página');
+    await tarjeta(q5, 'A', '2').locator('button:has-text("Escribir el mío")').click();   // una salida: escribirlo la mesa de control
+    await q5.selectOption('#mio-partidas', '2-0'); await q5.fill('#mio-izq', '500'); await q5.fill('#mio-dcha', '300'); await q5.click('#mio-guardar'); await q5.click('#confirmar-si');
+    await q5.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
+    assert.strictEqual(await q5.$eval('#excel-bloque', (e) => e.textContent), '3\t2\t0\t500\t300\t2\n', 'escrito a mano vale aunque lo aceptado hubiera cambiado');
+    assert.strictEqual(await q5.locator('.aviso-cambio').count(), 0);
+    await r5b.cerrar();
+  }
+  bien('M1 · aceptar un envío que el jugador cambió después de leerlo: el intermediario no lo acepta (409 «cambiado») y el panel no manda nada más; aviso en rojo; la mesa queda con el envío nuevo a la vista; tras recargar sigue sin aceptar y fuera del bloque P.k; «Escribir el mío» lo resuelve');
+  {
+    // Otra vez, pero con la reclamación posterior: el aceptado ya NO se pisa. Segunda capa (PR #24): con un intermediario que NO compara lo visto, se acepta lo nuevo y el panel lo detecta al releer.
+    const { w: w5, r: r5, pg: p5 } = await pagina();
+    w5.sinComprobarVisto = true;
+    await enviar(w5, { mesaN: '2', persona: P(3, 1), res: X }); await enviar(w5, { mesaN: '2', persona: P(4, 1), res: Y });
+    await p5.click('#jornada-leer'); await p5.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|2"]') || {}).innerText || ''));
+    await enviar(w5, { mesaN: '2', persona: P(3, 1), res: Y2 });
+    await tarjeta(p5, 'A', '2').locator('.envio-linea', { hasText: 'Eva' }).locator('button:has-text("Aceptar este envío")').click();
+    await p5.waitForSelector('#jornada-mensaje.malo:has-text("no es lo que viste")');
+    const m = await texto(tarjeta(p5, 'A', '2'));
+    assert(/Viste/.test(m) && /Ahora la mesa tiene/.test(m) && /no entra en el bloque del Excel/.test(m) && /Escribir el mío/.test(m) && /desaparece/.test(m), m);
+    assert.strictEqual(await p5.$eval('#excel-bloque', (e) => e.hidden), true, 'la mesa cuyo resultado cambió no entra en el bloque');
+    const eva = await selloDe(P(3, 1)); assert.strictEqual(w5.envios.get(`3|A|2|${eva}`).estado, 'aceptado', 'con un intermediario que no compara, queda aceptado el envío nuevo');
+    await leerOtraVez(p5); assert(/Ahora la mesa tiene/.test(await texto(tarjeta(p5, 'A', '2'))), 'al volver a leer el aviso sigue');
     await r5.cerrar();
   }
-  bien('M1 · aceptar un envío que el jugador cambió después de leerlo: aviso en rojo, la mesa no entra en el bloque P.k (cuenta como sin resultado), en el intermediario queda aceptado el envío nuevo, y «Escribir el mío» lo resuelve');
+  bien('M1 · segunda capa (PR #24) intacta: si el intermediario aceptara algo distinto de lo visto, el panel lo detecta al releer, avisa en rojo y la mesa no entra en el bloque P.k');
   {
     const { w: w6, r: r6, pg: p6 } = await pagina();
     for (const [mesaN, a, c] of [['1', P(1, 1), P(2, 1)], ['2', P(3, 1), P(4, 1)]]) { await enviar(w6, { mesaN, persona: a, res: X }); await enviar(w6, { mesaN, persona: c, res: X }); }
     await p6.click('#jornada-leer'); await p6.waitForFunction(() => /\(2\)/.test(document.querySelector('#aceptar-coinciden').textContent));
     await enviar(w6, { mesaN: '1', persona: P(1, 1), res: Y });      // en la mesa 1, un jugador cambia su envío antes del clic
+    const antes = estadosPOST(w6).length;
     await p6.click('#aceptar-coinciden');
     await p6.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
     await p6.waitForSelector('#jornada-mensaje.malo:has-text("no es lo que viste")');
     assert(/grupo A, mesa 1/.test(await p6.textContent('#jornada-mensaje')) && !/mesa 2/.test(await p6.textContent('#jornada-mensaje')), await p6.textContent('#jornada-mensaje'));
     assert.strictEqual(await p6.$eval('#excel-bloque', (e) => e.textContent), '3\t2\t1\t640\t590\t2\n', 'solo entra la mesa que no cambió');
     assert.strictEqual(await p6.locator('.mesa-card[data-mesa="A|1"] .aviso-cambio').count(), 1); assert.strictEqual(await p6.locator('.mesa-card[data-mesa="A|2"] .aviso-cambio').count(), 0);
+    const mesa1 = estadosPOST(w6).slice(antes).filter((x) => x.mesa === '1'); assert.strictEqual(mesa1.length, 1, 'en la mesa que cambió solo se intenta el primer paso: ' + JSON.stringify(mesa1));
+    assert(!/Aceptada/.test(await texto(tarjeta(p6, 'A', '1'))), 'la mesa que cambió no queda aceptada'); assert(/Los jugadores|no están de acuerdo|Las dos parejas/.test(await texto(tarjeta(p6, 'A', '1'))));
+    for (const [mesaN, per] of [['1', P(1, 1)], ['1', P(2, 1)]]) assert.notStrictEqual(w6.envios.get(`3|A|${mesaN}|${await selloDe(per)}`).estado, 'aceptado', 'ningún envío de la mesa 1 queda aceptado');
     await r6.cerrar();
   }
-  bien('M1 · «Aceptar todas las que coinciden»: si una mesa cambió entre la lectura y el clic, solo esa avisa en rojo y se queda fuera del bloque; las demás entran');
+  bien('M1 · «Aceptar todas las que coinciden»: si una mesa cambió entre la lectura y el clic, solo falla esa (no se acepta ni uno de sus envíos, aviso en rojo, fuera del bloque); las demás se aceptan y entran');
+  {
+    // el descarte que acompaña a «aceptar uno» también comprueba lo visto: si el OTRO jugador cambia, el aceptado queda y el cambio se ve; nada más se toca
+    const { w: w7, r: r7, pg: p7 } = await pagina();
+    await enviar(w7, { mesaN: '2', persona: P(3, 1), res: X }); await enviar(w7, { mesaN: '2', persona: P(4, 1), res: Y });
+    await p7.click('#jornada-leer'); await p7.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|2"]') || {}).innerText || ''));
+    await enviar(w7, { mesaN: '2', persona: P(4, 1), res: Y2 });      // Gema, la que se iba a descartar, cambia
+    await tarjeta(p7, 'A', '2').locator('.envio-linea', { hasText: 'Eva' }).locator('button:has-text("Aceptar este envío")').click();
+    await p7.waitForSelector('#jornada-mensaje.malo:has-text("mientras tanto")');
+    assert(/1 de 2/.test(await p7.textContent('#jornada-mensaje')), await p7.textContent('#jornada-mensaje'));
+    const eva = await selloDe(P(3, 1)), gema = await selloDe(P(4, 1));
+    assert.strictEqual(w7.envios.get(`3|A|2|${eva}`).estado, 'aceptado', 'lo que se vio de Eva sí se aceptó');
+    assert.notStrictEqual(w7.envios.get(`3|A|2|${gema}`).estado, 'descartado', 'lo nuevo de Gema no se descartó sin verlo');
+    const m = await texto(tarjeta(p7, 'A', '2')); assert(/A medias/.test(m) && /500-300/.test(m), m);
+    assert.strictEqual(await p7.$eval('#excel-bloque', (e) => e.hidden), true, 'una mesa a medias no entra en el bloque');
+    await r7.cerrar();
+  }
+  bien('M1 · «aceptar uno» con el otro jugador cambiado: el aceptado queda, lo nuevo del otro no se descarta, la mesa se ve «a medias» con el envío nuevo y no entra en el bloque');
+  {
+    const { w: w7, r: r7, pg: p7 } = await pagina();
+    await enviar(w7, { mesaN: '1', persona: P(1, 1), res: X }); await enviar(w7, { mesaN: '1', persona: P(2, 1), res: Y });
+    await p7.click('#jornada-leer'); await p7.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
+    await tarjeta(p7, 'A', '1').locator('button:has-text("Escribir el mío")').click();
+    await p7.selectOption('#mio-partidas', '2-0'); await p7.fill('#mio-izq', '600'); await p7.fill('#mio-dcha', '410'); await p7.click('#mio-guardar'); await p7.waitForSelector('#confirmar:not([hidden])');
+    for (const res of [Y2, Y, Y2]) await enviar(w7, { mesaN: '1', persona: P(2, 1), res });   // mientras se confirma, un jugador reenvía sin parar
+    await enviar(w7, { mesaN: '1', persona: P(1, 1), res: Y2 });
+    const antesMio = estadosPOST(w7).length;
+    await p7.click('#confirmar-si');
+    await p7.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+    const mio7 = estadosPOST(w7).slice(antesMio);
+    assert.strictEqual(mio7.length, 2, 'un descarte por cada envío leído: ' + JSON.stringify(mio7)); assert(mio7.every((x) => x.estado === 'descartado' && !('visto' in x)), 'H3: los descartes de «Escribir el mío» van sin «visto»: ' + JSON.stringify(mio7));
+    assert(!/mientras tanto|no es lo que viste/.test(await p7.textContent('#jornada-mensaje')), 'ningún aviso de «cambiado»: ' + await p7.textContent('#jornada-mensaje'));
+    assert.strictEqual(await p7.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t0\t600\t410\t1\n', 'lo escrito a mano manda y va al bloque');
+    for (const per of [P(1, 1), P(2, 1)]) assert.strictEqual(w7.envios.get(`3|A|1|${await selloDe(per)}`).estado, 'descartado', 'también se descarta lo que el jugador reenvió después de la lectura');
+    assert.strictEqual(w7.peticiones.filter((x) => x.metodo === 'POST' && /\/estado$/.test(x.ruta) && JSON.parse(x.cuerpo).estado === 'aceptado').length, 0, 'no se acepta nada');
+    await r7.cerrar();
+  }
+  bien('H3 · «Escribir el mío» con reenvíos sin parar: los descartes van sin «visto», no dan «cambiado», lo escrito a mano entra en el bloque y todos los envíos quedan descartados (aceptar sigue parándose con 409, ver las pruebas M1 de arriba)');
+  {
+    // dos pestañas: la primera acepta, la segunda (con la lectura vieja) recibe «cambiado», relee y ve la mesa aceptada con lo mismo que vio: no hay nada que avisar y entra en el bloque
+    const w = W.crear(), r1 = await abrir(b, { w, ...opciones() }), r2 = await abrir(b, { w, ...opciones() });
+    await elegir(r1.pg); await r1.pg.waitForSelector('#jornada-abrir'); await r1.pg.click('#jornada-abrir'); await r1.pg.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');
+    await enviar(w, { mesaN: '1', persona: P(1, 1), res: X }); await enviar(w, { mesaN: '1', persona: P(2, 1), res: X });
+    await elegir(r2.pg); await r2.pg.waitForSelector('#jornada-leer'); await r2.pg.click('#jornada-leer'); await hayEnTarjeta(r2.pg, 'A', 1, /Coinciden/);
+    await r1.pg.click('#jornada-leer'); await hayEnTarjeta(r1.pg, 'A', 1, /Coinciden/);
+    await tarjeta(r1.pg, 'A', '1').locator('button:has-text("Aceptar")').first().click(); await hayEnTarjeta(r1.pg, 'A', 1, /Aceptada/);
+    await tarjeta(r2.pg, 'A', '1').locator('button:has-text("Aceptar")').first().click();
+    await r2.pg.waitForSelector('#jornada-mensaje:has-text("Hecho")'); await hayEnTarjeta(r2.pg, 'A', 1, /Aceptada/);
+    assert.strictEqual(await r2.pg.locator('.aviso-cambio').count(), 0, 'nada que avisar: es lo que vio');
+    assert.strictEqual(await r2.pg.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t1\t640\t590\t1\n');
+    await r1.cerrar(); await r2.cerrar();
+  }
+  bien('M1 · dos pestañas: si la otra ya aceptó lo mismo que se vio, el «cambiado» no asusta: la mesa sale aceptada, sin aviso y en el bloque');
 
   // ---- M2: la jornada va dentro del plan y mientras se trabaja nada se puede tocar ----
   const bloqueados = (p) => p.evaluate(() => [...document.querySelectorAll('#jornada-num, #jornada-abrir, #jornada-cerrar, #jornada-leer, #aceptar-coinciden, #cierre-abrir, #mesas-lista button')].filter((x) => !x.disabled).map((x) => x.id || x.textContent.trim()));
