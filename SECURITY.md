@@ -208,6 +208,10 @@ Es la única página que habla con el intermediario, y por eso la única con otr
 - Si el intermediario no responde o está en pausa, dice que se avise al árbitro y la web sigue igual; el árbitro sube el resultado como siempre.
 - `pruebas/probar_resultado.cjs` la prueba en un navegador contra un intermediario simulado en la propia prueba (nunca la red real), a 320 px y a 1000 px, `probar_envios.cjs` comprueba el código de control contra el del servidor y el formato del sobre y de la marca, y `probar_seguridad.cjs` lo de la CSP, el único `fetch` y que no se guarda nada.
 
+### Códigos de envío de los jugadores (`assets/codigos.js`)
+
+Módulo sin dependencias, red ni almacenamiento que usará el panel (todavía no lo carga ninguna página) para generar los códigos de envío, calcular el sello de una persona (`HMAC(K_env, "s|"+t+"|"+códigoPersona)[0..16]`, el que ya describe `intermediario/API.md`). Los códigos salen de `crypto.getRandomValues` sin sesgo, se muestran una sola vez al generarlos y no se guardan en ningún sitio (el Worker solo guarda su huella). `pruebas/probar_codigos.cjs` lo comprueba, también contra el validador del Worker.
+
 ## Revisar cuando cambie algo
 
 Si se añade una página, tiene que llevar las cuatro etiquetas `<meta>` (CSP, referrer, robots y googlebot) y ningún script ni estilo en línea. `pruebas/probar_seguridad.cjs` lo comprueba, y también que el token y la dirección de la API de GitHub solo aparecen en `assets/mesa.js` y que solo `mesa.js` (token) y `cifra.js` (clave) guardan algo en el navegador. `pruebas/probar_contrasena.cjs` falla si, existiendo `datos/clave.json`, queda en `datos/` algún archivo sin cifrar.
