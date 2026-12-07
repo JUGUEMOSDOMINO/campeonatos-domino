@@ -95,6 +95,8 @@
     limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado al árbitro.',
     marco: 'Esta página no se puede abrir dentro de otra. Ábrela directamente desde el enlace de la mesa de control.',
     jornada: 'La jornada de este campeonato no está bien publicada. Dale el resultado al árbitro.',
+    // Lo que ve quien envía algo que no coincide con lo de otro jugador de su mesa (de su pareja o de la rival). No dice quién ni qué envió: el servidor no se lo da.
+    noCoincide: 'Tu resultado no coincide con el de otro jugador de esta mesa. Habladlo entre vosotros y, si hace falta, avisad a la mesa de control.',
     sinAbrir: (j) => `La mesa de control todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado al árbitro.`,
   };
 
@@ -184,7 +186,7 @@
       if (e.estado === 'provisional') return ['Provisional', 'Coincide con lo que ha enviado la otra pareja. La mesa de control todavía tiene que confirmarlo.'];
       if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.' : 'La mesa de control ha descartado este envío.' + dice];
       if (e.estado === 'revision') {
-        if (e.motivo === 'discrepancia') return ['En revisión', 'Lo enviado por las dos parejas no coincide. La mesa de control lo revisará.'];
+        if (e.motivo === 'discrepancia') return ['En revisión', T.noCoincide, true];
         if (e.motivo === 'falta_pareja') return ['En revisión', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
         return ['En revisión', 'La mesa de control lo está revisando.' + dice];
       }
@@ -228,14 +230,14 @@
         const res = await abrir(K, e.sobre, e.marca, t, j, info.grupo, info.mesa, info.sello);
         const lec = res && leerResultado(res);
         actual = lec;
-        const [etq, txt] = textoEstado(e);
+        const [etq, txt, alerta] = textoEstado(e);
         const yo = info.lado === 'i' ? 0 : 1;
         bloques.push(el('section', { class: 'envio-bloque', 'aria-labelledby': 't-envio' },
           el('h2', { id: 't-envio' }, e.reclamacion ? 'Tu reclamación' : 'Lo que has enviado'),
           lec && lec.noJugada ? el('p', { class: 'envio-res' }, 'No se ha jugado.')
             : lec ? el('p', { class: 'envio-res' }, `Partidas: ${dosPartes(lec.partidas[yo], lec.partidas[1 - yo])}.`, el('br'), `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`)
             : el('p', { class: 'nota' }, 'No se puede leer lo que enviaste desde este navegador. Puedes enviarlo otra vez.'),
-          el('p', null, el('span', { class: 'etq' + (e.estado === 'descartado' ? ' alerta' : '') }, etq), ' ', txt),
+          el('p', alerta ? { class: 'aviso alerta', role: 'status' } : null, el('span', { class: 'etq' + (e.estado === 'descartado' || alerta ? ' alerta' : '') }, etq), ' ', txt),
           Number.isFinite(e.hora) && e.hora >= 0 && e.hora < 8.64e15 ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
       } else if (m.estado === 'nd') {
         return fin(tarjeta, el('p', { class: 'aviso' }, 'La mesa de control ha marcado esta partida como no jugada. Si no es correcto, díselo al árbitro.'));

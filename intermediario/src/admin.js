@@ -91,6 +91,12 @@ export async function registrarCodigos(c, torneo) {
   return respuesta(c, 200, { registrados: nuevos, ya_estaban: yaEstaban });
 }
 
+// Solo los sellos con código activo y cuándo se creó el código. Ni huellas ni estado: nada que sirva para deducir un código.
+export async function listarSellos(c, torneo) {
+  const r = await c.db.prepare("SELECT sello, creado FROM codigos WHERE torneo = ?1 AND estado = 'activo' ORDER BY creado, sello").bind(torneo).all();
+  return respuesta(c, 200, { sellos: r.results.map((f) => ({ sello: f.sello, creado: f.creado })) });
+}
+
 export async function revocarCodigos(c, torneo) {
   const { sellos } = await cuerpo(c, ['sellos']);
   if (!Array.isArray(sellos) || sellos.length < 1 || sellos.length > 500 || !sellos.every(esB64url16)) invalida();

@@ -30,7 +30,7 @@ const hmac16 = (t) => crypto.createHmac('sha256', kEnv).update(t).digest().subar
 const sellos = {};
 async function mundo() {
   const { nuevo, esCodigo } = await import(pathToFileURL(path.join(__dirname, '../intermediario/src/codigo.js')).href);
-  const gente = { P1: ['A', '1', 'i'], P2: ['A', '1', 'd'], P3: ['A', '2', 'i'], P4: ['A', '2', 'd'], P5: ['B', '1', 'i'], P6: ['B', '1', 'd'], P7: ['B', '2', 'i'], P8: ['B', '2', 'd'], P9: null, P10: ['B', '3', 'i'] };
+  const gente = { P1: ['A', '1', 'i'], P2: ['A', '1', 'd'], P3: ['A', '2', 'i'], P4: ['A', '2', 'd'], P5: ['B', '1', 'i'], P6: ['B', '1', 'd'], P7: ['B', '2', 'i'], P8: ['B', '2', 'd'], P9: null, P10: ['B', '3', 'i'], P11: ['A', '1', 'i'] };   // P11: pareja de P1 (mismo lado de la mesa A1)
   const w = { personas: {}, envios: new Map(), reclamaciones: new Map(), jornada: 'abierta', pausa: false, caido: false, peticiones: [], tarda: 0, esCodigo, nuevo };
   for (const [n, m] of Object.entries(gente)) { const codigo = nuevo(); w.personas[n] = { codigo, sello: sellos[n] || (sellos[n] = crypto.randomBytes(16).toString('base64url')), mesa: m }; }
   const porCodigo = (c) => Object.values(w.personas).find((p) => p.codigo === c);
@@ -148,6 +148,7 @@ const radio = (pg, txt) => pg.locator('label.opcion', { hasText: txt }).click();
 async function enviar(pg, partidas, mios, otros) { await radio(pg, partidas); await pg.fill('#tantos-mios', String(mios)); await pg.fill('#tantos-otros', String(otros)); await pg.click('#form-envio button[type=submit]'); }
 const MALO = 'Código no válido. Revisa que lo has escrito bien. Si sigue sin funcionar, pregunta en la mesa de control.';
 const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control.';
+const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de esta mesa. Habladlo entre vosotros y, si hace falta, avisad a la mesa de control.';
 
 (async () => {
   assert(SERVIDOR && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(SERVIDOR), 'resultado.html no lleva <meta name="intermediario">');
@@ -238,7 +239,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
   assert(!w.peticiones[1].cuerpo.includes('640') && !w.peticiones[1].cuerpo.includes('J|'), 'el resultado no sale en claro');
   assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-1|640-590');
   t = await texto(pg);
-  assert(/Enviado\./.test(t) && /Lo que has enviado/.test(t) && /Partidas: tu pareja 2, la otra pareja 1\./.test(t) && /Tantos: tu pareja 640, la otra pareja 590\./.test(t) && /EN REVISIÓN/i.test(t) && /Lo enviado por las dos parejas no coincide\. La mesa de control lo revisará/.test(t), t);   // la otra pareja ya había enviado otra cosa
+  assert(/Enviado\./.test(t) && /Lo que has enviado/.test(t) && /Partidas: tu pareja 2, la otra pareja 1\./.test(t) && /Tantos: tu pareja 640, la otra pareja 590\./.test(t) && /EN REVISIÓN/i.test(t) && t.includes(AVISO_NO_COINCIDE), t);   // la otra pareja ya había enviado otra cosa
   assert(/Enviado el 06\/12\/2026/.test(t) && /Cambiar mi resultado/.test(t));
   assert(!t.includes('555') && !t.includes('777'), 'ni siquiera con el envío hecho sale lo de la otra pareja');
   assert.strictEqual(await pg.locator('input[name=partidas]:checked').evaluate((e) => e.value), '2-1');
@@ -253,7 +254,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
 
   // --- los estados, vistos desde mi lado; discrepancia y provisional sin ver nada de la otra pareja ---
   const actualizar = async (pg_) => { await pg_.click('button:has-text("Actualizar")'); await pg_.waitForTimeout(150); };
-  assert(/La mesa de control lo revisará|Lo enviado por las dos parejas no coincide/.test(await texto(pg)), 'el envío de la otra pareja (0-2, 555-777) no coincide con el mío');
+  assert((await texto(pg)).includes(AVISO_NO_COINCIDE), 'el envío de la otra pareja (0-2, 555-777) no coincide con el mío');
   assert(/no coincide/.test(await texto(pg)) && /EN REVISIÓN/i.test(await texto(pg)));
   // la otra pareja corrige y manda lo mismo que yo (J|1-2|500-600 visto de izquierda a derecha)
   Object.assign(w.de('P2'), { marca: hmac16(`m|${T}|${J}|A|1|J|1-2|500-600`), sobre: (() => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', kEnv, iv); c.setAAD(Buffer.from(`${T}|${J}|A|1|${w.personas.P2.sello}`)); const ct = Buffer.concat([c.update('J|1-2|500-600'), c.final(), c.getAuthTag()]); return { v: 1, iv: iv.toString('base64'), ct: ct.toString('base64') }; })() });
@@ -263,7 +264,7 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
     ['aceptado', null, false, /La mesa de control ha aceptado este resultado/, 'Aceptado'],
     ['descartado', 'Tantos mal sumados: repetid la cuenta', false, /La mesa de control ha descartado este envío\. El árbitro dice: «Tantos mal sumados: repetid la cuenta»/, 'Descartado'],
     ['descartado', 'lista_cambiada', false, /La lista de mesas ha cambiado y este envío ya no vale/, 'Descartado'],
-    ['revision', 'discrepancia', false, /Lo enviado por las dos parejas no coincide/, 'En revisión'],
+    ['revision', 'discrepancia', false, /Tu resultado no coincide con el de otro jugador de esta mesa\. Habladlo entre vosotros y, si hace falta, avisad a la mesa de control\./, 'En revisión'],
     ['revision', 'Esperando el acta de la mesa', false, /La mesa de control lo está revisando\. El árbitro dice: «Esperando el acta de la mesa»/, 'En revisión']]) {
     Object.assign(w.de('P1'), { estado, motivo }); await actualizar(pg); t = await texto(pg);
     assert(busca.test(t) && new RegExp(etq, 'i').test(t), `${estado}/${motivo}: ${t}`);
@@ -388,6 +389,70 @@ const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control
     const t14 = await texto(p14.pg); assert(/La mesa de control ha marcado esta partida como no jugada\. Si no es correcto, díselo al árbitro\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
     await sinCortes(p14.pg, 'partida marcada como no jugada por el árbitro'); await p14.cerrar(); }
   bien('«No se ha jugado»: opción clara que quita los tantos; se envía (sale cifrado como NO-JUGADA), se ve su estado y se recuerda; coincide con la otra pareja (provisional), no coincide con un resultado (en revisión); si el árbitro la marcó como no jugada, lo dice con su texto; todo a 320 px sin cortes');
+
+  // --- E: el jugador se entera, en el acto, de que lo que envía no coincide con lo de otro jugador de su mesa (de su pareja o rival), sin ver nada de ese otro ---
+  {
+    const entrarComo = async (w_, n) => { const p_ = await abrirPagina(b, w_); await p_.pg.waitForSelector('#codigo'); await entrar(p_.pg, w_.personas[n].codigo); await p_.pg.waitForSelector('#form-envio'); return p_; };
+    const refrescar = async (pg_) => { await pg_.click('button:has-text("Actualizar")'); await pg_.waitForTimeout(200); };
+    const sinAjeno = async (pg_, w_, otros, numeros, donde) => {   // ni su resultado, ni su sello, ni su código, ni nada que lo identifique
+      const t_ = await texto(pg_), html = await pg_.content();
+      for (const x of numeros) assert(!t_.includes(x), `${donde}: sale algo del otro (${x})`);
+      for (const n of otros) { assert(!html.includes(w_.personas[n].sello) && !html.includes(w_.personas[n].codigo) && !html.includes(n + ' '), `${donde}: sale la identidad de ${n}`); }
+    };
+    const hay = async (pg_) => (await texto(pg_)).includes(AVISO_NO_COINCIDE);
+    // 1. la otra pareja (P2, lado derecho) ya envió algo distinto: quien envía después lo sabe al momento; quien envió antes, al actualizar
+    {
+      const w1 = await mundo(), pb = await entrarComo(w1, 'P2'), pa = await entrarComo(w1, 'P1');
+      await enviar(pb.pg, 'Ganamos 2 a 1', 523, 317); await pb.pg.waitForSelector('#t-envio');
+      assert(!(await hay(pb.pg)), 'mientras solo ha enviado uno no hay nada que avisar'); assert(/Falta que alguien de la otra pareja envíe su resultado/.test(await texto(pb.pg)));
+      const antes_ = w1.peticiones.length;
+      await enviar(pa.pg, 'Ganamos 2 a 0', 600, 400); await pa.pg.waitForSelector('#t-envio');
+      assert(await hay(pa.pg), await texto(pa.pg)); assert.strictEqual(w1.peticiones.length - antes_, 2, 'envío y lectura, sin más peticiones (nada de consultas por su cuenta)');
+      const tA = await texto(pa.pg);
+      assert(/EN REVISIÓN/i.test(tA) && /Enviado\./.test(tA) && !/PROVISIONAL/i.test(tA) && !/las dos parejas/.test(tA) && !/La mesa de control lo revisará/.test(tA), tA);
+      assert.strictEqual(await pa.pg.locator('#t-envio ~ * .aviso.alerta, #app .aviso.alerta[role=status]', { hasText: 'no coincide' }).count() >= 1, true, 'el aviso se ve como aviso (clase alerta, role=status)');
+      await sinAjeno(pa.pg, w1, ['P2', 'P3', 'P11'], ['523', '317'], 'quien envía después'); await sinCortes(pa.pg, 'aviso de que no coincide');
+      await refrescar(pb.pg); assert(await hay(pb.pg), 'quien envió antes lo ve al actualizar'); await sinAjeno(pb.pg, w1, ['P1', 'P3', 'P11'], ['600', '400'], 'quien envió antes'); await sinCortes(pb.pg, 'aviso al actualizar');
+      // quien discrepaba lo corrige: el aviso desaparece de los dos
+      await enviar(pa.pg, 'Perdimos 1 a 2', 317, 523); await pa.pg.waitForFunction(() => /PROVISIONAL/i.test(document.body.innerText));
+      assert(!(await hay(pa.pg))); await refrescar(pb.pg); assert(/PROVISIONAL/i.test(await texto(pb.pg)) && !(await hay(pb.pg)));
+      await pa.cerrar(); await pb.cerrar();
+    }
+    // 2. la discrepancia es con su propia pareja (P11, mismo lado que P1) y la otra pareja aún no ha enviado: se avisa igual
+    {
+      const w2 = await mundo(), pa = await entrarComo(w2, 'P1'), pc = await entrarComo(w2, 'P11');
+      await enviar(pa.pg, 'Ganamos 2 a 1', 640, 590); await pa.pg.waitForSelector('#t-envio'); assert(!(await hay(pa.pg)));
+      await enviar(pc.pg, 'Ganamos 2 a 0', 611, 412); await pc.pg.waitForSelector('#t-envio');
+      assert(await hay(pc.pg), await texto(pc.pg)); await sinAjeno(pc.pg, w2, ['P1', 'P2'], ['640', '590'], 'el compañero que discrepa'); await sinCortes(pc.pg, 'discrepa un compañero de pareja');
+      await refrescar(pa.pg); assert(await hay(pa.pg)); await sinAjeno(pa.pg, w2, ['P11', 'P2'], ['611', '412'], 'el que envió primero'); await sinCortes(pa.pg, 'discrepa un compañero de pareja (al actualizar)');
+      assert(!(await texto(pa.pg)).includes('compañero') && !(await texto(pa.pg)).includes('rival'), 'no dice si es de su pareja ni cuál');
+      await pa.cerrar(); await pc.cerrar();
+    }
+    // 3. dos coinciden (P1 y la otra pareja, ya provisional) y un tercero discrepa: el aviso también llega a los que coinciden entre sí
+    {
+      const w3 = await mundo(), pa = await entrarComo(w3, 'P1'), pb = await entrarComo(w3, 'P2'), pc = await entrarComo(w3, 'P11');
+      await enviar(pa.pg, 'Ganamos 2 a 1', 640, 590); await pa.pg.waitForSelector('#t-envio');
+      await enviar(pb.pg, 'Perdimos 1 a 2', 590, 640); await pb.pg.waitForSelector('#t-envio');
+      assert(/PROVISIONAL/i.test(await texto(pb.pg)) && !(await hay(pb.pg)));
+      await enviar(pc.pg, 'Perdimos 1 a 2', 400, 600); await pc.pg.waitForSelector('#t-envio'); assert(await hay(pc.pg));
+      await refrescar(pa.pg); await refrescar(pb.pg);
+      for (const [pp, n] of [[pa, 'P1'], [pb, 'P2']]) { assert(await hay(pp.pg), n + ': ' + await texto(pp.pg)); assert(!/PROVISIONAL/i.test(await texto(pp.pg)), n + ': ya no es provisional'); await sinCortes(pp.pg, 'aviso a los que coinciden (' + n + ')'); }
+      await sinAjeno(pa.pg, w3, ['P2', 'P11'], ['400'], 'P1 con un tercero distinto'); await sinAjeno(pb.pg, w3, ['P1', 'P11'], ['400'], 'P2 con un tercero distinto');
+      await pa.cerrar(); await pb.cerrar(); await pc.cerrar();
+    }
+    // 4. el aviso solo sale cuando de verdad no coincide: falta de pareja, reclamación y descartado dicen lo suyo
+    {
+      const w4 = await mundo(), pa = await entrarComo(w4, 'P1');
+      await enviar(pa.pg, 'Ganamos 2 a 1', 640, 590); await pa.pg.waitForSelector('#t-envio');
+      assert(!(await hay(pa.pg)) && /Recibido\. Falta que alguien de la otra pareja envíe su resultado\./.test(await texto(pa.pg)));
+      for (const [estado, motivo, reclamacion] of [['descartado', 'Mal anotado', false], ['aceptado', null, false], ['provisional', null, false], ['revision', 'reclamacion', true]]) {
+        Object.assign(w4.de('P1'), { estado, motivo }); if (reclamacion) w4.reclamaciones.set(`${J}|A|1|${w4.personas.P1.sello}`, { sobre: w4.de('P1').sobre, marca: w4.de('P1').marca, estado, motivo, hora: 1 });
+        await refrescar(pa.pg); assert(!(await hay(pa.pg)), `${estado}/${motivo} no es una discrepancia`);
+      }
+      await pa.cerrar();
+    }
+  }
+  bien('aviso de que no coincide: quien envía después lo ve al momento y quien envió antes al actualizar, sea la discrepancia con la otra pareja, con su propia pareja o entre los que coinciden y un tercero; sin resultado ni identidad del otro, sin peticiones de más, a 320 px sin cortes; desaparece al corregirse y no sale con falta de pareja, reclamación, aceptado o descartado');
 
   // --- M1: un Worker que devuelve JSON hostil o raro no deja la pantalla en «Comprobando…» ni rompe nada ---
   {
