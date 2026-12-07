@@ -680,3 +680,4 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .tabla-diag { border-collapse: collapse; font-size: .8rem; min-width: 780px; }
 .tabla-diag th, .tabla-diag td { padding: 4px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--linea); }
 .tabla-diag td { overflow-wrap: anywhere; }
+.boton-enviar { margin-top: 6px; padding: 8px 14px; }

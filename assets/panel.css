@@ -69,3 +69,4 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 .excel-bloque { white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px; margin: 8px 0; }
 .excel-bloque[hidden] { display: none; }
 @media print { .mesas-lista, #paso-jornada { display: none !important; } }
+.enlace-envio { margin: 6px 0; padding: 10px 12px; border: 2px solid var(--tinta); border-radius: 8px; overflow-wrap: anywhere; user-select: all; }
