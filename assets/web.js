@@ -51,6 +51,8 @@
     ranking: { nombre: 'Ranking', jornada: 'Torneos', unidad: 'jugador', unidades: 'jugadores', gan: 'Puntos' },
   };
   const tipoDe = (t) => TIPOS[t] || TIPOS.parejas;
+  // Tipos de campeonato cuyos jugadores envían el resultado desde resultado.html. Para añadir otro, una palabra más aquí.
+  const TIPOS_CON_ENVIOS = ['sp'];
 
   /* ---------- datos ---------- */
   const qs = new URLSearchParams(location.search);
@@ -185,12 +187,14 @@
     const sinTotal = t.estado === 'en_juego' && t.tipo === 'parejas' && t.jornada_actual === t.n_jornadas;
     const partes = [sinTotal ? `${tp.jornada} ${t.jornada_actual}` : `${tp.jornada} ${t.jornada_actual} de ${t.n_jornadas}`, `${t.n_participantes} ${tp.unidades}`];
     if (t.estado === 'terminado' && t.ganador) partes.push(`ganó ${t.ganador.corto}`);
+    const enviar = t.estado === 'en_juego' && TIPOS_CON_ENVIOS.includes(t.tipo);   // el botón va junto a la tarjeta, no dentro: un enlace dentro de otro no vale
     return el('li', null, el('a', { class: 'tarjeta', href: url('torneo.html', { t: t.id }) },
       el('div', null,
         el('h3', null, t.nombre),
         el('div', { class: 'linea' },
           el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado),
-          tp.nombre + (t.temporada ? ' ' + t.temporada : '') + ' · ' + partes.join(' · ')))));
+          tp.nombre + (t.temporada ? ' ' + t.temporada : '') + ' · ' + partes.join(' · ')))),
+      enviar ? el('a', { class: 'boton sec boton-enviar', href: url('resultado.html', { t: t.id }) }, 'Enviar resultado') : null);
   }
   function tarjetaRanking(t) {
     const partes = [t.temporada && 'Temporada ' + t.temporada, `${t.jornada_actual} ${t.jornada_actual === 1 ? 'torneo completado' : 'torneos completados'}`, `${t.n_participantes} jugadores`].filter(Boolean);
@@ -1471,7 +1475,7 @@
     document.dispatchEvent(new CustomEvent('extra-listo', { detail: listo }));
   }
 
-  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS };
+  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS, TIPOS_CON_ENVIOS, url };
 
   document.addEventListener('DOMContentLoaded', async () => {
     bandaPrueba();

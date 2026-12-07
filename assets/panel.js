@@ -49,7 +49,7 @@
       poner($('#conexion-acciones'), el('a', { class: 'boton sec', href: 'publicar.html' }, 'Ir a publicar.html'),
         hay ? el('button', { type: 'button', class: 'boton sec', id: 'token-env-quitar', onclick: () => { M.tokenEnv.borrar(); cliente = null; ocultarTodo(); pintarConexion(); } }, 'Quitar el token del intermediario') : null);
     };
-    const ocultarTodo = () => { avisar(null); vaciarTodo(); $('#paso-codigos').hidden = true; estado('#campeonato-estado', ''); };
+    const ocultarTodo = () => { avisar(null); vaciarTodo(); $('#paso-codigos').hidden = true; estado('#campeonato-estado', ''); $('#envio-enlace').hidden = true; };
 
     /* ---------- los códigos en memoria ---------- */
     const hayCodigos = () => codigos.length > 0;
@@ -89,6 +89,7 @@
       kEnv = await E.claveEnvios(det.leer, `${det.base}/${id}/envios.json`);
       if (!kEnv) { poner($('#campeonato-estado'), T.sinAbrir + ' ', el('a', { href: 'publicar.html' }, 'Ir a publicar.html')); $('#campeonato-estado').classList.remove('malo'); return; }
       t = id;
+      $('#envio-enlace-url').textContent = new URL(raiz.TuMesa.url('resultado.html', { t: id }), raiz.document.baseURI).href; $('#envio-enlace').hidden = false;
       try {
         cliente = B.cliente({ base: meta && meta.content, t, token: () => M.tokenEnv.obtener(), alCaducar: () => M.tokenEnv.borrar() });
         await refrescar();
@@ -195,6 +196,10 @@
             c.registrado ? null : el('span', { class: 'tira-aviso' }, 'Sin registrar todavía: no lo entregues')); })) : null;
       }));
     }
+    $('#envio-enlace-copiar').addEventListener('click', async () => {
+      try { await raiz.navigator.clipboard.writeText($('#envio-enlace-url').textContent); estado('#envio-enlace-estado', 'Enlace copiado.'); }
+      catch (e) { estado('#envio-enlace-estado', 'No he podido copiarlo. Selecciónalo y cópialo a mano.', true); }
+    });
     $('#reparto-copiar').addEventListener('click', async () => {
       try { await raiz.navigator.clipboard.writeText(R.textoParaCopiar(modelo, codigos.filter((c) => c.registrado))); estado('#reparto-estado', 'Copiado. Pégalo en un sitio seguro y borra el portapapeles cuando termines.'); }
       catch (e) { estado('#reparto-estado', 'Este navegador no me deja copiar. Apúntalos de la pantalla o imprímelos.', true); }
