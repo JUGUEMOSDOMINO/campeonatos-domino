@@ -29,6 +29,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert.deepStrictEqual(filas.map((f) => [f.mesa.mesa, f.estado]), [['1', 'coinciden'], ['2', 'incoherente']]);
     assert.strictEqual(fila(filas, 'A', '1').resultado, X); assert.strictEqual(fila(filas, 'A', '2').resultado, null);
     assert.deepStrictEqual(fila(filas, 'A', '2').juicio.casos, ['parejas_no_coinciden']);
+    assert(filas.every((f) => f.j === J), 'cada fila lleva la jornada de la que se leyó');
     const vacio = (await leer([])).filas; assert(vacio.every((f) => f.estado === 'sin_envios'));
     const solo = (await leer([await env(a1, 'i', X)])).filas[0]; assert.strictEqual(solo.estado, 'incoherente'); assert.strictEqual(solo.juicio.veredicto, 'solo_una_pareja');
     const ilegible = (await leer([await env(a1, 'i', X, { mesa: '1' }), { ...(await env(b1, 'd', X)), sobre: { v: 1, iv: 'AAAAAAAAAAAAAAAA', ct: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } }])).filas[0];
@@ -75,6 +76,19 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const medias = fila((await leer([await env(a1, 'i', X, { estado: 'aceptado' }), await env(b1, 'd', X), await env(b2, 'd', Y)])).filas, 'A', '1');
     const t = R.planTerminar(medias); assert.deepStrictEqual(t.pasos.map((x) => [x.sello, x.estado]), [[b1, 'aceptado'], [b2, 'descartado']], 'terminar: acepta lo que coincide con lo aceptado y descarta lo que no');
   }
+  {
+    // M1 y M2: cada plan lleva la jornada de la que se leyó y el resultado que vio la mesa de control
+    const inco = fila((await leer([await env(a1, 'i', X), await env(b1, 'd', Y), await env(b2, 'd', Y)])).filas, 'A', '1');
+    const juntas = fila((await leer([await env(a1, 'i', X), await env(b1, 'd', X)])).filas, 'A', '1');
+    const medias = fila((await leer([await env(a1, 'i', X, { estado: 'aceptado' }), await env(b1, 'd', X), await env(b2, 'd', Y)])).filas, 'A', '1');
+    for (const p of [R.planAceptarTodos(juntas), R.planAceptarUno(inco, b1), R.planDescartar(inco, b1), R.planEscribirMio(inco, Y), R.planTerminar(medias)]) assert.strictEqual(p.j, J, 'el plan guarda su jornada: ' + p.titulo);
+    assert.deepStrictEqual(R.planAceptarTodos(juntas).visto, { grupo: 'A', mesa: '1', resultado: X });
+    assert.deepStrictEqual(R.planAceptarUno(inco, a1).visto, { grupo: 'A', mesa: '1', resultado: X }, 'aceptar uno: el resultado de ESE envío');
+    assert.deepStrictEqual(R.planAceptarUno(inco, b1).visto, { grupo: 'A', mesa: '1', resultado: Y });
+    assert.deepStrictEqual(R.planTerminar(medias).visto, { grupo: 'A', mesa: '1', resultado: X });
+    assert.strictEqual(R.planDescartar(inco, b1).visto, null); assert.strictEqual(R.planEscribirMio(inco, Y).visto, null);
+  }
+  bien('planes: cada uno guarda la jornada de la que se leyó y el resultado que vio la mesa de control (los que aceptan algo)');
   bien('acciones: aceptar en bloque (solo si coinciden), aceptar uno (primero ese, luego descartar los demás con su motivo), descartar uno, escribir el mío (descarta todos con «Lo ha corregido la mesa de control») y terminar una mesa a medias');
 
   // ---- ejecutar: cada paso, una vez; si se corta se ve y se puede repetir ----
@@ -83,15 +97,20 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const p = R.planAceptarUno(f, b1);
     assert.deepStrictEqual(p.pasos.map((x) => [x.sello, x.estado, !!x.hecho]), [[b1, 'aceptado', false], [a1, 'descartado', false], [a2, 'descartado', false], [b2, 'descartado', false]]);
     const c = doble(); let n = 0; const roto = { estado: async (j, e) => { if (++n === 3) throw Object.assign(new Error('503'), { estado: 503 }); return c.estado(j, e); } };
-    const r1 = await R.ejecutar(roto, J, p);
+    const r1 = await R.ejecutar(roto, p);
     assert.strictEqual(r1.error.estado, 503); assert.strictEqual(r1.hechos, 2); assert.strictEqual(c.llamadas.length, 2);
-    const r2 = await R.ejecutar(c, J, p);
+    const r2 = await R.ejecutar(c, p);
     assert.strictEqual(r2.error, null); assert.strictEqual(r2.hechos, 4); assert.strictEqual(c.llamadas.length, 4, 'al repetir no se vuelve a hacer lo que ya estaba hecho');
     assert.deepStrictEqual(c.llamadas.map((x) => [x.sello, x.estado]), [[b1, 'aceptado'], [a1, 'descartado'], [a2, 'descartado'], [b2, 'descartado']]);
     assert(c.llamadas.every((x) => x.j === J && x.grupo === 'A' && x.mesa === '1'));
     const c2 = doble(); const ya = R.planAceptarUno(fila((await leer([await env(a1, 'i', X, { estado: 'aceptado' })])).filas, 'A', '1'), a1);
     assert.deepStrictEqual(ya.pasos.map((x) => [x.estado, x.ya]), [['aceptado', true]]);
-    assert.deepStrictEqual((await R.ejecutar(c2, J, ya)), { hechos: 1, error: null }); assert.strictEqual(c2.llamadas.length, 0, 'lo que ya está aceptado no se manda otra vez');
+    assert.deepStrictEqual((await R.ejecutar(c2, ya)), { hechos: 1, error: null }); assert.strictEqual(c2.llamadas.length, 0, 'lo que ya está aceptado no se manda otra vez');
+  }
+  {
+    const otra = { ...(await leer([await env(a1, 'i', X), await env(b1, 'd', X)])).filas[0], j: 7 };
+    const c = doble(); await R.ejecutar(c, R.planAceptarTodos(otra));
+    assert(c.llamadas.length === 2 && c.llamadas.every((x) => x.j === 7), 'ejecutar manda a la jornada del plan, no a otra');
   }
   bien('ejecutar: cada paso una sola vez, en orden; si se corta a medias dice cuántos se hicieron y repetirlo termina solo lo que falta; lo que ya está como se pide no se manda');
 
@@ -108,5 +127,24 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const man = R.bloque([{ mesa: ms[2], estado: 'incoherente', resultado: null }], { 'B|1': NO }); assert.deepStrictEqual(man.noDisputados, [{ grupo: 'B', mesa: '1', numero: 9 }]);
   }
   bien('bloque P.k: una línea por mesa jugada (pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival, número de mesa) separada por tabuladores; «no se ha jugado» no lleva línea y se lista aparte; lo manual pisa lo aceptado');
+  // ---- M1: lo aceptado ya no es lo que vio la mesa de control ----
+  {
+    const vistos = { 'A|1': X };
+    const igual = fila((await leer([await env(a1, 'i', X, { estado: 'aceptado' }), await env(b1, 'd', X, { estado: 'aceptado' })])).filas, 'A', '1');
+    assert.strictEqual(R.cambiada(igual, vistos), false, 'lo aceptado es lo visto');
+    const otro = fila((await leer([await env(a1, 'i', Y, { estado: 'aceptado' }), await env(b1, 'd', X, { estado: 'descartado', motivo: 'x' })])).filas, 'A', '1');
+    assert.strictEqual(otro.estado, 'aceptada'); assert.strictEqual(otro.resultado, Y);
+    assert.strictEqual(R.cambiada(otro, vistos), true, 'aceptada, pero con otro resultado que el visto');
+    const roto = fila((await leer([await env(a1, 'i', Y, { estado: 'aceptado' }), await env(b1, 'd', X, { estado: 'aceptado' })])).filas, 'A', '1');
+    assert.strictEqual(roto.estado, 'incoherente'); assert.strictEqual(R.cambiada(roto, vistos), true, 'dos aceptados distintos: ya no tiene el resultado visto');
+    assert.strictEqual(R.cambiada(otro, {}), false, 'sin nada visto no hay nada que comparar'); assert.strictEqual(R.cambiada(otro, undefined), false);
+    const ms = [{ grupo: 'A', mesa: '1', numero: 1, izq: ['7'], dcha: ['12'], pendiente: true }, { grupo: 'A', mesa: '2', numero: 2, izq: ['3'], dcha: ['4'], pendiente: true }];
+    const filas = [{ mesa: ms[0], estado: 'aceptada', resultado: Y }, { mesa: ms[1], estado: 'aceptada', resultado: X }];
+    const b = R.bloque(filas, {}, { 'A|1': X, 'A|2': X });
+    assert.deepStrictEqual(b.lineas, [['3', 2, 1, 640, 590, 2]], 'la mesa cuyo resultado cambió no entra en el bloque'); assert.strictEqual(b.sinResultado, 1, 'y cuenta como mesa sin resultado');
+    assert.strictEqual(R.bloque(filas, { 'A|1': X }, { 'A|1': X }).lineas.length, 2, 'si la mesa de control lo escribe a mano, vale lo suyo');
+    assert.strictEqual(R.bloque(filas, {}).lineas.length, 2, 'sin vistos, como siempre');
+  }
+  bien('M1: «cambiada» si lo aceptado no es lo visto (otro resultado o dos aceptados distintos); esa mesa no entra en el bloque P.k y cuenta como sin resultado; lo escrito a mano vale');
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 8).join('\n')); process.exit(1); });

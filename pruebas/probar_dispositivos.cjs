@@ -558,8 +558,13 @@ function llegaAPuntC() {
       await miraQ('«Escribir el mío» con tantos que no valen');
       await qp.fill('#mio-dcha', '410'); await qp.click('#mio-guardar'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('confirmar lo escrito a mano');
       await qp.click('#confirmar-si'); await qp.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+      await Z.enviar(q.w, { mesaN: '2', persona: P(3, 1), res: X });   // un jugador cambia su envío justo antes de que se acepte
       await qp.locator('.mesa-card[data-mesa="A|2"] button:has-text("Aceptar")').first().click();
-      await qp.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
+      await qp.waitForSelector('.mesa-card[data-mesa="A|2"] .aviso-cambio'); await qp.waitForSelector('#jornada-mensaje.malo:has-text("no es lo que viste")');
+      await miraQ('aviso en rojo: lo aceptado no es lo que se vio');
+      await qp.locator('.mesa-card[data-mesa="A|2"] button:has-text("Escribir el mío")').click(); await qp.selectOption('#mio-partidas', 'NO-JUGADA'); await qp.click('#mio-guardar');
+      await qp.waitForSelector('#confirmar:not([hidden])'); await qp.click('#confirmar-si');
+      await qp.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
       await qp.waitForSelector('#excel-bloque');
       await miraQ('bloque para el Excel y mesa que va como NO DISPUTADO');
       await qp.selectOption('#jornada-num', '2'); await qp.waitForSelector('#jornada-estado:has-text("jornada 2")');
