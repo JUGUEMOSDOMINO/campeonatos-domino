@@ -755,6 +755,7 @@
   /* Deja listo el K_env de un campeonato y dice cómo: { estado: 'existente' | 'creado' | 'adoptado' }. Sin carreras: lee; si existe y vale, lo usa; si existe y está dañado, para; si no existe, lo crea con 32 bytes
      al azar y lo escribe SIN sha (GitHub contesta 422 si ya existía, y entonces no se pisa nada). Ante ese choque adopta el del otro y lo relee para comprobar que vale. Nunca usa poner ni ponerTal (buscan el sha y sobrescribirían). */
   async function abrirEnvios(id) {
+    if (CL.pendiente) throw new ErrorGH(0, 'Termina antes el cambio de contraseña (paso 2) y vuelve a abrir los envíos.', 'web');   // con un cambio a medias, envios.json se cifraría con una clave que ya no vale
     const ruta = rutaEnvios(id);
     if (await enviosValidos(ruta)) return { estado: 'existente' };
     const k = new Uint8Array(32);

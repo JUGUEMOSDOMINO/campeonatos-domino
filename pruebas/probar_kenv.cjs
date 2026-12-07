@@ -173,6 +173,17 @@ const b64urlA32 = (t) => Buffer.from(t.replace(/-/g, '+').replace(/_/g, '/') + '
     assert.strictEqual(M.tokenEnv.valido('ElTokenDelIntermediarioDePruebaQueNoEsReal123='), true);
   });
 
+  await ok('B6: con un cambio de contraseña a medias no se abren los envíos (no escribe nada) y dice que se termine antes', async () => {
+    const s = await escenario();
+    const nueva = await Cifra.crearClaveJson('una contraseña nueva de prueba'); await M.empezarCambio(nueva);
+    try {
+      assert.strictEqual(!!M.pendiente, true); const n = s.escrituras.length;
+      await assert.rejects(() => M.abrirEnvios(ID), /Termina antes el cambio de contraseña/);
+      assert.strictEqual(s.escrituras.length, n, 'no escribe nada'); assert.strictEqual(s.repos[WEB].has(RUTA), false, 'ni envios.json');
+    } finally { Cifra.olvidarPendiente(); }
+    await escenario(); assert.strictEqual((await M.abrirEnvios(ID)).estado, 'creado', 'sin cambio a medias, abre como siempre');
+  });
+
   console.log(`\n${hechos} bien, ${fallos} mal.`);
   process.exit(fallos ? 1 : 0);
 })();

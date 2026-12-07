@@ -146,5 +146,17 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert.strictEqual(R.bloque(filas, {}).lineas.length, 2, 'sin vistos, como siempre');
   }
   bien('M1: «cambiada» si lo aceptado no es lo visto (otro resultado o dos aceptados distintos); esa mesa no entra en el bloque P.k y cuenta como sin resultado; lo escrito a mano vale');
+  // ---- B4: el número de pareja que se pega en el Excel tiene que ser un número de 1 a 4 cifras ----
+  {
+    const mal = (id) => ({ grupo: 'A', mesa: '1', numero: 1, izq: [id], dcha: ['2'], pendiente: true });
+    for (const id of ['7\t9', '=1+1', '12345', '', 'a', '7\n8', undefined]) {
+      const b = R.bloque([{ mesa: mal(id), estado: 'aceptada', resultado: X }], {});
+      assert.deepStrictEqual([b.lineas.length, b.sinResultado, b.noDisputados.length], [0, 1, 0], 'pareja ' + JSON.stringify(id));
+    }
+    assert.strictEqual(R.bloque([{ mesa: mal('1234'), estado: 'aceptada', resultado: X }], {}).lineas.length, 1);
+    assert.strictEqual(R.bloque([{ mesa: mal(7), estado: 'aceptada', resultado: X }], {}).lineas.length, 1, 'un número también vale');
+    const nd = R.bloque([{ mesa: mal('x\ty'), estado: 'aceptada', resultado: NO }], {}); assert.deepStrictEqual([nd.noDisputados.length, nd.sinResultado], [0, 1]);
+  }
+  bien('B4: si el número de pareja publicado no son de 1 a 4 cifras, la mesa se salta del bloque P.k y cuenta como sin resultado');
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 8).join('\n')); process.exit(1); });

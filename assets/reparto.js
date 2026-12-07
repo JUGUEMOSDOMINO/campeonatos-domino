@@ -13,8 +13,9 @@
 
   /* preparar({ t, actual, personas, kEnv, activos, mesas? }) → modelo:
        nombre (del campeonato), parejas: [{ id, corto, jugadores: [jugador] }], jugadores: [jugador] (todos), faltan: [jugador con sello y sin código activo],
-       sinIdentificar: [{ pareja, puesto, grupo, mesa }] (sin código de persona), huerfanos: [sello], alcances (codigos.js, con las mesas de la jornada abierta si se dan).
-     jugador: { pareja, puesto (1 o 2), nombre, corto (de la pareja), persona (código ya resuelto o null), sello (o null), activo }.
+       sinIdentificar: [{ pareja, puesto, grupo, mesa }] (sin código de persona, o con el mismo que otro jugador), repetidos: [[jugador, jugador…]] (los que comparten código de persona, y por tanto sello: no se les genera nada), huerfanos: [sello], alcances (codigos.js, con las mesas de la jornada abierta si se dan).
+     jugador: { pareja, puesto (1 o 2), nombre, corto (de la pareja), persona (código ya resuelto o null), sello (o null), activo, repetido? }.
+     Dos jugadores con el mismo sello (el mismo código de persona, por ejemplo con un alias que junta dos) no se pueden distinguir: se quedan sin persona ni sello (`repetido: true`), salen en sinIdentificar y no se les genera código.
      actual: el actual.json de la web. personas: lo que devuelve Persona.leer(...).datos. kEnv: los 32 bytes. activos: GET /codigos ([{ sello, creado }]). mesas: [{ grupo, mesa, izq, dcha }]. */
   async function preparar({ t, actual, personas, kEnv, activos, mesas }) {
     const Co = C(), Pe = P();
@@ -22,7 +23,6 @@
     const entrada = (personas && personas.torneos && personas.torneos[t]) || {};
     const activo = new Set((activos || []).map((a) => a.sello));
     const jugadores = [], parejas = [], porPersona = new Map();
-    const crudos = {};
     for (const p of (actual && actual.participantes) || []) {
       const id = String(p.id), n = p.j2_nombre || p.j2_apellido1 ? 2 : 1, lista = Array.isArray(entrada[id]) ? entrada[id] : [];
       const js = [];
@@ -33,12 +33,16 @@
         js.push(j); jugadores.push(j);
       }
       parejas.push({ id, corto: p.corto || 'Pareja ' + id, jugadores: js });
-      crudos[id] = js.map((j) => j.persona);
     }
+    const porSello = new Map(), crudos = {};
+    for (const j of jugadores) if (j.sello) porSello.set(j.sello, [...(porSello.get(j.sello) || []), j]);
+    const repetidos = [...porSello.values()].filter((g) => g.length > 1);
+    for (const g of repetidos) for (const j of g) Object.assign(j, { persona: null, sello: null, activo: false, repetido: true });
+    for (const p of parejas) crudos[p.id] = p.jugadores.map((j) => j.persona);
     const al = Co.alcances({ mesas: mesas || [], parejas: crudos }, (persona) => porPersona.get(persona) || null);
-    const mios = new Set(jugadores.map((j) => j.sello).filter(Boolean));
+    const mios = new Set(porSello.keys());           // también los repetidos: su código activo no es «de nadie»
     return { t, nombre: (actual && actual.torneo && actual.torneo.nombre) || t, parejas, jugadores, faltan: jugadores.filter((j) => j.sello && !j.activo),
-      sinIdentificar: al.sinIdentificar, huerfanos: [...activo].filter((s) => !mios.has(s)), alcances: al };
+      sinIdentificar: al.sinIdentificar, repetidos, huerfanos: [...activo].filter((s) => !mios.has(s)), alcances: al };
   }
 
   /* Un código nuevo para cada jugador (que tiene que tener sello). regenerar: true revoca antes el que tuviera. → [{ codigo, sello, jugador, regenerar? }] */

@@ -8,6 +8,7 @@
   const ID = /^[a-z0-9][a-z0-9-]{2,59}$/, SELLO = /^[A-Za-z0-9_-]{22}$/, GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
   const BASE = /^https:\/\/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\.workers\.dev$/;   // «<Worker>.<subdominio>.workers.dev», sin ruta, sin puerto ni usuario
   const TOKEN = /^[A-Za-z0-9+/=_.~-]{16,200}$/;
+  const CODIGO_ERROR = /^[a-z_]{1,40}$/;   // lo único del campo «error» del Worker que se guarda y se pinta (sus códigos son así); lo demás es texto ajeno
   const PLAZO = 15000;
 
   class ErrorBuzon extends Error {
@@ -22,7 +23,7 @@
     if (estado === 403) return 'El intermediario no deja entrar desde esta dirección (origen no permitido). Abre el panel desde la dirección de siempre de la web.';
     if (estado === 404) return 'El intermediario no conoce ese campeonato o esa jornada todavía.';
     if (estado === 409) return error === 'jornada_cerrada' ? 'La jornada está cerrada. Reábrela para cambiar su lista de mesas.' : error === 'codigo_repetido' ? 'Uno de los códigos ya estaba usado. Se sacan otros nuevos.'
-      : error === 'sello_con_codigo' ? 'Alguno de esos jugadores ya tiene un código activo. Actualiza la lista y vuelve a mirar.' : 'El intermediario no puede hacer eso ahora (' + error + ').';
+      : error === 'sello_con_codigo' ? 'Alguno de esos jugadores ya tiene un código activo. Actualiza la lista y vuelve a mirar.' : 'El intermediario no puede hacer eso ahora (' + (error || estado) + ').';
     if (estado >= 500) return 'El intermediario ha fallado (' + estado + '). Prueba otra vez dentro de un minuto. La web sigue funcionando.';
     return 'El intermediario ha rechazado la petición (' + (error || estado) + '): algo de lo que se le ha mandado no vale.';
   }
@@ -51,7 +52,7 @@
         if (!json || typeof json !== 'object' || Array.isArray(json)) throw new ErrorBuzon(0, 'respuesta_rara', 'El intermediario ha contestado algo que no entiendo. Prueba otra vez; si sigue igual, avisa a quien mantiene la web.');
         return json;
       }
-      const error = json && typeof json.error === 'string' ? json.error : null;
+      const error = json && typeof json.error === 'string' && CODIGO_ERROR.test(json.error) ? json.error : null;
       if (r.status === 401 && typeof alCaducar === 'function') alCaducar();
       const { error: _e, mensaje: _m, ...datos } = json && typeof json === 'object' && !Array.isArray(json) ? json : {};
       throw new ErrorBuzon(r.status, error, texto(r.status, error), datos);

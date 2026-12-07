@@ -43,6 +43,19 @@ const falso = (opciones = {}) => {
     assert.strictEqual(m.parejas.find((p) => p.id === '1').jugadores[1].nombre, 'Berta Imaginario Segundo');
     assert(m.parejas.every((p) => p.id && p.corto) && m.jugadores.length === 9);
   });
+  await ok('B9: dos jugadores con el mismo sello van a «sin identificar» con su aviso y no se les genera código (ni a uno ni a otro)', async () => {
+    const pers = P.conTorneo(P.vacio(), T, { 1: [personas[0], personas[1]], 2: [personas[0], personas[2]], 3: [personas[3], personas[3]], 4: [null, null], 5: [personas[5]] });
+    const m = await R.preparar({ t: T, actual, personas: pers, kEnv, activos: [] });
+    const j = (p, k) => m.parejas.find((x) => x.id === p).jugadores[k - 1];
+    for (const x of [j('1', 1), j('2', 1), j('3', 1), j('3', 2)]) assert.deepStrictEqual([x.sello, x.persona, x.repetido, x.activo], [null, null, true, false], `pareja ${x.pareja}, jugador ${x.puesto}`);
+    for (const x of [j('1', 2), j('2', 2), j('5', 1)]) assert(x.sello && !x.repetido, 'los demás siguen igual');
+    assert.deepStrictEqual(m.repetidos.map((g) => g.map((x) => `${x.pareja}.${x.puesto}`)), [['1.1', '2.1'], ['3.1', '3.2']], 'cada grupo de jugadores que comparten código');
+    assert.deepStrictEqual(m.faltan.map((x) => `${x.pareja}.${x.puesto}`).sort(), ['1.2', '2.2', '5.1']);
+    const sin = m.sinIdentificar.map((x) => `${x.pareja}.${x.puesto}`).sort(); for (const k of ['1.1', '2.1', '3.1', '3.2', '4.1', '4.2']) assert(sin.includes(k), k + ' en sinIdentificar: ' + sin);
+    assert.strictEqual(R.crear(m.faltan).length, 3, 'solo se genera código a quien tiene sello propio'); assert.strictEqual(R.crear(m.jugadores).length, 3, 'ni aunque se pidan todos');
+    assert.deepStrictEqual(m.alcances.parejas['3'], [], 'esa pareja no tiene a nadie que pueda enviar');
+    const sano = await R.preparar({ t: T, actual, personas: datosPersonas(), kEnv, activos: [] }); assert.deepStrictEqual(sano.repetidos, []); assert(sano.jugadores.every((x) => !x.repetido));
+  });
   await ok('cada jugador sale «con código» o «sin código» según los sellos activos del intermediario; los activos que ya no son de nadie se cuentan aparte y no se tocan', async () => {
     const huerfano = 'H'.repeat(22);
     const m = await R.preparar({ t: T, actual, personas: datosPersonas(), kEnv, activos: [{ sello: await selloDe(personas[0]), creado: 1 }, { sello: await selloDe(NUEVO), creado: 2 }, { sello: huerfano, creado: 3 }] });

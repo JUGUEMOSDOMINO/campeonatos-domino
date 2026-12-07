@@ -1481,7 +1481,7 @@
     else if (pagina === 'torneo') torneo();
     else if (pagina === 'ranking') paginaRanking();
     else if (pagina === 'extra') paginaExtra();
-    else if (pagina === 'panel') document.dispatchEvent(new CustomEvent('panel-listo', { detail: { leer, base: BASE } })); // assets/panel.js (envios.html)
+    else if (pagina === 'panel') document.dispatchEvent(new CustomEvent('panel-listo', { detail: { leer, base: BASE, prueba: ES_PRUEBA } })); // assets/panel.js (envios.html)
     else if (pagina === 'resultado') document.dispatchEvent(new CustomEvent('resultado-listo', { detail: { leer, base: BASE } })); // assets/envios.js (no recibe la clave de la web: K_env sale de envios.json)
     document.querySelectorAll('a[data-conservar]').forEach((x) => { if (ES_PRUEBA) x.href = url(x.getAttribute('href')); });
   });

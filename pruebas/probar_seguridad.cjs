@@ -56,6 +56,14 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   const INTERMEDIARIO = (/<meta name="intermediario" content="([^"]*)">/.exec(hRes) || [])[1];
   const WORKER = (/^name\s*=\s*"([a-z0-9-]+)"/m.exec(fs.readFileSync(path.join(raiz, 'intermediario/wrangler.toml'), 'utf8')) || [])[1];
   assert(WORKER && new RegExp(`^https://${WORKER}\\.[a-z0-9-]+\\.workers\\.dev$`).test(INTERMEDIARIO || ''), 'resultado.html: <meta name="intermediario"> tiene que ser https://<Worker de wrangler.toml>.<subdominio>.workers.dev, tiene: ' + INTERMEDIARIO);
+  // La dirección del Worker, exacta: en la meta y en el connect-src de la CSP de las dos páginas que hablan con él. Si la cuenta de Cloudflare cambia de subdominio, se cambia aquí a propósito.
+  const WORKER_EXACTO = 'https://resultados.mesa-domino.workers.dev';
+  for (const f of ['resultado.html', 'envios.html']) {
+    const h = fs.readFileSync(path.join(raiz, f), 'utf8'), csp = (/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(h) || [])[1] || '';
+    assert.strictEqual((/<meta name="intermediario" content="([^"]*)">/.exec(h) || [])[1], WORKER_EXACTO, f + ': <meta name="intermediario"> no es exactamente ' + WORKER_EXACTO);
+    const conectar = (csp.split(';').map((x) => x.trim()).find((x) => x.startsWith('connect-src ')) || '').split(/\s+/);
+    assert(conectar.includes(WORKER_EXACTO) && conectar.filter((x) => /workers\.dev/.test(x)).length === 1, f + ': el connect-src de la CSP tiene que llevar ' + WORKER_EXACTO + ' y ningún otro Worker: ' + conectar.join(' '));
+  }
   const CSP_RESULTADO = CSP.replace('https://api.github.com', INTERMEDIARIO);
   {
     const meta = (n, v) => assert(new RegExp(`<meta ${n} content="${esc(v)}">`).test(hRes), `resultado.html: falta <meta ${n} content="${v}">`);

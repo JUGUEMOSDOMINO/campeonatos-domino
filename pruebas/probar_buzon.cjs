@@ -15,6 +15,20 @@ function montar(respuesta = () => r(200, { ok: true }), { token = () => TOK } = 
 }
 
 (async () => {
+  await ok('B5: el campo «error» del Worker solo se usa si son de 1 a 40 letras minúsculas y guiones bajos: lo demás ni se guarda ni se pinta', async () => {
+    for (const raro of ['<img src=x onerror=alert(1)>', 'Mensaje con espacios', 'a'.repeat(41), 'CODIGO_MAYUS', 'con-guion', 'tilde_é', '', 42, null, ['a']]) {
+      for (const estado of [400, 409, 422]) {
+        const x = montar(() => r(estado, { error: raro, mensaje: 'x' }));
+        const e = await x.c.mesas(3, { A: { 1: { i: [SELLO('a')], d: [SELLO('b')] } } }).then(() => null, (z) => z);
+        assert(e instanceof B.ErrorBuzon && e.estado === estado && e.error === null, JSON.stringify(raro) + ' → ' + e.error);
+        assert(typeof raro !== 'string' || raro.length < 5 || !e.message.includes(raro), 'el mensaje no lleva lo que mandó el Worker: ' + e.message);
+        assert(!/null|undefined|\[object/.test(e.message), 'el mensaje no lleva «null»: ' + e.message);
+      }
+    }
+    const bueno = await montar(() => r(409, { error: 'codigo_repetido' })).c.subirCodigos([{ codigo: 'AB1231', sello: SELLO('a') }]).then(() => null, (z) => z);
+    assert.strictEqual(bueno.error, 'codigo_repetido'); const lleno = await montar(() => r(400, { error: 'a'.repeat(40) })).c.avisos().then(() => null, (z) => z); assert.strictEqual(lleno.error, 'a'.repeat(40));
+    const raroSin = await montar(() => r(409, { error: '<b>x</b>' })).c.cerrarCampeonato(true).then(() => null, (z) => z); assert(!/<b>/.test(raroSin.message));
+  });
   console.log('Lo que sale hacia el intermediario');
   await ok('cada llamada va a su ruta, con su método y su cuerpo, solo con la cabecera Authorization y sin cookies ni caché', async () => {
     const x = montar((u) => r(200, /codigos$/.test(u) && !/revocar/.test(u) ? { sellos: [], registrados: 1, ya_estaban: 0 } : { ok: true, revocados: 0 }));

@@ -105,11 +105,13 @@
   /* El bloque para pegar en la hoja P.k del Excel, una línea por mesa jugada: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa (columnas B a G).
      La columna H (NO DISPUTADO) no se toca: las mesas que van como «no se ha jugado» no llevan línea y se listan aparte para marcarlas a mano. Solo entran los resultados que la mesa de control ha aceptado
      (filas «aceptada» y cuyo resultado sigue siendo el que vio: `vistos`, ver `cambiada`) o ha escrito ella (`manuales`, { 'grupo|mesa': resultado }, que pisa lo demás). → { lineas, texto, noDisputados: [{ grupo, mesa, numero }], sinResultado }. */
+  const PAREJA = /^\d{1,4}$/;
   function bloque(filas, manuales, vistos) {
     const lineas = [], noDisputados = [];
     let sinResultado = 0;
     for (const f of filas) {
       const mano = manuales && manuales[clave(f.mesa)];
+      if (!PAREJA.test(String(f.mesa.izq[0]))) { sinResultado++; continue; }   // el número se pega tal cual en el Excel: tiene que ser solo un número de pareja
       const r = mano || (f.estado === 'aceptada' && !cambiada(f, vistos) ? f.resultado : null), lec = r ? E().leerResultado(r) : null;
       if (!lec) { sinResultado++; continue; }
       if (lec.noJugada) { noDisputados.push({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, numero: f.mesa.numero }); continue; }

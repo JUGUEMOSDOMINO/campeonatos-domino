@@ -187,6 +187,49 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     bien('240 códigos: 200 en la primera llamada y 40 en la segunda; si la segunda falla, lo registrado vale, lo demás se marca «sin registrar» y reintentar manda los mismos códigos');
     await r.cerrar();
   }
+  // ---- B3: regenerar (jugador, pareja, mesa) con las mismas cautelas que «Generar»: desactivado mientras se trabaja y sin efecto si ya hay algo en marcha ----
+  {
+    const w = W.crear(), r = await abrir(b, { w }), pg = r.pg;
+    await elegir(pg); await pg.waitForSelector('#codigos-generar:not([disabled])');
+    const posts = () => w.peticiones.filter((x) => x.metodo === 'POST' && x.ruta.endsWith('/codigos')).length;
+    w.tarda = 400; await pg.click('#codigos-generar'); await pg.waitForFunction(() => document.querySelector('#codigos-generar').disabled);
+    const activos = () => pg.evaluate(() => [...document.querySelectorAll('#codigos-tabla button, #codigos-mesas button, #codigos-generar, #regen-campeonato')].filter((x) => !x.disabled).map((x) => x.textContent.trim()));
+    assert.deepStrictEqual(await activos(), [], 'mientras se registran los códigos: ni generar, ni regenerar a un jugador, una pareja o una mesa, ni todo el campeonato');
+    assert(await pg.locator('#codigos-tabla button').count() > 3, 'hay botones de jugador y de pareja que mirar');
+    await pg.evaluate(() => { const bt = document.querySelector('#codigos-tabla .jugador-fila button'); bt.disabled = false; bt.click(); });   // aunque alguien lo active a la fuerza
+    await pg.evaluate(() => { const bt = [...document.querySelectorAll('#codigos-tabla button')].find((x) => /pareja/.test(x.textContent)); bt.disabled = false; bt.click(); });
+    await pg.waitForTimeout(200); assert(await pg.isHidden('#confirmar'), 'regenerar no hace nada si ya está ocupado: ni pregunta');
+    await pg.waitForSelector('#reparto .tira'); w.tarda = 0;
+    await pg.waitForFunction(() => !document.querySelector('#regen-campeonato').disabled); assert.strictEqual(posts(), 1);
+    assert(await activos().then((l) => l.length > 3), 'al terminar vuelven a estar activos');
+    await r.cerrar();
+  }
+  bien('B3: regenerar por jugador, pareja y mesa queda desactivado mientras se registran códigos y, si se activa a la fuerza, no hace nada (ni pregunta)');
+  // ---- B7: con ?d=datos/_prueba el panel no crea el cliente del Worker; solo lo activa una marca que ponen las pruebas, no la dirección ni el almacenamiento ----
+  {
+    for (const o of [{}, { sufijo: '&__panelDePrueba=1&pruebas=1&marca=true#__panelDePrueba', alIniciar: () => { for (const a of [localStorage, sessionStorage]) for (const k of ['__panelDePrueba', 'pruebas', 'tumesa.pruebas']) a.setItem(k, 'true'); } }]) {
+      const w = W.crear(), r = await abrir(b, { w, marca: false, ...o }); await elegir(r.pg);
+      await r.pg.waitForSelector('#campeonato-estado:has-text("modo de prueba")');
+      assert(/no habla con el intermediario/.test(await r.pg.textContent('#campeonato-estado')), await r.pg.textContent('#campeonato-estado'));
+      await r.pg.waitForTimeout(300); assert.strictEqual(w.peticiones.length, 0, 'ni una petición al Worker: el token no sale'); assert(await r.pg.isHidden('#paso-codigos'));
+      await r.cerrar();
+    }
+    const dir = path.join(__dirname, '../assets'), fuentes = fs.readdirSync(dir).filter((x) => x.endsWith('.js') && /__panelDePrueba/.test(fs.readFileSync(path.join(dir, x), 'utf8')));
+    assert.deepStrictEqual(fuentes, ['panel.js'], 'la marca solo se mira en panel.js');
+    const usos = fs.readFileSync(path.join(dir, 'panel.js'), 'utf8').split('\n').filter((l) => /__panelDePrueba/.test(l));
+    assert(usos.length === 1 && /raiz\.__panelDePrueba === true/.test(usos[0]) && !/location|localStorage|sessionStorage|URLSearchParams|qs\b|cookie|hash|search/.test(usos[0]), 'la marca es una propiedad de la ventana: ' + usos.join(' | '));
+    const w = W.crear(), r = await abrir(b, { w }); await elegir(r.pg); await r.pg.waitForSelector('#paso-codigos:not([hidden])'); assert(w.peticiones.length > 0); await r.cerrar();
+  }
+  bien('B7: en modo de prueba, sin la marca de las pruebas, el panel no crea el cliente del Worker (ninguna petición, aunque la dirección o el almacenamiento digan «prueba»); con ella, funciona como siempre');
+  // ---- B8: dentro de otra página (clickjacking) el panel no se abre ----
+  {
+    const w = W.crear(), r = await abrir(b, { w, enMarco: true }), f = r.marco;
+    await f.waitForSelector('#conexion-estado:has-text("otra página")');
+    assert(await f.isHidden('#paso-campeonato') && await f.isHidden('#paso-codigos'), 'ni el selector de campeonato');
+    await r.pg.waitForTimeout(300); assert.strictEqual(w.peticiones.length, 0, 'no sale nada hacia el Worker'); assert.strictEqual(await f.locator('#campeonato option').count(), 1, 'no ha leído la lista de campeonatos');
+    await r.cerrar();
+  }
+  bien('B8: envios.html dentro de otra página no se abre: lo dice, no enseña campeonatos y no habla con el Worker');
   await b.close();
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 10).join('\n')); process.exit(1); });
