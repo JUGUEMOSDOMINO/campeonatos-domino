@@ -8,6 +8,9 @@
    jugadores (entregables/del_arbitro/ranking-fvd/nombres_jugadores.json, ruta exacta): solo en programas-domino, solo en main, con el sha de lo que se leyó (si otra mesa guardó mientras tanto,
    se relee, se vuelven a aplicar las mismas operaciones y se reintenta una vez; si vuelve a chocar, se avisa), nunca a campeonatos-domino ni a borradores, ni entero ni a trozos ni dentro de un JSON
    de campeonato, y «Subir archivo» no puede sustituirlo. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
+   Además, en la web (nunca en borradores), datos/<id>/envios.json: la clave K_env de los envíos de los jugadores de un campeonato del Súper Prestigio (abrirEnvios). Se crea una sola vez, SIN sha, y si ya existe se
+   adopta; si existe y está dañado, se para sin tocarlo. Cambiar la contraseña la conserva (planRecifrar), eliminar el campeonato la borra y ocultarlo la deja donde está. mesa.js nunca devuelve K_env.
+   Guarda además un segundo token, el del intermediario de resultados (tokenEnv): solo lo guarda y lo quita; mesa.js nunca se lo manda a nadie (lo usa assets/buzon.js, que habla con su Worker).
    Todo lo que va a campeonatos-domino (público) sale cifrado con la contraseña de la web (assets/cifra.js); los borradores, en claro. */
 (function (raiz) {
   'use strict';
@@ -15,13 +18,15 @@
   const DUENO = 'JUGUEMOSDOMINO';
   const REPOS = { web: 'campeonatos-domino', borr: 'campeonatos-borradores', prog: 'programas-domino' };
   const RAMA = 'main';
-  const CLAVE = 'tumesa.token';
+  const CLAVE = 'tumesa.token', CLAVE_ENV = 'tumesa.tokenenv';
   // Correo noreply de la cuenta (id de /users/JUGUEMOSDOMINO): así los commits no enseñan el correo real.
   const AUTOR = { name: 'Mesa de control', email: '356692983+JUGUEMOSDOMINO@users.noreply.github.com' };
   const ID = '[a-z0-9][a-z0-9-]{2,59}';
   const ID_OK = new RegExp('^' + ID + '$');
   const EXTRA = /^extra-(retos|ejemplos-libro|federacion-jaume-i)\.json$/; // contenido de las páginas sueltas con contraseña: solo en la web, siempre cifrado
-  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|personas\\.json|extra-(retos|ejemplos-libro|federacion-jaume-i)\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado))$');
+  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|personas\\.json|extra-(retos|ejemplos-libro|federacion-jaume-i)\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado|envios\\.json))$');
+  const ENVIOS_RUTA = new RegExp('^datos/' + ID + '/envios\\.json$');   // K_env de un campeonato: solo en la web, siempre cifrado, y NO es una de las ARCHIVO_DATOS (leerTorneo exige torneo.id a todas ellas)
+  const ENVIOS_NOMBRE = 'envios.json', K_ENV = /^[A-Za-z0-9_-]{43}$/;
   const DIR_OK = new RegExp('^datos(/' + ID + ')?$');
   // programas-domino: leer cualquier ruta de entregables/ (sin «.» ni «..» ni barras invertidas, «?», «#» o «%»); escribir solo del_arbitro/<categoría>/ y DESCARGAS.md
   const PROG_LEER = /^entregables(\/(?!\.{1,2}(\/|$))[^/\\?#%]+)*$/;
@@ -39,13 +44,19 @@
   const MAX_PDF = 10 * 1024 * 1024;
 
   /* ---------- token ---------- */
-  let memoria = null; // si el navegador no deja guardar, el token vive solo en esta pestaña
-  const token = {
-    usar(v) { memoria = v; }, // para comprobar un token antes de guardarlo
-    obtener() { try { return localStorage.getItem(CLAVE) || memoria; } catch (e) { return memoria; } },
-    guardar(v) { memoria = v; try { localStorage.setItem(CLAVE, v); return true; } catch (e) { return false; } },
-    borrar() { memoria = null; try { localStorage.removeItem(CLAVE); } catch (e) { /* nada */ } },
+  // Un almacén de token por nombre. Si el navegador no deja guardar, el token vive solo en esta pestaña.
+  const almacenToken = (nombre) => {
+    let memoria = null;
+    return {
+      usar(v) { memoria = v; }, // para comprobar un token antes de guardarlo
+      obtener() { try { return localStorage.getItem(nombre) || memoria; } catch (e) { return memoria; } },
+      guardar(v) { memoria = v; try { localStorage.setItem(nombre, v); return true; } catch (e) { return false; } },
+      borrar() { memoria = null; try { localStorage.removeItem(nombre); } catch (e) { /* nada */ } },
+    };
   };
+  const token = almacenToken(CLAVE);                       // el de GitHub: solo viaja a api.github.com (llamar)
+  // El del intermediario de resultados: aquí solo se guarda, se lee y se quita. Esta página no habla con el Worker: lo hace envios.html (assets/buzon.js).
+  const tokenEnv = { ...almacenToken(CLAVE_ENV), valido: (v) => typeof v === 'string' && /^[A-Za-z0-9+/=_.~-]{16,200}$/.test(v) };
 
   /* ---------- GitHub ---------- */
   class ErrorGH extends Error { constructor(estado, msg, repo) { super(msg); this.estado = estado; this.repo = repo; } }
@@ -76,7 +87,7 @@
       const limpia = quitarQuery(ruta);
       const decodificada = (() => { try { return decodeURIComponent(limpia); } catch (e) { return '%'; } })();
       const permitida = clave === 'prog' ? !/%2f|%5c/i.test(limpia) && PROG_LEER.test(decodificada) : RUTA_OK.test(limpia) || DIR_OK.test(limpia);
-      if (!sufijo.startsWith('/contents/') || !permitida) throw new ErrorGH(0, 'Ruta no permitida: ' + sufijo);
+      if (!sufijo.startsWith('/contents/') || !permitida || (clave !== 'prog' && clave !== 'web' && ENVIOS_RUTA.test(limpia))) throw new ErrorGH(0, 'Ruta no permitida: ' + sufijo);
       if (clave === 'prog' && metodo !== 'GET' && (metodo !== 'PUT' || !PROG_ESCRIBIR.test(decodificada))) throw new ErrorGH(0, 'En programas-domino solo se escribe en entregables/del_arbitro/<categoría>/ y entregables/DESCARGAS.md: ' + sufijo);
     }
     if (clave === 'prog' && metodo !== 'GET' && sufijo !== GRAFQL && !(sufijo || '').startsWith('/contents/')) throw new ErrorGH(0, 'Operación no permitida en programas-domino.');
@@ -205,7 +216,7 @@
       return Array.isArray(r) ? r : null;
     } catch (e) { if (noEncontrado(e)) return null; throw e; }
   }
-  const soloWeb = (clave, ruta) => EXTRA.test(ruta.replace(/^datos\//, '')) && clave !== 'web';   // datos/extra-*.json: solo en la web, cifrado
+  const soloWeb = (clave, ruta) => (EXTRA.test(ruta.replace(/^datos\//, '')) || ENVIOS_RUTA.test(ruta)) && clave !== 'web';   // datos/extra-*.json y datos/<id>/envios.json: solo en la web, cifrados
   async function escribir(clave, ruta, texto, sha, mensaje) {
     if (!RUTA_OK.test(ruta) || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se escribe en datos/indice.json, datos/clave.json y datos/<id>/jornada_NN.json, actual.json o normativa.pdf.cifrado.');
     exigirCifrado(clave, ruta, texto);
@@ -214,7 +225,7 @@
     return llamar(clave, `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
   }
   async function borrar(clave, ruta, sha, mensaje) {
-    if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, '')) || ruta === PERSONAS) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json o actual.json.');
+    if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, '')) || ruta === PERSONAS || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json, actual.json, normativa.pdf.cifrado o (en la web) envios.json.');
     return llamar(clave, `/contents/${ruta}`, { method: 'DELETE', body: JSON.stringify({ message: mensaje, sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
   }
   const choque = (e) => e.estado === 409 || e.estado === 422;
@@ -452,7 +463,8 @@
     if (!lista) return null;
     const nombres = lista.filter((x) => x.type === 'file' && ARCHIVO_DATOS.test(x.name)).map((x) => x.name).sort(ordenArchivos);
     const normativa = lista.some((x) => x.type === 'file' && x.name === NORMATIVA);
-    return { nombres, normativa, otros: lista.filter((x) => !nombres.includes(x.name) && x.name !== NORMATIVA).map((x) => x.name) };
+    const envios = clave === 'web' && lista.some((x) => x.type === 'file' && x.name === ENVIOS_NOMBRE);   // el K_env del campeonato no es un archivo de datos ni «otro»: tiene su sitio
+    return { nombres, normativa, envios, otros: lista.filter((x) => !nombres.includes(x.name) && x.name !== NORMATIVA && !(envios && x.name === ENVIOS_NOMBRE)).map((x) => x.name) };
   }
   /* Además los lee y comprueba que son JSON del torneo pedido. */
   async function leerTorneo(clave, id) {
@@ -465,7 +477,7 @@
       if (!f || !f.json.torneo || f.json.torneo.id !== id) throw new ErrorGH(0, `${nombre} no es del torneo ${id}.`, clave);
       archivos.push({ nombre, ruta: `datos/${id}/${nombre}`, texto: f.texto, json: f.json });
     }
-    return { archivos, otros: dir.otros, normativa: dir.normativa, actual: archivos[archivos.length - 1].json };
+    return { archivos, otros: dir.otros, normativa: dir.normativa, envios: dir.envios, actual: archivos[archivos.length - 1].json };
   }
   const entradaDe = (ind, id) => ((ind && ind.torneos) || []).find((x) => x.id === id) || null;
 
@@ -630,6 +642,7 @@
       pasoIndice(clave, msg, (i) => C().indiceSin(i, id, ahora())),
       ...(clave === 'web' ? [pasoPersonas(id, async () => null, msg), pasoLimpiarSitios(id)] : []),
       ...pasoQuitarNormativa(clave, id, dir && dir.normativa, msg),
+      ...(dir && dir.envios ? [paso('Borrar envios.json de la web', () => quitar('web', rutaEnvios(id), msg))] : []),   // la clave de los envíos de ese campeonato: sin ella los envíos ya no se pueden leer
       ...pasosBorrar(clave, id, dir ? dir.nombres : [], msg),
     ] };
   }
@@ -694,7 +707,7 @@
     const raizDatos = (await listar('web', 'datos')) || [];
     const rutas = [];
     for (const d of raizDatos.filter((x) => x.type === 'dir' && ID_OK.test(x.name))) {
-      for (const f of (await listar('web', `datos/${d.name}`)) || []) if (f.type === 'file' && (ARCHIVO_DATOS.test(f.name) || f.name === NORMATIVA)) rutas.push(`datos/${d.name}/${f.name}`);
+      for (const f of (await listar('web', `datos/${d.name}`)) || []) if (f.type === 'file' && (ARCHIVO_DATOS.test(f.name) || f.name === NORMATIVA || f.name === ENVIOS_NOMBRE)) rutas.push(`datos/${d.name}/${f.name}`); // envios.json también: la contraseña cambia, K_env no
     }
     for (const x of raizDatos) if (x.type === 'file' && EXTRA.test(x.name)) rutas.push('datos/' + x.name);
     if (raizDatos.some((x) => x.type === 'file' && x.name === 'personas.json')) rutas.push(PERSONAS);
@@ -716,7 +729,7 @@
         const s = JSON.parse(f.texto);
         try { await Cifra.descifrar(k, s); return; } catch (e) { /* aún con la clave de antes */ }
         bytes = await abrirSobre(s, ruta);
-      } else if (ruta.endsWith('.json')) bytes = new TextEncoder().encode(f.texto); // JSON en claro de antes de la contraseña
+      } else if (ruta.endsWith('.json') && !ENVIOS_RUTA.test(ruta)) bytes = new TextEncoder().encode(f.texto); // JSON en claro de antes de la contraseña
       else throw new ErrorGH(0, `${ruta} no es un archivo cifrado.`, 'web');
       try { return await escribir('web', ruta, JSON.stringify(await Cifra.cifrar(k, bytes)) + '\n', f.sha, msg); } catch (e) { if (!choque(e) || intento) throw e; }
     }
@@ -724,6 +737,35 @@
   /* Un cambio de contraseña empieza guardando la clave nueva en este navegador: si la página se cierra a medias, se puede terminar. */
   async function planCifrarPublicado() { if (!CL.cj || !CL.clave) throw sinClave(); return planRecifrar({ json: CL.cj, clave: CL.clave }); }
   async function empezarCambio(nueva) { CL.pendiente = nueva; await Cifra.guardarPendiente(nueva); }
+
+  /* ---------- datos/<id>/envios.json: K_env de los envíos de los jugadores ---------- */
+  const rutaEnvios = (id) => { exigirId(id); return `datos/${id}/${ENVIOS_NOMBRE}`; };
+  const aB64url = (u) => aBase64Bytes(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const enviosDañado = (ruta, por) => new ErrorGH(0, `El archivo ${ruta} está dañado (${por}). No lo toco: si lo cambiara, se perderían los envíos de los jugadores. Avisa a quien mantiene la web.`, 'web');
+  /* ¿Existe y vale? true si sí, false si no existe; si existe y no vale (sin cifrar, otro JSON, otra forma), lanza sin tocar nada. Si no se puede abrir con la contraseña de este navegador, lanza el aviso de siempre. */
+  async function enviosValidos(ruta) {
+    const f = await leerArchivo('web', ruta);
+    if (!f) return false;
+    if (!Cifra.esSobreTexto(f.texto)) throw enviosDañado(ruta, 'no está cifrado');
+    let j;
+    try { j = JSON.parse(new TextDecoder().decode(await abrirSobre(JSON.parse(f.texto), ruta))); } catch (e) { if (e instanceof ErrorGH) throw e; throw enviosDañado(ruta, 'no es un JSON'); }
+    if (!j || typeof j !== 'object' || Array.isArray(j) || j.version !== 1 || typeof j.k_env !== 'string' || !K_ENV.test(j.k_env)) throw enviosDañado(ruta, 'no tiene la forma esperada');
+    return true;
+  }
+  /* Deja listo el K_env de un campeonato y dice cómo: { estado: 'existente' | 'creado' | 'adoptado' }. Sin carreras: lee; si existe y vale, lo usa; si existe y está dañado, para; si no existe, lo crea con 32 bytes
+     al azar y lo escribe SIN sha (GitHub contesta 422 si ya existía, y entonces no se pisa nada). Ante ese choque adopta el del otro y lo relee para comprobar que vale. Nunca usa poner ni ponerTal (buscan el sha y sobrescribirían). */
+  async function abrirEnvios(id) {
+    if (CL.pendiente) throw new ErrorGH(0, 'Termina antes el cambio de contraseña (paso 2) y vuelve a abrir los envíos.', 'web');   // con un cambio a medias, envios.json se cifraría con una clave que ya no vale
+    const ruta = rutaEnvios(id);
+    if (await enviosValidos(ruta)) return { estado: 'existente' };
+    const k = new Uint8Array(32);
+    raiz.crypto.getRandomValues(k);
+    const cifrado = await cifrarPara('web', ruta, JSON.stringify({ version: 1, k_env: aB64url(k) }));
+    k.fill(0);
+    try { await escribir('web', ruta, cifrado, undefined, `Abrir los envíos de ${id}`); return { estado: 'creado' }; } catch (e) { if (!choque(e)) throw e; }
+    if (!(await enviosValidos(ruta))) throw new ErrorGH(0, 'Alguien ha cambiado envios.json a la vez y ahora no lo encuentro. Vuelve a intentarlo.', 'web');
+    return { estado: 'adoptado' };
+  }
 
   /* Ejecuta los pasos en orden. Si uno falla, devuelve lo hecho y lo que queda para poder repetirlo. */
   async function ejecutar(pasos, alAnotar) {
@@ -739,11 +781,18 @@
   /* Carpetas de datos/ de la web (o de borradores) que no salen en su índice: restos de un ocultar, un eliminar o un publicar a medias. */
   async function restos(clave, indice) {
     const dirs = await listar(clave, 'datos');
-    return (dirs || []).filter((x) => x.type === 'dir' && ID_OK.test(x.name) && !entradaDe(indice, x.name)).map((x) => x.name);
+    const sueltas = (dirs || []).filter((x) => x.type === 'dir' && ID_OK.test(x.name) && !entradaDe(indice, x.name)).map((x) => x.name);
+    if (clave !== 'web') return sueltas;
+    const ids = [];
+    for (const id of sueltas) {   // un campeonato oculto deja ahí su envios.json (a propósito): una carpeta con solo eso no es un resto
+      const l = await listar('web', `datos/${id}`);
+      if (!(l && l.length && l.every((x) => x.type === 'file' && x.name === ENVIOS_NOMBRE))) ids.push(id);
+    }
+    return ids;
   }
   const restosWeb = (indice) => restos('web', indice);
 
-  const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
+  const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
     rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;

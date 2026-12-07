@@ -1476,11 +1476,12 @@
   document.addEventListener('DOMContentLoaded', async () => {
     bandaPrueba();
     const pagina = document.body.dataset.pagina;
-    if ((pagina === 'portada' || pagina === 'torneo' || pagina === 'ranking' || pagina === 'extra' || pagina === 'resultado') && !BORRADOR && !(await desbloquear())) return;
+    if ((pagina === 'portada' || pagina === 'torneo' || pagina === 'ranking' || pagina === 'extra' || pagina === 'resultado' || pagina === 'panel') && !BORRADOR && !(await desbloquear())) return;
     if (pagina === 'portada') portada();
     else if (pagina === 'torneo') torneo();
     else if (pagina === 'ranking') paginaRanking();
     else if (pagina === 'extra') paginaExtra();
+    else if (pagina === 'panel') document.dispatchEvent(new CustomEvent('panel-listo', { detail: { leer, base: BASE, prueba: ES_PRUEBA } })); // assets/panel.js (envios.html)
     else if (pagina === 'resultado') document.dispatchEvent(new CustomEvent('resultado-listo', { detail: { leer, base: BASE } })); // assets/envios.js (no recibe la clave de la web: K_env sale de envios.json)
     document.querySelectorAll('a[data-conservar]').forEach((x) => { if (ES_PRUEBA) x.href = url(x.getAttribute('href')); });
   });
