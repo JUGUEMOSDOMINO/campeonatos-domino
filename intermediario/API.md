@@ -45,6 +45,14 @@ Token incorrecto o ausente: `401 token_no_valido`, y cuenta como fallo del panel
 | `POST /reanudar` | `{}`: levanta la pausa. Los fallos anteriores dejan de contar solo para la pausa de 100; **no se borra ningún contador** y **no levanta el tope duro de 200**: las redes y zonas que la provocaron siguen con sus topes | `{ ok }` | |
 | `DELETE /` (`DELETE /v1/admin/t/{t}`) | — | `{ ok }`: borra todo del campeonato, códigos incluidos | |
 
+### Cómo usa el panel de la web estas rutas (`envios.html`, `assets/buzon.js`)
+
+- La lista de mesas de `PUT /j/{j}/mesas` sale de `datos/<t>/jornada_NN.json` de la web: solo las mesas pendientes con dos parejas (sin descansos), el número de mesa es el del grupo (`mesa_grupo`) y cada lado lleva los sellos de los jugadores identificados de su pareja. Una mesa con un lado sin nadie identificado no se manda y el panel lo dice.
+- El panel siempre vuelve a juzgar con `assets/juicio.js` y `Envios.abrir()`; del estado del servidor solo lee «aceptado» y «descartado».
+- `POST /j/{j}/estado`: «aceptar uno» manda primero `aceptado` al elegido y después `descartado` a los demás con motivo «Se aceptó otro envío de esta mesa»; «descartar» usa «Descartado por la mesa de control»; «escribir el mío» descarta todos con «Lo ha corregido la mesa de control» (el resultado va al Excel, no se acepta nada en el servidor). Nunca manda `lista_cambiada` ni `revision`.
+- `POST /cierre` solo desde «Cerrar el campeonato», con doble confirmación. No hay ruta nueva ni cambio en el Worker.
+- `POST /codigos` lleva los códigos en claro una sola vez (en el cuerpo); si la respuesta se pierde, se repite la llamada con los mismos códigos (`ya_estaban`).
+
 ## Límites
 
 Dos capas. **La garantía son los contadores de D1**: se aplican dentro del mismo lote de D1 que mira el código o el token, así que con muchas peticiones a la vez no se miran más códigos que el tope. El límite por minuto de Cloudflare es de **mejor esfuerzo** (cuenta por ubicación y no es exacto: puede cortar o dejar pasar algo de más); sirve para frenar ráfagas y nada se apoya en él.

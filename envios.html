@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://resultados.mesa-domino.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="intermediario" content="https://resultados.mesa-domino.workers.dev">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="googlebot" content="noarchive, nosnippet">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Envíos de los jugadores · mesa de control</title>
+<link rel="icon" type="image/svg+xml" href="./img/favicon.svg?v=20261206b">
+<link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
+<link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
+<link rel="stylesheet" href="assets/estilo.css?v=20261206c">
+<link rel="stylesheet" href="assets/panel.css?v=20261207d">
+<script src="assets/cifra.js?v=20261205h" defer></script>
+<script src="assets/codigos.js?v=20261207a" defer></script>
+<script src="assets/persona.js?v=20261205i" defer></script>
+<script src="assets/envios.js?v=20261207b" defer></script>
+<script src="assets/juicio.js?v=20261207a" defer></script>
+<script src="assets/jornada.js?v=20261207b" defer></script>
+<script src="assets/buzon.js?v=20261207b" defer></script>
+<script src="assets/reparto.js?v=20261207b" defer></script>
+<script src="assets/revision.js?v=20261207c" defer></script>
+<script src="assets/mesa.js?v=20261207b" defer></script>
+<script src="assets/web.js?v=20261207c" defer></script>
+<script src="assets/panel.js?v=20261207c" defer></script>
+<script src="assets/jornadas.js?v=20261207b" defer></script>
+</head>
+<body data-pagina="panel">
+<header class="barra"><div class="barra-in">
+  <a class="marca" href="./" data-conservar><picture><source media="(prefers-color-scheme: dark)" srcset="./img/logo-barra-oscuro.svg?v=20261206b"><img class="logo-barra" src="./img/logo-barra.svg?v=20261206b" alt="" width="38" height="34"></picture>JUGUEMOS DOMINÓ</a>
+  <a class="volver" href="publicar.html" data-conservar>← Panel de la mesa de control</a>
+</div></header>
+<main>
+  <div class="cab" id="cab">
+    <h1>Envíos de los jugadores</h1>
+    <p class="linea">Códigos de los jugadores y resultados que envían desde su móvil (campeonatos de Super-Prestigio).</p>
+  </div>
+  <section class="paso" id="paso-conexion" aria-labelledby="t-conexion">
+    <h2 id="t-conexion">1. Conexión</h2>
+    <p id="conexion-estado" role="status">Cargando…</p>
+    <div class="acciones" id="conexion-acciones"></div>
+  </section>
+  <section class="paso" id="paso-campeonato" aria-labelledby="t-campeonato">
+    <h2 id="t-campeonato">2. Campeonato</h2>
+    <label for="campeonato">Campeonato de Super-Prestigio</label>
+    <select id="campeonato" class="campo-panel"><option value="">Elige un campeonato…</option></select>
+    <p id="campeonato-estado" role="status"></p>
+  </section>
+  <section class="paso" id="paso-codigos" aria-labelledby="t-codigos" hidden>
+    <h2 id="t-codigos">3. Códigos de los jugadores</h2>
+    <p id="codigos-resumen" role="status"></p>
+    <div class="acciones"><button type="button" class="boton" id="codigos-generar">Generar los códigos que faltan</button></div>
+    <p class="nota">Cada código se enseña <b>una sola vez</b>, al generarlo. Guárdalo en un sitio seguro y dáselo solo a su jugador. Si se pierde, hay que regenerarlo y el anterior deja de valer.</p>
+    <table id="codigos-tabla" class="tabla-panel"><thead><tr><th scope="col">Pareja</th><th scope="col">Jugadores</th></tr></thead><tbody></tbody></table>
+    <div id="codigos-mesas"></div>
+    <div class="acciones"><button type="button" class="boton sec" id="regen-campeonato">Regenerar todos los códigos del campeonato…</button></div>
+  </section>
+  <section class="paso" id="reparto" aria-labelledby="t-reparto" hidden>
+    <h2 id="t-reparto">Códigos para repartir</h2>
+    <p id="reparto-cabecera" class="reparto-cabecera"></p>
+    <p class="aviso alerta" id="reparto-aviso">Estos códigos solo se ven ahora. Guárdalos en un sitio seguro y compártelos solo con su jugador. Cuando los tengas guardados, pulsa «Ya los he guardado».</p>
+    <div class="acciones reparto-acciones">
+      <button type="button" class="boton" id="reparto-copiar">Copiar todo</button>
+      <button type="button" class="boton sec" id="reparto-imprimir">Imprimir tiras</button>
+      <button type="button" class="boton sec" id="reparto-ocultar">Ocultar</button>
+      <button type="button" class="boton sec" id="reparto-reintentar" hidden>Registrar los que faltan</button>
+      <button type="button" class="boton sec" id="reparto-guardados">Ya los he guardado</button>
+    </div>
+    <p id="reparto-estado" role="status"></p>
+    <div id="reparto-aviso-pdf" class="confirmar" hidden>
+      <p>Si eliges Guardar como PDF, ese archivo contiene los códigos.</p>
+      <div class="acciones"><button type="button" class="boton" id="reparto-imprimir-seguir">Imprimir</button><button type="button" class="boton sec" id="reparto-imprimir-no">No imprimir</button></div>
+    </div>
+    <div id="reparto-lista" class="reparto-lista"></div>
+  </section>
+  <section class="paso" id="paso-jornada" aria-labelledby="t-jornada" hidden>
+    <h2 id="t-jornada">4. Jornada</h2>
+    <label for="jornada-num">Jornada</label>
+    <select id="jornada-num" class="campo-panel"></select>
+    <p id="jornada-estado" role="status"></p>
+    <p id="jornada-mensaje" role="status"></p>
+    <div class="acciones">
+      <button type="button" class="boton" id="jornada-abrir">Abrir los envíos de la jornada</button>
+      <button type="button" class="boton sec" id="jornada-cerrar">Cerrar la jornada</button>
+      <button type="button" class="boton sec" id="jornada-leer">Actualizar lo que han enviado</button>
+      <button type="button" class="boton sec" id="aceptar-coinciden" hidden>Aceptar todas las que coinciden</button>
+    </div>
+    <div id="mesas-lista" class="mesas-lista"></div>
+  </section>
+  <section class="paso" id="paso-excel" aria-labelledby="t-excel" hidden>
+    <h2 id="t-excel">5. Resultados para el Excel</h2>
+    <p id="excel-intro"></p>
+    <p id="excel-vacio" class="nota"></p>
+    <pre id="excel-bloque" class="excel-bloque"></pre>
+    <div class="acciones"><button type="button" class="boton" id="excel-copiar">Copiar las líneas</button></div>
+    <div id="excel-notas"></div>
+  </section>
+  <section class="paso" id="paso-cierre" aria-labelledby="t-cierre" hidden>
+    <h2 id="t-cierre">6. Cerrar el campeonato</h2>
+    <p id="cierre-aviso">Cerrar el campeonato es lo último que se hace, cuando ya no quedan jornadas. Los jugadores dejan de poder enviar y, pasados unos 60 días, el intermediario borra solo los envíos y los códigos de este campeonato. La web y el ranking no se tocan: lo publicado sigue igual.</p>
+    <div class="acciones"><button type="button" class="boton sec" id="cierre-abrir">Cerrar el campeonato…</button></div>
+    <p id="cierre-estado" role="status"></p>
+  </section>
+  <div id="confirmar" class="confirmar" role="alertdialog" aria-labelledby="confirmar-texto" hidden>
+    <p id="confirmar-texto"></p>
+    <label id="confirmar-escribir-caja" for="confirmar-escribir" hidden>Para confirmar, escribe <b id="confirmar-palabra"></b></label>
+    <input type="text" id="confirmar-escribir" class="campo-panel" autocomplete="off" hidden>
+    <div class="acciones"><button type="button" class="boton" id="confirmar-si">Sí, seguir</button><button type="button" class="boton sec" id="confirmar-no">No, dejarlo como está</button></div>
+  </div>
+</main>
+<footer class="pie"><div class="pie-in">
+  <p><b>Mesa de control: Jesús Eduardo Elián C.</b></p>
+  <p>Quita el token del intermediario al terminar la jornada, sobre todo si el ordenador no es tuyo.</p>
+</div></footer>
+</body>
+</html>

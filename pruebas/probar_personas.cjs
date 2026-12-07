@@ -97,7 +97,7 @@ const poner = (api, docs) => {
   bien(`antes de revisar, Matilde sale en ${nAntes} tarjetas distintas (${antes.hs.join(' · ')})`);
   await abrir(pg);
   assert.strictEqual(await pg.locator('#paso-nombres h2').textContent(), '6. Nombres y jugadores');
-  assert.deepStrictEqual(await pg.$$eval('section.paso > h2', (l) => l.map((x) => x.textContent).slice(0, 6)), ['1. Conexión con GitHub', '2. Contraseña de la web', '3. Campeonatos', '4. Subir archivo', '5. Archivos para descargar', '6. Nombres y jugadores']);
+  assert.deepStrictEqual(await pg.$$eval('section.paso > h2', (l) => l.map((x) => x.textContent).slice(0, 6)), ['1. Conexión', '2. Contraseña de la web', '3. Campeonatos', '4. Subir archivo', '5. Archivos para descargar', '6. Nombres y jugadores']);
   await revisar(pg);
   let t = await pg.textContent('#revision-nombres');
   assert(/He mirado 2 campeonatos y el ranking de la web: 8 jugadores/.test(t), t.slice(0, 400));

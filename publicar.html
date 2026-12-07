@@ -12,6 +12,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
 <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
 <link rel="stylesheet" href="assets/estilo.css?v=20261206c">
+<link rel="stylesheet" href="assets/panel.css?v=20261207d">
 <script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
 <script src="assets/contrato.js?v=20261128c" defer></script>
 <script src="assets/persona.js?v=20261205i" defer></script>
@@ -26,12 +27,12 @@
 <script src="assets/partidas.js?v=20261128c" defer></script>
 <script src="assets/palabras.js?v=20261128c" defer></script>
 <script src="assets/cifra.js?v=20261205h" defer></script>
-<script src="assets/mesa.js?v=20261205j" defer></script>
+<script src="assets/mesa.js?v=20261207b" defer></script>
 <script src="assets/extras.js?v=20261205a" defer></script>
-<script src="assets/web.js?v=20261206g" defer></script>
+<script src="assets/web.js?v=20261207c" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
 <script src="assets/archivos.js?v=20261128c" defer></script>
-<script src="assets/publicar.js?v=20261205j" defer></script>
+<script src="assets/publicar.js?v=20261207b" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -43,8 +44,10 @@
   <p class="nota">Aquí se gestionan los campeonatos y los archivos. Con «Subir archivo» eliges un archivo y la mesa dice qué ha reconocido y qué va a hacer antes de tocar nada: un Excel de campeonato (parejas, individual o Súper Prestigio), el Excel del ranking, la Hoja de resumen de un organizador, el Excel que sale de Access, el PDF «Clasificación Partida», el contenido de una de las páginas del libro o de la federación (su .html o el retos.js) u otro archivo cualquiera. Lo reconoce por lo que lleva dentro, no por su nombre. Si el organizador te da un archivo por cada partida (cada uno con la clasificación hasta ella), puedes elegir varias partidas de un torneo a la vez: la mesa saca el número de cada una, las ordena, te enseña la lista y las publica todas, sin borrar las que ya estaban. Con el PDF o el Excel de Access de otra mesa, antes de leerlo te enseña cómo ha entendido el formato (miles, fecha, grupos, jugadores, licencias, descanso) y tú lo confirmas o lo cambias. Todo se lee en tu ordenador. A la web sube solo lo que se ve en ella (la hoja WEB, o la clasificación del organizador, sin licencias; del ranking, también sus licencias), siempre cifrado con la contraseña. El archivo original nunca va a la web: se guarda como copia en programas-domino, que es privado. El contenido de las páginas del libro y de la federación se revisa (sin código, sin estilos dentro y sin enlaces a otras webs) y sube siempre cifrado. Los borradores no van cifrados. Guarda el Excel antes de elegirlo.</p>
 
   <section class="paso" id="paso-token" aria-labelledby="t-token">
-    <h2 id="t-token">1. Conexión con GitHub</h2>
+    <h2 id="t-token">1. Conexión</h2>
     <div id="token-estado"></div>
+    <div id="token-env-estado"></div>
+    <p class="aviso-rojo" id="aviso-tokens">Quita los tokens al terminar la jornada, sobre todo si el ordenador no es tuyo.</p>
   </section>
 
   <section class="paso" id="paso-clave" aria-labelledby="t-clave">
@@ -119,6 +122,13 @@
     <pre class="registro" id="registro" hidden></pre>
     <div class="acciones" id="reintento" hidden></div>
     <p class="nota sep-10" id="resultado" hidden></p>
+  </section>
+
+  <section class="paso" id="paso-envios" aria-labelledby="t-envios">
+    <h2 id="t-envios">9. Envíos de los jugadores</h2>
+    <p class="nota">Solo para los campeonatos de Super-Prestigio. Abrir los envíos crea, una sola vez, la clave que protege lo que mandan los jugadores. Después, el panel de envíos reparte los códigos y revisa lo que llega.</p>
+    <div id="envios-caja"></div>
+    <p class="sep-10"><a class="boton sec" id="envios-enlace" href="envios.html">Ir al panel de envíos</a></p>
   </section>
 </main>
 <footer class="pie"><div class="pie-in">
