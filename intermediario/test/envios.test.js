@@ -195,7 +195,7 @@ describe('un sello que cambia de grupo con el mismo número de mesa', () => {
 
   it('las reclamaciones también son por grupo: una en A/1 y otra en B/1 del mismo sello no chocan', async () => {
     const w = await mundo(); await w.escenario(); await w.registrar('P9');
-    const aceptar = (grupo, nombre) => w.admin('POST', '/j/1/estado', { grupo, mesa: '1', sello: w.personas[nombre].sello, estado: 'aceptado' });
+    const aceptar = (grupo, nombre) => w.decidir(nombre, 'aceptado', {}, { grupo });
     await w.enviar('P1', 'J|3-1'); await w.enviar('P3', 'J|3-1');
     await aceptar('A', 'P1');
     expect((await w.enviar('P1', 'J|3-2', { version: (await w.yo('P1')).json.envio.version })).json.motivo).toBe('reclamacion');

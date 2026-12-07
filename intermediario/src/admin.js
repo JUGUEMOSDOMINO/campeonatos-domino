@@ -7,7 +7,7 @@ import { autenticarAdmin, huellaDeRed, estaPausado } from './guardia.js';
 import { recalcular, ESTADOS_DEL_ARBITRO } from './estados.js';
 import { borrarTorneo } from './limpieza.js';
 
-const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/, MOTIVO_DEL_SERVIDOR = 'lista_cambiada';
+const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/, MOTIVO_DEL_SERVIDOR = 'lista_cambiada', VISTO_MAX = 1000000000;
 const invalida = (extra) => rechazar(422, 'peticion_invalida', extra);
 
 // El panel lleva sus propios contadores (clase 'a'): los fallos de los jugadores no lo bloquean, ni al revés.
@@ -52,10 +52,12 @@ export async function subirMesas(c, torneo, jornada) {
       SELECT ?1, ?2, json_extract(value, '$.g'), json_extract(value, '$.m'), json_extract(value, '$.l'), json_extract(value, '$.s') FROM json_each(?3)`).bind(...k, JSON.stringify(filas)),
     // Lo enviado desde una mesa que ya no existe se conserva, pero descartado. Lo ACEPTADO no se toca nunca (ni estado, ni lado): sigue siendo oficial,
     // y cualquier envío nuevo sobre ello va a reclamaciones, esté o no la lista restaurada.
-    db.prepare(`UPDATE envios SET estado = 'descartado', motivo = 'lista_cambiada' WHERE torneo = ?1 AND jornada = ?2 AND estado NOT IN ('descartado', 'aceptado') AND ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
+    db.prepare(`UPDATE envios SET estado = 'descartado', motivo = 'lista_cambiada', version = version + 1 WHERE torneo = ?1 AND jornada = ?2 AND estado NOT IN ('descartado', 'aceptado') AND ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
     db.prepare(`UPDATE reclamaciones SET estado = 'descartado', motivo = 'lista_cambiada' WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'descartado' AND ${SIN_LISTA.replaceAll('{t}', 'reclamaciones')}`).bind(...k),
-    db.prepare(`UPDATE envios SET lado = (SELECT m.lado FROM mesas m WHERE m.torneo = envios.torneo AND m.jornada = envios.jornada AND m.sello = envios.sello)
-      WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'aceptado' AND NOT ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
+    // La versión sube en los dos casos para que un `visto` leído antes no valga (ver «Aceptar solo lo visto»). En el cambio de lado, solo si el lado cambia de verdad:
+    // subir la misma lista no obliga a los jugadores a pedir «yo» otra vez.
+    db.prepare(`UPDATE envios SET lado = (SELECT m.lado FROM mesas m WHERE m.torneo = envios.torneo AND m.jornada = envios.jornada AND m.sello = envios.sello), version = version + 1
+      WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'aceptado' AND NOT ${SIN_LISTA.replaceAll('{t}', 'envios')} AND lado IS NOT (SELECT m.lado FROM mesas m WHERE m.torneo = envios.torneo AND m.jornada = envios.jornada AND m.sello = envios.sello)`).bind(...k),
     recalcular(db, torneo, jornada),
   ]);
   return ok(c, { mesas: new Set(filas.map((f) => f.g + '|' + f.m)).size, sellos: filas.length });
@@ -116,31 +118,45 @@ export async function listarEnvios(c, torneo, jornada) {
   return respuesta(c, 200, { jornada: !jr ? 'sin_abrir' : jr.cerrada ? 'cerrada' : 'abierta', envios: e.results.map(abre), reclamaciones: r.results.map(abre) });
 }
 
+// `visto` = la `version` del envío tal como la leyó el panel (GET /envios). Para ACEPTAR es obligatoria; para lo demás es opcional, pero si llega se comprueba igual.
+// La comprobación va DENTRO de la sentencia que cambia el estado (`version = ?visto` en su WHERE), no en una lectura aparte: entre la lectura y la escritura
+// no cabe otro envío del jugador. Si no coincide, la sentencia no toca nada y la respuesta es 409 «cambiado». La versión sube con cada cambio del envío
+// (el jugador reenvía, cambia el árbitro, se sustituye una reclamación), así que no hay vuelta atrás que se pueda confundir con «no ha cambiado».
 export async function cambiarEstado(c, torneo, jornada) {
-  const v = await cuerpo(c, ['grupo', 'mesa', 'sello', 'estado'], ['motivo', 'reclamacion']);
+  const v = await cuerpo(c, ['grupo', 'mesa', 'sello', 'estado'], ['motivo', 'reclamacion', 'visto']);
   if (typeof v.grupo !== 'string' || !GRUPO.test(v.grupo) || typeof v.mesa !== 'string' || !MESA.test(v.mesa) || !esB64url16(v.sello) || !ESTADOS_DEL_ARBITRO.includes(v.estado)) rechazar(400, 'peticion_invalida');
   if (v.motivo !== undefined && v.motivo !== null && (typeof v.motivo !== 'string' || v.motivo.length > 120)) rechazar(400, 'peticion_invalida');
   // «lista_cambiada» lo pone solo el servidor y significa «esto no es una decisión»: si el panel lo pudiera escribir, un descarte del árbitro se podría sustituir.
   if (v.motivo === MOTIVO_DEL_SERVIDOR) rechazar(400, 'peticion_invalida');
   if (v.reclamacion !== undefined && typeof v.reclamacion !== 'boolean') rechazar(400, 'peticion_invalida');
-  const motivo = v.estado === 'revision' ? 'falta_pareja' : v.motivo ?? null, db = c.db, k = [torneo, jornada, v.grupo, v.mesa, v.sello];
+  if (v.visto !== undefined && (!Number.isInteger(v.visto) || v.visto < 0 || v.visto > VISTO_MAX)) rechazar(400, 'peticion_invalida');
+  if (v.estado === 'aceptado' && v.visto === undefined) rechazar(400, 'falta_visto');
+  const motivo = v.estado === 'revision' ? 'falta_pareja' : v.motivo ?? null, db = c.db, k = [torneo, jornada, v.grupo, v.mesa, v.sello], visto = v.visto ?? null;
   const mismaFila = 'torneo = ?1 AND jornada = ?2 AND grupo = ?3 AND mesa = ?4 AND sello = ?5';
   if (!await db.prepare('SELECT 1 AS hay FROM envios WHERE ' + mismaFila).bind(...k).first()) rechazar(404, 'no_encontrado');
-  let lote;
+  let lote, cas;       // cas: qué sentencia del lote lleva la comprobación de lo visto (su `meta.changes` dice si entró)
   if (v.reclamacion) {
     if (!await db.prepare('SELECT 1 AS hay FROM reclamaciones WHERE ' + mismaFila).bind(...k).first()) rechazar(404, 'no_encontrado');
     if (v.estado === 'aceptado') {          // la reclamación pasa a ser lo oficial
       const de = (col) => `(SELECT r.${col} FROM reclamaciones r WHERE r.torneo = envios.torneo AND r.jornada = envios.jornada AND r.grupo = envios.grupo AND r.mesa = envios.mesa AND r.sello = envios.sello)`;
-      lote = [db.prepare(`UPDATE envios SET sobre = ${de('sobre')}, marca = ${de('marca')}, hora = ${de('hora')}, estado = 'aceptado', motivo = ?6, version = version + 1 WHERE ${mismaFila}`).bind(...k, motivo),
-        db.prepare('DELETE FROM reclamaciones WHERE ' + mismaFila).bind(...k), recalcular(db, torneo, jornada, v.grupo, v.mesa)];
+      // La reclamación solo se borra si el envío ya lleva su contenido: si la comprobación de arriba no dejó entrar el cambio, la reclamación (que puede ser otra, más nueva) se queda.
+      const YA_ES_OFICIAL = `EXISTS (SELECT 1 FROM envios e WHERE e.torneo = reclamaciones.torneo AND e.jornada = reclamaciones.jornada AND e.grupo = reclamaciones.grupo AND e.mesa = reclamaciones.mesa AND e.sello = reclamaciones.sello
+        AND e.estado = 'aceptado' AND e.sobre = reclamaciones.sobre AND e.marca = reclamaciones.marca AND e.hora = reclamaciones.hora)`;
+      lote = [db.prepare(`UPDATE envios SET sobre = ${de('sobre')}, marca = ${de('marca')}, hora = ${de('hora')}, estado = 'aceptado', motivo = ?6, version = version + 1 WHERE ${mismaFila} AND (?7 IS NULL OR version = ?7)`).bind(...k, motivo, visto),
+        db.prepare(`DELETE FROM reclamaciones WHERE ${mismaFila} AND ${YA_ES_OFICIAL}`).bind(...k), recalcular(db, torneo, jornada, v.grupo, v.mesa)];
+      cas = 0;
     } else if (v.estado === 'descartado') {
-      lote = [db.prepare(`UPDATE reclamaciones SET estado = 'descartado', motivo = ?6 WHERE ${mismaFila}`).bind(...k, motivo),
-        db.prepare(`UPDATE envios SET version = version + 1 WHERE ${mismaFila}`).bind(...k)];
+      const IGUAL = `EXISTS (SELECT 1 FROM envios e WHERE e.torneo = reclamaciones.torneo AND e.jornada = reclamaciones.jornada AND e.grupo = reclamaciones.grupo AND e.mesa = reclamaciones.mesa AND e.sello = reclamaciones.sello AND e.version = ?7)`;
+      lote = [db.prepare(`UPDATE reclamaciones SET estado = 'descartado', motivo = ?6 WHERE ${mismaFila} AND (?7 IS NULL OR ${IGUAL})`).bind(...k, motivo, visto),
+        db.prepare(`UPDATE envios SET version = version + 1 WHERE ${mismaFila} AND (?6 IS NULL OR version = ?6)`).bind(...k, visto)];
+      cas = 1;
     } else rechazar(400, 'peticion_invalida');
   } else {
-    lote = [db.prepare(`UPDATE envios SET estado = ?6, motivo = ?7, version = version + 1 WHERE ${mismaFila}`).bind(...k, v.estado, motivo), recalcular(db, torneo, jornada, v.grupo, v.mesa)];
+    lote = [db.prepare(`UPDATE envios SET estado = ?6, motivo = ?7, version = version + 1 WHERE ${mismaFila} AND (?8 IS NULL OR version = ?8)`).bind(...k, v.estado, motivo, visto), recalcular(db, torneo, jornada, v.grupo, v.mesa)];
+    cas = 0;
   }
-  await db.batch(lote);
+  const r = await db.batch(lote);
+  if (v.visto !== undefined && r[cas].meta.changes !== 1) rechazar(409, 'cambiado');
   return ok(c);
 }
 
