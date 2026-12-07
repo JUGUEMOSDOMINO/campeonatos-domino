@@ -1,0 +1,152 @@
+// F3.4 · envios.html: la jornada (abrir los envíos, actualizar la lista de mesas, cerrar y reabrir), la lectura de cada mesa, las incoherencias con sus acciones, el bloque para la hoja P.k,
+// las jornadas anteriores (solo lectura) y cerrar el campeonato. Navegador de verdad, intermediario SIMULADO y datos inventados (pruebas/panel_comun.cjs). Nunca se llama a la red real.
+// Uso: node pruebas/probar_jornadas.cjs [url-base, por defecto http://localhost:8765]
+const assert = require('assert');
+const { chromium } = require('playwright');
+const Z = require('./panel_comun.cjs');
+const { T, W, personas, abrir, elegir, selloDe, actualJornada, personasJornada, docJornada, enviar } = Z;
+let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
+const X = 'J|2-1|640-590', Y = 'J|2-0|600-410', NO = 'NO-JUGADA';
+// Jugadores (personas[i]): pareja n = personas[2n-2] y personas[2n-1]. Mesa 1 = parejas 1 y 2; mesa 2 = parejas 3 y 4; mesa 3 = parejas 5 y 6 (ya jugada, publicada).
+const P = (pareja, puesto) => personas[2 * pareja - 2 + puesto - 1];
+const opciones = () => ({ actual: actualJornada(3), pers: personasJornada(), jornadas: { 1: docJornada(1), 2: docJornada(2), 3: docJornada(3) } });
+const estadosPOST = (w) => w.peticiones.filter((x) => x.metodo === 'POST' && /\/j\/\d+\/estado$/.test(x.ruta)).map((x) => JSON.parse(x.cuerpo));
+const tarjeta = (pg, grupo, mesa) => pg.locator(`.mesa-card[data-mesa="${grupo}|${mesa}"]`);
+const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim());
+
+(async () => {
+  const b = await chromium.launch();
+  const w = W.crear(), r = await abrir(b, { w, ...opciones() }), pg = r.pg;
+  await elegir(pg); await pg.waitForSelector('#paso-jornada:not([hidden])');
+
+  // ---- la jornada: sin abrir → abrir (la lista de mesas sale de jornada_03.json de la web) ----
+  assert.deepStrictEqual(await pg.$$eval('#jornada-num option', (o) => o.map((x) => x.value)), ['3', '2', '1'], 'la actual primero y después las anteriores');
+  await pg.waitForSelector('#jornada-estado:has-text("todavía no están abiertos")');
+  assert(!(await pg.isHidden('#jornada-abrir')) && await pg.isHidden('#jornada-cerrar'), 'sin abrir solo se puede abrir');
+  await pg.click('#jornada-abrir'); await pg.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');
+  const put = w.peticiones.filter((x) => x.metodo === 'PUT'); assert.strictEqual(put.length, 1); assert(put[0].ruta.endsWith('/j/3/mesas'));
+  const cuerpo = JSON.parse(put[0].cuerpo), s = async (pareja, puesto) => selloDe(P(pareja, puesto));
+  assert.deepStrictEqual(Object.keys(cuerpo.grupos.A).sort(), ['1', '2'], 'solo las pendientes con dos parejas: ni la ya jugada ni el descanso');
+  assert.deepStrictEqual(cuerpo.grupos.A['1'], { i: [await s(1, 1), await s(1, 2)], d: [await s(2, 1), await s(2, 2)] }, 'cada lado lleva los sellos de su pareja');
+  assert.strictEqual(Object.keys(cuerpo).join(), 'grupos');
+  bien('abrir la jornada: manda al intermediario solo las mesas pendientes con dos parejas (no la ya jugada ni el descanso), con los sellos de cada pareja, y lo dice');
+
+  // ---- lectura: coinciden / incoherente / sin envíos / ya jugada ----
+  await enviar(w, { mesaN: '1', persona: P(1, 1), res: X }); await enviar(w, { mesaN: '1', persona: P(2, 2), res: X });
+  await enviar(w, { mesaN: '2', persona: P(3, 1), res: X }); await enviar(w, { mesaN: '2', persona: P(4, 1), res: Y });
+  await pg.click('#jornada-leer'); await pg.waitForFunction(() => /Coinciden/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
+  assert.strictEqual(await pg.locator('.mesa-card').count(), 3, 'las tres mesas con dos parejas');
+  assert(/Coinciden/.test(await texto(tarjeta(pg, 'A', '1'))) && /2-1/.test(await texto(tarjeta(pg, 'A', '1'))) && /640/.test(await texto(tarjeta(pg, 'A', '1'))));
+  const m2 = await texto(tarjeta(pg, 'A', '2'));
+  assert(/Las dos parejas no están de acuerdo/.test(m2) && /Pérez-Gil|Soto-Mir/.test(m2) && /Eva Soto-Mir|Eva/.test(m2) && /Gema/.test(m2), m2);
+  assert(/ya está publicada/i.test(await texto(tarjeta(pg, 'A', '3'))));
+  assert.strictEqual(await tarjeta(pg, 'A', '2').locator('button:has-text("Aceptar este envío")').count(), 2, 'una acción de aceptar por envío');
+  assert.strictEqual(await tarjeta(pg, 'A', '2').locator('button:has-text("Descartar este envío")').count(), 2);
+  for (const t of ['Escribir el mío', 'Dejar pendiente']) assert.strictEqual(await tarjeta(pg, 'A', '2').locator(`button:has-text("${t}")`).count(), 1, t);
+  assert.strictEqual(await tarjeta(pg, 'A', '1').locator('button:has-text("Aceptar")').count(), 1, 'las que coinciden se aceptan de una vez');
+  bien('lectura: cada mesa con lo que dice cada jugador (nombre, pareja y resultado); coinciden se aceptan de una vez, las incoherentes ofrecen aceptar uno, descartar, escribir el mío y dejar pendiente; la ya jugada dice que está publicada');
+
+  // ---- aceptar las que coinciden ----
+  await tarjeta(pg, 'A', '1').locator('button:has-text("Aceptar")').first().click();
+  await pg.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+  assert.deepStrictEqual(estadosPOST(w).map((x) => x.estado), ['aceptado', 'aceptado']); assert(estadosPOST(w).every((x) => x.grupo === 'A' && x.mesa === '1'));
+  assert.strictEqual(await tarjeta(pg, 'A', '1').locator('button:has-text("Aceptar")').count(), 0, 'una vez aceptada no se acepta otra vez');
+  bien('«Aceptar» en una mesa que coincide: acepta los envíos (uno por jugador) y la mesa pasa a «Aceptada»');
+
+  // ---- bloque para el Excel: solo lo aceptado; sin texto en la columna H ----
+  await pg.waitForSelector('#excel-bloque');
+  assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t1\t640\t590\t1\n', 'una línea por mesa jugada: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y la mesa');
+  assert(!(await pg.textContent('#paso-excel')).includes('NO DISPUTADO') || /márcalo a mano/.test(await pg.textContent('#paso-excel')) === false, 'sin NO DISPUTADO no hay nada que marcar');
+  await pg.click('#excel-copiar'); assert.strictEqual(await pg.evaluate(() => navigator.clipboard.readText()), '1\t2\t1\t640\t590\t1\n');
+  assert(/hoja P\.3/.test(await pg.textContent('#paso-excel')) && /columna H/.test(await pg.textContent('#paso-excel')), 'dice en qué hoja y que la columna H no se toca');
+  bien('bloque P.k: la línea de la mesa aceptada separada por tabuladores, «Copiar» la deja en el portapapeles y dice en qué hoja va y que la columna H no se toca');
+
+  // ---- aceptar uno de una incoherencia: primero ese, después se descartan los demás; si se corta se ve «a medias» ----
+  const antes = estadosPOST(w).length; let n = 0;
+  w.fallarEn = (m, ruta) => { if (m === 'POST' && /\/estado$/.test(ruta)) { n++; return n === 2; } return false; };
+  await tarjeta(pg, 'A', '2').locator('.envio-linea', { hasText: 'Eva' }).locator('button:has-text("Aceptar este envío")').click();
+  await pg.waitForSelector('#jornada-mensaje:has-text("a medias")');
+  w.fallarEn = null;
+  assert(/A medias/.test(await texto(tarjeta(pg, 'A', '2'))), 'la mesa se ve «a medias» tras releer'); assert(/Terminar/.test(await texto(tarjeta(pg, 'A', '2'))));
+  const hechos = estadosPOST(w).slice(antes); assert.strictEqual(hechos[0].estado, 'aceptado'); assert.strictEqual(hechos[0].sello, await s(3, 1), 'primero se acepta el elegido');
+  await tarjeta(pg, 'A', '2').locator('button:has-text("Terminar")').click();
+  await pg.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
+  const todos = estadosPOST(w).slice(antes);
+  assert.deepStrictEqual([...new Set(todos.filter((x) => x.estado === 'descartado').map((x) => x.sello))], [await s(4, 1)], 'se descarta el otro envío (el intento que falló también consta en el registro)');
+  assert(todos.filter((x) => x.estado === 'descartado').every((x) => x.motivo && x.motivo.length <= 120 && !/lista_cambiada/.test(x.motivo)));
+  const eva = await s(3, 1); assert.strictEqual(todos.filter((x) => x.estado === 'aceptado' && x.sello === eva).length, 1, 'el aceptado no se repite al terminar');
+  assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t1\t640\t590\t1\n3\t2\t1\t640\t590\t2\n');
+  bien('aceptar uno: primero el elegido y luego se descarta el otro con su motivo; si se corta queda «A medias» con «Terminar», que no repite lo hecho; el bloque suma la mesa');
+
+  // ---- descartar un envío; escribir el mío; no se ha jugado ----
+  await enviar(w, { j: 3, mesaN: '1', persona: P(1, 2), res: Y });   // un tercer envío en una mesa ya aceptada
+  await pg.click('#jornada-leer'); await pg.waitForFunction(() => /A medias/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+  await tarjeta(pg, 'A', '1').locator('.envio-linea', { hasText: 'Berta' }).locator('button:has-text("Descartar este envío")').click();
+  await pg.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+  const d = estadosPOST(w).at(-1); assert.deepStrictEqual([d.estado, d.sello, d.motivo], ['descartado', await s(1, 2), 'Descartado por la mesa de control']);
+  bien('descartar un envío: lo descarta con su motivo y la mesa vuelve a estar resuelta');
+
+  const w2 = W.crear(), r2 = await abrir(b, { w: w2, ...opciones() }), q = r2.pg;
+  await elegir(q); await q.waitForSelector('#jornada-abrir'); await q.click('#jornada-abrir'); await q.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');
+  await enviar(w2, { mesaN: '1', persona: P(1, 1), res: X }); await enviar(w2, { mesaN: '1', persona: P(2, 1), res: Y });
+  await enviar(w2, { mesaN: '2', persona: P(3, 1), res: NO }); await enviar(w2, { mesaN: '2', persona: P(4, 1), res: NO });
+  await q.click('#jornada-leer'); await q.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
+  await tarjeta(q, 'A', '1').locator('button:has-text("Escribir el mío")').click();
+  await q.selectOption('#mio-partidas', '2-0'); await q.fill('#mio-izq', '600'); await q.fill('#mio-dcha', '410');
+  await q.fill('#mio-dcha', '900'); await q.click('#mio-guardar'); assert(/no valen|no vale/i.test(await q.textContent('#jornada-mensaje')), 'tantos que no valen no se aceptan');
+  assert.strictEqual(estadosPOST(w2).length, 0, 'sin hacer nada en el intermediario');
+  await q.fill('#mio-dcha', '410'); await q.click('#mio-guardar'); await q.waitForSelector('#confirmar:not([hidden])'); await q.click('#confirmar-si');
+  await q.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+  const mios = estadosPOST(w2); assert.strictEqual(mios.length, 2); assert(mios.every((x) => x.estado === 'descartado' && x.motivo === 'Lo ha corregido la mesa de control'), JSON.stringify(mios));
+  assert.strictEqual(w2.peticiones.filter((x) => x.metodo === 'POST' && /\/estado$/.test(x.ruta) && JSON.parse(x.cuerpo).estado === 'aceptado').length, 0, 'lo escrito a mano no se acepta en el intermediario: va al Excel');
+  await tarjeta(q, 'A', '2').locator('button:has-text("Aceptar")').first().click();
+  await q.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
+  assert.strictEqual(await q.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t0\t600\t410\t1\n', 'lo escrito a mano va al bloque; la mesa «no se ha jugado» no lleva línea');
+  const nota = await q.textContent('#paso-excel'); assert(/Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H/.test(nota) && /mesa 2/.test(nota), nota);
+  assert(!(await q.$eval('#excel-bloque', (e) => e.textContent)).includes('NO DISPUTADO'));
+  bien('escribir el mío: valida los tantos, pide confirmación, descarta los envíos con «Lo ha corregido la mesa de control» sin aceptar nada en el intermediario y va al bloque; «no se ha jugado» no inventa texto: avisa de marcar NO DISPUTADO a mano');
+  await r2.cerrar();
+
+  // ---- dejar pendiente no toca nada ----
+  await enviar(w, { mesaN: '1', persona: P(2, 1), res: NO }); await pg.click('#jornada-leer'); await pg.waitForFunction(() => /A medias/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+  assert.strictEqual(await tarjeta(pg, 'A', '1').locator('button:has-text("Dejar pendiente")').count(), 1);
+  { const c = w.peticiones.length; await tarjeta(pg, 'A', '1').locator('button:has-text("Dejar pendiente")').click(); assert.strictEqual(w.peticiones.length, c, 'dejar pendiente no manda nada'); assert(/Pendiente/.test(await texto(tarjeta(pg, 'A', '1')))); }
+  bien('dejar pendiente: no manda nada al intermediario y la mesa queda marcada');
+
+  // ---- cerrar y reabrir la jornada; actualizar la lista ----
+  assert(/Actualizar la lista de mesas/.test(await pg.textContent('#jornada-abrir')), 'abierta: el botón actualiza la lista');
+  const putAntes = w.peticiones.filter((x) => x.metodo === 'PUT').length; await pg.click('#jornada-abrir');
+  await pg.waitForTimeout(300); assert.strictEqual(w.peticiones.filter((x) => x.metodo === 'PUT').length, putAntes + 1, 'actualizar la lista vuelve a mandar las mesas');
+  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#confirmar:not([hidden])'); assert(/jugadores no podrán enviar/i.test(await pg.textContent('#confirmar-texto')), await pg.textContent('#confirmar-texto'));
+  await pg.click('#confirmar-si'); await pg.waitForSelector('#jornada-estado:has-text("cerrada")');
+  assert.strictEqual(w.jornadas.get(3).cerrada, true); assert(/Reabrir/.test(await pg.textContent('#jornada-cerrar')), 'cerrada: se puede reabrir'); assert(await pg.isHidden('#jornada-abrir'), 'cerrada no se cambia la lista');
+  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")'); assert.strictEqual(w.jornadas.get(3).cerrada, false);
+  bien('jornada: actualizar la lista de mesas, cerrar (avisa de que los jugadores ya no podrán enviar) y reabrir');
+
+  // ---- anteriores: solo lectura ----
+  await pg.selectOption('#jornada-num', '2'); await pg.waitForSelector('#jornada-estado:has-text("jornada 2")');
+  assert(await pg.isHidden('#jornada-abrir') && await pg.isHidden('#jornada-cerrar'), 'una anterior no se abre ni se cierra');
+  assert(/anterior/i.test(await pg.textContent('#jornada-estado')) && /solo/i.test(await pg.textContent('#jornada-estado')), await pg.textContent('#jornada-estado'));
+  assert(/no se abrieron|no hay envíos/i.test(await pg.textContent('#jornada-estado') + await pg.textContent('#mesas-lista')));
+  const inicial = w.peticiones.filter((x) => x.metodo !== 'GET').length;
+  await pg.selectOption('#jornada-num', '3'); await pg.selectOption('#jornada-num', '2');
+  assert.strictEqual(w.peticiones.filter((x) => x.metodo !== 'GET').length, inicial, 'ver una anterior solo lee');
+  assert.strictEqual(await pg.locator('#mesas-lista button').count(), 0, 'una anterior no ofrece ninguna acción');
+  bien('«Anteriores»: la jornada 2 se ve solo para leer: ni abrir, ni cerrar ni acciones, y verla no manda nada');
+
+  // ---- cerrar el campeonato: doble confirmación ----
+  await pg.selectOption('#jornada-num', '3');
+  const cierres = () => w.peticiones.filter((x) => x.metodo === 'POST' && x.ruta.endsWith('/cierre') && !/\/j\//.test(x.ruta));
+  await pg.click('#cierre-abrir'); await pg.waitForSelector('#confirmar:not([hidden])'); await pg.click('#confirmar-no'); assert.strictEqual(cierres().length, 0);
+  await pg.click('#cierre-abrir'); await pg.click('#confirmar-si');
+  await pg.waitForSelector('#confirmar-escribir:visible'); assert(await pg.isDisabled('#confirmar-si'), 'la segunda confirmación pide escribir una palabra'); assert.strictEqual(cierres().length, 0);
+  await pg.click('#confirmar-no'); assert.strictEqual(cierres().length, 0, 'decir que no en la segunda tampoco cierra');
+  await pg.click('#cierre-abrir'); await pg.click('#confirmar-si'); await pg.fill('#confirmar-escribir', 'CERRAR'); await pg.click('#confirmar-si');
+  await pg.waitForSelector('#cierre-estado:has-text("cerrado")'); assert.strictEqual(cierres().length, 1); assert.deepStrictEqual(JSON.parse(cierres()[0].cuerpo), { cerrado: true }); assert.strictEqual(w.cerradoCampeonato, true);
+  assert(/borra|60 días/.test(await pg.textContent('#cierre-aviso')), 'el texto de antes de cerrar dice qué pasa');
+  bien('cerrar el campeonato: doble confirmación (la segunda pide escribir CERRAR), «No» en cualquiera de las dos no manda nada y el aviso dice qué pasa');
+
+  // ---- nada fuera de lo previsto ----
+  assert(w.peticiones.every((x) => x.cab.authorization === 'Bearer ' + Z.TOKEN && !x.cab.cookie), 'solo con el token, sin cookies');
+  await r.cerrar(); await b.close(); console.log(`\n${ok} comprobaciones bien`);
+})().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 10).join('\n')); process.exit(1); });

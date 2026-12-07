@@ -70,14 +70,14 @@ const falso = (opciones = {}) => {
     assert.notDeepStrictEqual(a.map((x) => x.codigo), b.map((x) => x.codigo));
   });
   await ok('se manda de 200 en 200, con los mismos códigos, y al final todos quedan registrados', async () => {
-    const x = falso(), items = Array.from({ length: 450 }, (_, i) => ({ codigo: C.lote(1)[0], sello: crypto.randomBytes(16).toString('base64url') }));
+    const x = falso(), lote450 = C.lote(450), items = Array.from({ length: 450 }, (_, i) => ({ codigo: lote450[i], sello: crypto.randomBytes(16).toString('base64url') }));
     const r = await R.enviar(x, items);
     assert.deepStrictEqual(x.llamadas.map((l) => l.length), [200, 200, 50]); assert.strictEqual(r.error, null); assert.strictEqual(r.enviados, 450); assert(items.every((i) => i.registrado === true));
     assert.deepStrictEqual(x.llamadas.flat().map((i) => i.codigo), items.map((i) => i.codigo));
     assert(x.llamadas.flat().every((i) => Object.keys(i).sort().join() === 'codigo,sello' || Object.keys(i).sort().join() === 'codigo,regenerar,sello'), 'al intermediario solo van codigo, sello y regenerar');
   });
   await ok('si se corta a la mitad, dice cuántos entraron y se puede repetir con los MISMOS códigos: nada se duplica', async () => {
-    const x = falso({ fallarEn: 2 }), items = Array.from({ length: 450 }, () => ({ codigo: C.lote(1)[0], sello: crypto.randomBytes(16).toString('base64url') }));
+    const x = falso({ fallarEn: 2 }), lote450 = C.lote(450), items = Array.from({ length: 450 }, (_, i) => ({ codigo: lote450[i], sello: crypto.randomBytes(16).toString('base64url') }));
     const antes = items.map((i) => i.codigo);
     let r = await R.enviar(x, items);
     assert.strictEqual(r.enviados, 200); assert(r.error && r.error.estado === 0); assert.strictEqual(items.filter((i) => i.registrado).length, 200);
@@ -88,7 +88,7 @@ const falso = (opciones = {}) => {
     for (const i of items) i.registrado = false; r = await R.enviar(x, items); assert.strictEqual(r.error, null); assert.strictEqual(x.registro.size, 450);
   });
   await ok('«código repetido» (uno ya usado por otra persona): se sacan otros para ese trozo y se reintenta; el resto no cambia', async () => {
-    const x = falso({ repetido: 2 }), items = Array.from({ length: 5 }, () => ({ codigo: C.lote(1)[0], sello: crypto.randomBytes(16).toString('base64url') }));
+    const x = falso({ repetido: 2 }), lote5 = C.lote(5), items = Array.from({ length: 5 }, (_, i) => ({ codigo: lote5[i], sello: crypto.randomBytes(16).toString('base64url') }));
     const antes = items.map((i) => i.codigo);
     const r = await R.enviar(x, items);
     assert.strictEqual(r.error, null); assert.strictEqual(x.llamadas.length, 3); assert.notDeepStrictEqual(items.map((i) => i.codigo), antes);

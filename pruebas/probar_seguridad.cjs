@@ -97,7 +97,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   }
   assert(!/titulo:\s*"|var anexos = \[\s*\{/.test(fs.readFileSync(path.join(raiz, 'assets/retos.js'), 'utf8')), 'retos.js lleva los ejemplos en claro');
   bien('retos, casos del libro y federación: cáscaras sin contenido en el HTML ni en el JS');
-  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js', 'assets/panel.js', 'assets/buzon.js', 'assets/reparto.js', 'assets/jornada.js']) {
+  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js', 'assets/panel.js', 'assets/buzon.js', 'assets/reparto.js', 'assets/jornada.js', 'assets/jornadas.js', 'assets/revision.js']) {
     const s = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(s), f + ': HTML o código dinámico');
     assert(!/setAttribute\(\s*['"]style|style:\s*['"]/.test(s), f + ': estilo en línea desde JS');
@@ -144,9 +144,8 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert(!/https?:\/\/[a-z]/i.test(codigoBuzon) && !/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|XMLHttpRequest|sendBeacon|WebSocket/.test(buzon), 'buzon.js: lleva una dirección escrita o guarda algo en el navegador');
   assert(!/tokenEnv\.(obtener|usar)|tumesa\.tokenenv.*(fetch|Authorization)/.test(mesa), 'mesa.js lee el token del intermediario');
   assert(/red\(raizUrl \+ ruta,/.test(buzon) && !/\$\{tok\}/.test(buzon), 'buzon.js: el token se usa fuera de la cabecera');
-  const panel = fs.readFileSync(path.join(raiz, 'assets/panel.js'), 'utf8');
-  assert(!/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|sessionStorage|indexedDB|document\.cookie|console\./.test(panel), 'panel.js: habla con la red, guarda algo en el navegador o escribe en la consola');
-  bien('buzon.js: un solo fetch, a la <meta> validada como Worker, el token solo en la cabecera, sin credenciales ni caché ni referer; mesa.js nunca lee el token del intermediario; panel.js no usa red, almacenamiento ni consola');
+  for (const f of ['panel.js', 'jornadas.js', 'revision.js', 'reparto.js', 'jornada.js']) assert(!/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|sessionStorage|indexedDB|document\.cookie|console\./.test(fs.readFileSync(path.join(raiz, 'assets', f), 'utf8')), f + ': habla con la red, guarda algo en el navegador o escribe en la consola');
+  bien('buzon.js: un solo fetch, a la <meta> validada como Worker, el token solo en la cabecera, sin credenciales ni caché ni referer; mesa.js nunca lee el token del intermediario; panel.js, jornadas.js, revision.js, reparto.js y jornada.js no usan red, almacenamiento ni consola');
   assert.strictEqual(fs.readFileSync(path.join(raiz, 'robots.txt'), 'utf8'), 'User-agent: *\nDisallow: /\n');
   bien('robots.txt: Disallow: /');
 

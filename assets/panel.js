@@ -27,6 +27,9 @@
     let cliente = null, modelo = null, kEnv = null, actual = null, t = null;
     let codigos = [];   // [{ codigo, sello, jugador, registrado }] — la ÚNICA copia de los códigos en claro: memoria de esta página
     let ocupado = false;
+    // Lo que comparte con assets/jornadas.js (la jornada): el campeonato elegido, el cliente del intermediario, la lista de jugadores con sus sellos y el cuadro de confirmación.
+    const ctx = { det, get t() { return t; }, get actual() { return actual; }, get kEnv() { return kEnv; }, get cliente() { return cliente; }, modelo: () => modelo, confirmar };
+    const avisar = (detalle) => raiz.document.dispatchEvent(new CustomEvent('panel-campeonato', { detail: detalle }));
 
     const estado = (id, txt, malo) => { const e = $(id); e.textContent = txt || ''; e.classList.toggle('malo', !!malo); };
     const conexion = (txt, malo) => estado('#conexion-estado', txt, malo);
@@ -36,7 +39,7 @@
       poner($('#conexion-acciones'), el('a', { class: 'boton sec', href: 'publicar.html' }, 'Ir a publicar.html'),
         hay ? el('button', { type: 'button', class: 'boton sec', id: 'token-env-quitar', onclick: () => { M.tokenEnv.borrar(); cliente = null; ocultarTodo(); pintarConexion(); } }, 'Quitar el token del intermediario') : null);
     };
-    const ocultarTodo = () => { vaciarTodo(); $('#paso-codigos').hidden = true; estado('#campeonato-estado', ''); };
+    const ocultarTodo = () => { avisar(null); vaciarTodo(); $('#paso-codigos').hidden = true; estado('#campeonato-estado', ''); };
 
     /* ---------- los códigos en memoria ---------- */
     const hayCodigos = () => codigos.length > 0;
@@ -87,6 +90,7 @@
       estado('#campeonato-estado', `${actual.torneo.nombre || id}`);
       conexion(T.funciona);
       $('#paso-codigos').hidden = false;
+      avisar(ctx);
     }
 
     /* ---------- lista de parejas y jugadores ---------- */
@@ -123,6 +127,7 @@
         const cerrar = (v) => { caja.hidden = true; campo.value = ''; si.onclick = no.onclick = campo.oninput = null; fin(v); };
         campo.oninput = () => { si.disabled = campo.value.trim() !== palabra; };
         si.onclick = () => cerrar(true); no.onclick = () => cerrar(false);
+        if (caja.scrollIntoView) caja.scrollIntoView({ block: 'center' });
         (palabra ? campo : no).focus();
       });
     }
@@ -144,9 +149,9 @@
       if (r.error && r.error.estado === 401) pintarConexion();
       const faltan = codigos.filter((c) => !c.registrado).length;
       estado('#reparto-estado', r.error ? `${r.error.message || 'No se ha podido registrar.'} Registrados: ${codigos.length - faltan} de ${codigos.length}. Los que faltan no valen todavía: no los entregues.` : `Registrados ${codigos.length} códigos.`, !!r.error);
+      pintarReparto();
       $('#reparto-reintentar').hidden = !faltan;
       try { await refrescar(); } catch (e) { /* la lista se queda como estaba */ }
-      pintarReparto();
     }
     $('#codigos-generar').addEventListener('click', () => { lanzar(modelo.faltan, false).catch(() => estado('#reparto-estado', 'No se han podido generar los códigos. Prueba otra vez.', true)); });
     $('#reparto-reintentar').addEventListener('click', () => { enviarPendientes().catch(() => estado('#reparto-estado', 'No se ha podido registrar. Prueba otra vez.', true)); });
@@ -186,7 +191,7 @@
     $('#reparto-imprimir-seguir').addEventListener('click', () => { $('#reparto-aviso-pdf').hidden = true; $('#reparto').classList.remove('desenfocado'); $('#reparto-ocultar').textContent = 'Ocultar'; raiz.print(); });
     $('#reparto-guardados').addEventListener('click', async () => {
       if (!(await confirmar('Al pulsar «Sí» se borran los códigos de esta pantalla y no se podrán volver a ver. Si alguno se pierde, habrá que regenerarlo. ¿Los has guardado todos?', '', 'Sí, ya los he guardado'))) return;
-      vaciarTodo(); estado('#reparto-estado', ''); estado('#codigos-resumen', 'Códigos borrados de la pantalla.'); await refrescar().catch(() => {});
+      vaciarTodo(); await refrescar().catch(() => {}); $('#codigos-resumen').textContent += ' Códigos borrados de la pantalla.';
     });
   }
 

@@ -13,17 +13,20 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
 <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
 <link rel="stylesheet" href="assets/estilo.css?v=20261206c">
-<link rel="stylesheet" href="assets/panel.css?v=20261207b">
+<link rel="stylesheet" href="assets/panel.css?v=20261207c">
 <script src="assets/cifra.js?v=20261205h" defer></script>
 <script src="assets/codigos.js?v=20261207a" defer></script>
 <script src="assets/persona.js?v=20261205i" defer></script>
 <script src="assets/envios.js?v=20261207a" defer></script>
-<script src="assets/jornada.js?v=20261207a" defer></script>
+<script src="assets/juicio.js?v=20261207a" defer></script>
+<script src="assets/jornada.js?v=20261207b" defer></script>
 <script src="assets/buzon.js?v=20261207a" defer></script>
 <script src="assets/reparto.js?v=20261207a" defer></script>
+<script src="assets/revision.js?v=20261207a" defer></script>
 <script src="assets/mesa.js?v=20261207a" defer></script>
 <script src="assets/web.js?v=20261207b" defer></script>
-<script src="assets/panel.js?v=20261207a" defer></script>
+<script src="assets/panel.js?v=20261207b" defer></script>
+<script src="assets/jornadas.js?v=20261207a" defer></script>
 </head>
 <body data-pagina="panel">
 <header class="barra"><div class="barra-in">
@@ -54,12 +57,6 @@
     <table id="codigos-tabla" class="tabla-panel"><thead><tr><th scope="col">Pareja</th><th scope="col">Jugadores</th></tr></thead><tbody></tbody></table>
     <div id="codigos-mesas"></div>
     <div class="acciones"><button type="button" class="boton sec" id="regen-campeonato">Regenerar todos los códigos del campeonato…</button></div>
-    <div id="confirmar" class="confirmar" role="alertdialog" aria-labelledby="confirmar-texto" hidden>
-      <p id="confirmar-texto"></p>
-      <label id="confirmar-escribir-caja" for="confirmar-escribir" hidden>Para confirmar, escribe <b id="confirmar-palabra"></b></label>
-      <input type="text" id="confirmar-escribir" class="campo-panel" autocomplete="off" hidden>
-      <div class="acciones"><button type="button" class="boton" id="confirmar-si">Sí, seguir</button><button type="button" class="boton sec" id="confirmar-no">No, dejarlo como está</button></div>
-    </div>
   </section>
   <section class="paso" id="reparto" aria-labelledby="t-reparto" hidden>
     <h2 id="t-reparto">Códigos para repartir</h2>
@@ -79,6 +76,40 @@
     </div>
     <div id="reparto-lista" class="reparto-lista"></div>
   </section>
+  <section class="paso" id="paso-jornada" aria-labelledby="t-jornada" hidden>
+    <h2 id="t-jornada">4. Jornada</h2>
+    <label for="jornada-num">Jornada</label>
+    <select id="jornada-num" class="campo-panel"></select>
+    <p id="jornada-estado" role="status"></p>
+    <p id="jornada-mensaje" role="status"></p>
+    <div class="acciones">
+      <button type="button" class="boton" id="jornada-abrir">Abrir los envíos de la jornada</button>
+      <button type="button" class="boton sec" id="jornada-cerrar">Cerrar la jornada</button>
+      <button type="button" class="boton sec" id="jornada-leer">Actualizar lo que han enviado</button>
+      <button type="button" class="boton sec" id="aceptar-coinciden" hidden>Aceptar todas las que coinciden</button>
+    </div>
+    <div id="mesas-lista" class="mesas-lista"></div>
+  </section>
+  <section class="paso" id="paso-excel" aria-labelledby="t-excel" hidden>
+    <h2 id="t-excel">5. Resultados para el Excel</h2>
+    <p id="excel-intro"></p>
+    <p id="excel-vacio" class="nota"></p>
+    <pre id="excel-bloque" class="excel-bloque"></pre>
+    <div class="acciones"><button type="button" class="boton" id="excel-copiar">Copiar las líneas</button></div>
+    <div id="excel-notas"></div>
+  </section>
+  <section class="paso" id="paso-cierre" aria-labelledby="t-cierre" hidden>
+    <h2 id="t-cierre">6. Cerrar el campeonato</h2>
+    <p id="cierre-aviso">Cerrar el campeonato es lo último que se hace, cuando ya no quedan jornadas. Los jugadores dejan de poder enviar y, pasados unos 60 días, el intermediario borra solo los envíos y los códigos de este campeonato. La web y el ranking no se tocan: lo publicado sigue igual.</p>
+    <div class="acciones"><button type="button" class="boton sec" id="cierre-abrir">Cerrar el campeonato…</button></div>
+    <p id="cierre-estado" role="status"></p>
+  </section>
+  <div id="confirmar" class="confirmar" role="alertdialog" aria-labelledby="confirmar-texto" hidden>
+    <p id="confirmar-texto"></p>
+    <label id="confirmar-escribir-caja" for="confirmar-escribir" hidden>Para confirmar, escribe <b id="confirmar-palabra"></b></label>
+    <input type="text" id="confirmar-escribir" class="campo-panel" autocomplete="off" hidden>
+    <div class="acciones"><button type="button" class="boton" id="confirmar-si">Sí, seguir</button><button type="button" class="boton sec" id="confirmar-no">No, dejarlo como está</button></div>
+  </div>
 </main>
 <footer class="pie"><div class="pie-in">
   <p><b>Mesa de control: Jesús Eduardo Elián C.</b></p>

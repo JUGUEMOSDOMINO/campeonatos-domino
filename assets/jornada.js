@@ -3,13 +3,15 @@
 (function (raiz) {
   'use strict';
   const MAX_MESA = 999;
+  const ESTADOS = ['pendiente', 'jugada', 'nd', 'incomparecencia', 'retirada'];
   const ladoDe = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]).map(String);
 
-  // → [{ grupo, mesa (texto), izq: [id de pareja], dcha: [id de pareja] }], en el orden de la web.
-  function mesasPendientes(emparejamientos) {
+  // → [{ grupo, mesa (texto: el número dentro del grupo, el que usa el intermediario), numero (el número de mesa del Excel), izq: [id de pareja], dcha: [id de pareja], pendiente }]:
+  // todas las mesas con dos parejas distintas, pendientes o ya jugadas (un descanso no tiene rival), en el orden de la web. Con ellas se leen los envíos aunque la mesa ya esté publicada.
+  function mesasDeJornada(emparejamientos) {
     const out = [], vistas = new Set();
     for (const m of Array.isArray(emparejamientos) ? emparejamientos : []) {
-      if (!m || m.estado !== 'pendiente' || typeof m.grupo !== 'string' || !/^[A-Z0-9]{1,4}$/.test(m.grupo)) continue;
+      if (!m || typeof m.grupo !== 'string' || !/^[A-Z0-9]{1,4}$/.test(m.grupo) || !ESTADOS.includes(m.estado)) continue;
       const n = Number.isInteger(m.mesa_grupo) ? m.mesa_grupo : m.mesa;
       if (!Number.isInteger(n) || n < 1 || n > MAX_MESA) continue;
       const izq = ladoDe(m.izq), dcha = ladoDe(m.dcha);
@@ -17,11 +19,32 @@
       const clave = m.grupo + '|' + n;
       if (vistas.has(clave)) continue;
       vistas.add(clave);
-      out.push({ grupo: m.grupo, mesa: String(n), izq, dcha });
+      out.push({ grupo: m.grupo, mesa: String(n), numero: Number.isInteger(m.mesa) ? m.mesa : n, izq, dcha, pendiente: m.estado === 'pendiente' });
     }
     return out;
   }
+  // Las pendientes, sin más: lo que recibe un jugador para enviar su resultado.
+  const mesasPendientes = (emparejamientos) => mesasDeJornada(emparejamientos).filter((m) => m.pendiente).map(({ grupo, mesa, izq, dcha }) => ({ grupo, mesa, izq, dcha }));
 
-  const API = { mesasPendientes };
+  /* El cuerpo de PUT /j/{j}/mesas: { grupos: { A: { '1': { i: [sello…], d: [sello…] } } } }. Solo las mesas pendientes, y solo las que tienen algún jugador identificado en cada lado.
+     sellosDe: { '<id de pareja>': [sello…] } (los jugadores con código de persona de esa pareja). → { grupos, n, sinJugadores: [{ grupo, mesa, lados }], repetidos: [{ grupo, mesa }] }
+     Un sello solo puede estar una vez en la lista: la mesa que lo repetiría se queda fuera y se dice. */
+  function listaParaWorker(mesas, sellosDe) {
+    const grupos = {}, sinJugadores = [], repetidos = [], usados = new Set();
+    let n = 0;
+    for (const m of mesas) {
+      if (!m.pendiente) continue;
+      const lado = (ids) => [...new Set(ids.flatMap((i) => (sellosDe && sellosDe[i]) || []))];
+      const i = lado(m.izq), d = lado(m.dcha), faltan = [!i.length && 'izq', !d.length && 'dcha'].filter(Boolean);
+      if (faltan.length) { sinJugadores.push({ grupo: m.grupo, mesa: m.mesa, lados: faltan }); continue; }
+      if ([...i, ...d].some((x) => usados.has(x)) || new Set([...i, ...d]).size !== i.length + d.length) { repetidos.push({ grupo: m.grupo, mesa: m.mesa }); continue; }
+      for (const x of [...i, ...d]) usados.add(x);
+      (grupos[m.grupo] = grupos[m.grupo] || {})[m.mesa] = { i: i.slice(0, 2), d: d.slice(0, 2) };
+      n++;
+    }
+    return { grupos, n, sinJugadores, repetidos };
+  }
+
+  const API = { mesasDeJornada, mesasPendientes, listaParaWorker };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Jornada = API;
 })(typeof window !== 'undefined' ? window : globalThis);

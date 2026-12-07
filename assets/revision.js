@@ -1,0 +1,114 @@
+/* Revisión de una jornada en el panel de envíos (envios.html): qué dicen los envíos de cada mesa, qué se puede hacer con ella y el bloque para pegar en la hoja P.k del Excel.
+   Módulo puro (sin DOM, sin red propia, sin almacenamiento): quien lo usa le da lo que devolvió el intermediario y un cliente (assets/buzon.js) para los cambios. Lo prueba pruebas/probar_revision.cjs.
+
+   NUNCA SE FÍA DEL SERVIDOR: cada mesa se juzga con assets/juicio.js (que abre cada sobre con Envios.abrir). De lo que dice el servidor solo se lee «aceptado» y «descartado», porque son decisiones de la mesa de control;
+   y un «aceptado» solo vale como resultado si su sobre abre y su marca cuadra.
+
+   ESTADOS DE UNA MESA:
+     sin_jugadores  un lado no tiene a nadie identificado (no hay quien envíe)        sin_envios  nadie ha enviado nada que cuente
+     coinciden      todos los que han enviado dicen lo mismo y hay las dos parejas     aceptada    la mesa de control ha aceptado un resultado y no queda nada sin resolver
+     a_medias       hay un resultado aceptado y queda algún envío sin aceptar ni descartar (una acción que se cortó: se termina con planTerminar)
+     incoherente    todo lo demás: una sola pareja ha enviado, las parejas no coinciden, la misma pareja no coincide, un envío ilegible, dos aceptados distintos…
+
+   ACCIONES: cada una es un plan { titulo, pasos: [{ grupo, mesa, sello, estado, motivo?, ya, hecho }] } que `ejecutar` lleva al intermediario paso a paso, en orden y cada uno una vez.
+   Cada paso es idempotente: `ya` = el envío ya está en ese estado según la última lectura, `hecho` = ya se mandó. Si se corta a medias, la próxima lectura deja la mesa «a_medias» y repetir termina solo lo que falta.
+   Los motivos van al intermediario (120 caracteres como mucho) y los verá quien envió. */
+(function (raiz) {
+  'use strict';
+  const nodo = typeof module !== 'undefined' && module.exports;
+  const E = () => (nodo ? require('./envios.js') : raiz.Envios), Ju = () => (nodo ? require('./juicio.js') : raiz.Juicio);
+  const MOTIVO = { descartar: 'Descartado por la mesa de control', otro: 'Se aceptó otro envío de esta mesa', corregido: 'Lo ha corregido la mesa de control' };
+  const clave = (m) => m.grupo + '|' + m.mesa;
+  const unicos = (l) => [...new Set(l)];
+
+  /* leer({ k, t, j, mesas, sellosDe, envios }) → { filas }: una por mesa de `mesas` (assets/jornada.js, mesasDeJornada), en el mismo orden.
+     fila: { mesa, juicio (assets/juicio.js; null si no hay a quién juzgar), estado, resultado (el aceptado o el que coincide, o null) }. envios: lo que da GET /j/{j}/envios. */
+  async function leer({ k, t, j, mesas, sellosDe, envios }) {
+    const lado = (ids) => unicos(ids.flatMap((i) => (sellosDe && sellosDe[i]) || []));
+    const con = mesas.map((m) => ({ m, i: lado(m.izq), d: lado(m.dcha) }));
+    const lista = con.filter((x) => x.i.length && x.d.length).map((x) => ({ grupo: x.m.grupo, mesa: x.m.mesa }));
+    const filas = [];
+    for (const { m, i, d } of con) {
+      if (!i.length || !d.length) { filas.push({ mesa: m, juicio: null, estado: 'sin_jugadores', resultado: null }); continue; }
+      const juicio = await Ju().juzgar({ k, t, j, mesa: { grupo: m.grupo, mesa: m.mesa, i, d }, envios: envios || [], mesas: lista });
+      filas.push({ mesa: m, juicio, ...clasificar(juicio) });
+    }
+    return { filas };
+  }
+  const contados = (f) => (f.juicio ? f.juicio.envios.filter((e) => !e.anterior && e.lado) : []);
+  function clasificar(juicio) {
+    const cs = juicio.envios.filter((e) => !e.anterior && e.lado);
+    const aceptados = cs.filter((e) => e.servidor.estado === 'aceptado' && e.resultado);
+    if (aceptados.length) {
+      const rs = unicos(aceptados.map((e) => e.resultado));
+      if (rs.length > 1) return { estado: 'incoherente', resultado: null };
+      return { estado: cs.some((e) => e.servidor.estado !== 'aceptado') ? 'a_medias' : 'aceptada', resultado: rs[0] };
+    }
+    if (!cs.length) return { estado: 'sin_envios', resultado: null };
+    if (juicio.veredicto === 'coinciden' && juicio.grupos.length === 1) return { estado: 'coinciden', resultado: juicio.grupos[0].resultado };
+    return { estado: 'incoherente', resultado: null };
+  }
+
+  /* ---------- planes ---------- */
+  const paso = (f, e, estado, motivo) => ({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, sello: e.sello, estado, ...(motivo ? { motivo } : {}), ya: e.servidor.estado === estado, hecho: false });
+  const elegir = (f, sello) => {
+    const e = contados(f).find((x) => x.sello === sello);
+    if (!e) throw new Error('Ese envío no está entre los de esta mesa.');
+    return e;
+  };
+  const nombre = (f) => `grupo ${f.mesa.grupo}, mesa ${f.mesa.numero != null ? f.mesa.numero : f.mesa.mesa}`;
+
+  // Todos los envíos de una mesa donde todos coinciden.
+  function planAceptarTodos(f) {
+    if (f.estado !== 'coinciden') throw new Error('Solo se aceptan de una vez las mesas en las que todos coinciden.');
+    return { titulo: `Aceptar el resultado de ${nombre(f)}`, pasos: contados(f).map((e) => paso(f, e, 'aceptado')) };
+  }
+  // Uno: primero se acepta el elegido y después se descartan los demás (si se corta entre medias, la mesa queda «a medias» y se ve).
+  function planAceptarUno(f, sello) {
+    const e = elegir(f, sello);
+    if (!e.resultado) throw new Error('Ese envío no se puede leer, así que no se puede aceptar.');
+    return { titulo: `Aceptar un envío de ${nombre(f)}`, pasos: [paso(f, e, 'aceptado'), ...contados(f).filter((x) => x !== e).map((x) => paso(f, x, 'descartado', MOTIVO.otro))] };
+  }
+  function planDescartar(f, sello) {
+    return { titulo: `Descartar un envío de ${nombre(f)}`, pasos: [paso(f, elegir(f, sello), 'descartado', MOTIVO.descartar)] };
+  }
+  // La mesa de control escribe el resultado ella misma (va al bloque de la hoja P.k): todos los envíos de la mesa se descartan.
+  function planEscribirMio(f, resultado) {
+    if (!E().leerResultado(resultado)) throw new Error('Ese resultado no vale.');
+    return { titulo: `Escribir el resultado de ${nombre(f)}`, resultado, pasos: contados(f).map((e) => paso(f, e, 'descartado', MOTIVO.corregido)) };
+  }
+  // Una mesa «a medias»: lo que coincide con lo aceptado se acepta y lo demás se descarta.
+  function planTerminar(f) {
+    if (f.estado !== 'a_medias') throw new Error('Esta mesa no está a medias.');
+    return { titulo: `Terminar ${nombre(f)}`, pasos: contados(f).filter((e) => e.servidor.estado !== 'aceptado').map((e) => (e.resultado === f.resultado ? paso(f, e, 'aceptado') : paso(f, e, 'descartado', MOTIVO.otro))) };
+  }
+
+  // Lleva un plan al intermediario, en orden, un paso a la vez. → { hechos, error }: error es el del cliente (o null). Lo que ya estaba como se pide o ya se mandó no se manda otra vez.
+  async function ejecutar(cliente, j, plan) {
+    let hechos = 0;
+    for (const p of plan.pasos) {
+      if (p.ya || p.hecho) { hechos++; continue; }
+      try { await cliente.estado(j, { grupo: p.grupo, mesa: p.mesa, sello: p.sello, estado: p.estado, ...(p.motivo ? { motivo: p.motivo } : {}) }); p.hecho = true; hechos++; }
+      catch (e) { return { hechos, error: e || new Error('fallo') }; }
+    }
+    return { hechos, error: null };
+  }
+
+  /* El bloque para pegar en la hoja P.k del Excel, una línea por mesa jugada: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa (columnas B a G).
+     La columna H (NO DISPUTADO) no se toca: las mesas que van como «no se ha jugado» no llevan línea y se listan aparte para marcarlas a mano. Solo entran los resultados que la mesa de control ha aceptado
+     (filas «aceptada») o ha escrito ella (`manuales`, { 'grupo|mesa': resultado }, que pisa lo demás). → { lineas, texto, noDisputados: [{ grupo, mesa, numero }], sinResultado }. */
+  function bloque(filas, manuales) {
+    const lineas = [], noDisputados = [];
+    let sinResultado = 0;
+    for (const f of filas) {
+      const r = (manuales && manuales[clave(f.mesa)]) || (f.estado === 'aceptada' ? f.resultado : null), lec = r ? E().leerResultado(r) : null;
+      if (!lec) { sinResultado++; continue; }
+      if (lec.noJugada) { noDisputados.push({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, numero: f.mesa.numero }); continue; }
+      lineas.push([f.mesa.izq[0], lec.partidas[0], lec.partidas[1], lec.tantos[0], lec.tantos[1], f.mesa.numero]);
+    }
+    return { lineas, texto: lineas.map((l) => l.join('\t')).join('\n') + (lineas.length ? '\n' : ''), noDisputados, sinResultado };
+  }
+
+  const API = { MOTIVO, leer, planAceptarTodos, planAceptarUno, planDescartar, planEscribirMio, planTerminar, ejecutar, bloque };
+  if (nodo) module.exports = API; else raiz.Revision = API;
+})(typeof window !== 'undefined' ? window : globalThis);
