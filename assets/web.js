@@ -1471,7 +1471,7 @@
     document.dispatchEvent(new CustomEvent('extra-listo', { detail: listo }));
   }
 
-  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS };
+  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS, url };
 
   document.addEventListener('DOMContentLoaded', async () => {
     bandaPrueba();

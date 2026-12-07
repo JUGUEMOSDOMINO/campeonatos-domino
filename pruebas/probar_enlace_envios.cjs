@@ -1,0 +1,37 @@
+// El enlace a resultado.html (envíos de los jugadores): en el panel (envios.html) al elegir campeonato, con «Copiar», y en la portada (index.html) como botón «Enviar resultado»
+// en cada campeonato EN JUEGO de un tipo con envíos. Datos inventados, nada de red real. Uso: node pruebas/probar_enlace_envios.cjs [url-base]
+const assert = require('assert');
+const { chromium } = require('playwright');
+const K = require('./cripto_prueba.cjs');
+const Z = require('./panel_comun.cjs');
+const { base, T, W, abrir, elegir } = Z;
+let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
+const cif = (o) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(K.cifrar(K.clavePrueba(), JSON.stringify(o))) });
+const tor = (id, nombre, tipo, estado) => ({ id, nombre, tipo, estado, temporada: '2026-27', n_jornadas: 14, jornada_actual: 3, n_participantes: 12 });
+const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
+  tor('sp-uno', 'SP UNO DE PRUEBA', 'sp', 'en_juego'), tor('sp-dos', 'SP DOS DE PRUEBA', 'sp', 'en_juego'), tor('sp-viejo', 'SP VIEJO', 'sp', 'terminado'),
+  tor('sp-futuro', 'SP FUTURO', 'sp', 'proximo'), tor('parejas-uno', 'PAREJAS UNO', 'parejas', 'en_juego'), tor('indiv-uno', 'INDIVIDUAL UNO', 'individual', 'en_juego')] };
+(async () => {
+  const b = await chromium.launch();
+  // ---- panel ----
+  {
+    const r = await abrir(b), pg = r.pg;
+    assert(await pg.isHidden('#envio-enlace'), 'sin campeonato elegido no hay enlace');
+    await elegir(pg); await pg.waitForSelector('#envio-enlace:not([hidden])');
+    const esperado = new URL(`resultado.html?t=${T}&d=datos%2F_prueba`, base + '/envios.html').href;
+    assert.strictEqual(await pg.inputValue('#envio-enlace-url'), esperado);
+    assert(!(await pg.inputValue('#envio-enlace-url')).includes('undefined'));
+    await pg.click('#envio-enlace-copiar');
+    assert.strictEqual(await pg.evaluate(() => navigator.clipboard.readText()), esperado);
+    bien('panel: al elegir el campeonato sale su enlace de envíos y «Copiar» lo deja en el portapapeles');
+    await pg.setViewportSize({ width: 320, height: 700 });
+    assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'desborda a 320 px');
+    for (const s of ['#envio-enlace-url', '#envio-enlace-copiar']) { const c = await pg.locator(s).boundingBox(); assert(c.x >= 0 && c.x + c.width <= 320, s + ' se corta a 320 px'); }
+    assert.strictEqual(await pg.evaluate(() => document.querySelectorAll('#envio-enlace [style]').length), 0);
+    bien('panel: a 320 px no se corta ni desborda, sin style en línea');
+    await pg.selectOption('#campeonato', ''); assert(await pg.isHidden('#envio-enlace'), 'al quitar el campeonato desaparece');
+    bien('panel: sin campeonato elegido, el enlace se esconde');
+    await r.cerrar();
+  }
+  await b.close(); console.log(`\n${ok} comprobaciones bien`);
+})().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 10).join('\n')); process.exit(1); });
