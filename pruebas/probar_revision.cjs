@@ -15,8 +15,8 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   const mesas = [{ grupo: 'A', mesa: '1', numero: 1, izq: ['1'], dcha: ['2'], pendiente: true }, { grupo: 'A', mesa: '2', numero: 2, izq: ['3'], dcha: ['4'], pendiente: true }];
   const X = 'J|2-1|640-590', Y = 'J|2-0|600-410', NO = E.NO_JUGADA;
   async function env(s, lado, res, o = {}) {
-    const { grupo = 'A', mesa = '1', estado = 'revision', motivo = null } = o;
-    return { grupo, mesa, lado, sello: s, version: 1, estado, motivo, hora: 1, sobre: await E.sobre(k, T, J, grupo, mesa, s, res), marca: await E.marca(k, T, J, grupo, mesa, res) };
+    const { grupo = 'A', mesa = '1', estado = 'revision', motivo = null, version = 1 } = o;
+    return { grupo, mesa, lado, sello: s, version, estado, motivo, hora: 1, sobre: await E.sobre(k, T, J, grupo, mesa, s, res), marca: await E.marca(k, T, J, grupo, mesa, res) };
   }
   const leer = (envios) => R.leer({ k, t: T, j: J, mesas, sellosDe, envios });
   const fila = (filas, g, m) => filas.find((f) => f.mesa.grupo === g && f.mesa.mesa === m);
@@ -105,13 +105,52 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert(c.llamadas.every((x) => x.j === J && x.grupo === 'A' && x.mesa === '1'));
     const c2 = doble(); const ya = R.planAceptarUno(fila((await leer([await env(a1, 'i', X, { estado: 'aceptado' })])).filas, 'A', '1'), a1);
     assert.deepStrictEqual(ya.pasos.map((x) => [x.estado, x.ya]), [['aceptado', true]]);
-    assert.deepStrictEqual((await R.ejecutar(c2, ya)), { hechos: 1, error: null }); assert.strictEqual(c2.llamadas.length, 0, 'lo que ya está aceptado no se manda otra vez');
+    assert.deepStrictEqual((await R.ejecutar(c2, ya)), { hechos: 1, error: null, cambiado: false, paso: null }); assert.strictEqual(c2.llamadas.length, 0, 'lo que ya está aceptado no se manda otra vez');
   }
   {
     const otra = { ...(await leer([await env(a1, 'i', X), await env(b1, 'd', X)])).filas[0], j: 7 };
     const c = doble(); await R.ejecutar(c, R.planAceptarTodos(otra));
     assert(c.llamadas.length === 2 && c.llamadas.every((x) => x.j === 7), 'ejecutar manda a la jornada del plan, no a otra');
   }
+  // ---- lo visto: cada paso lleva la versión del envío leído, y si el intermediario dice «cambiado» se para ahí ----
+  {
+    const envios = [await env(a1, 'i', X, { version: 4 }), await env(a2, 'i', X, { version: 7 }), await env(b1, 'd', X, { version: 2 }), await env(b1, 'd', Y, { version: 1 }), await env(c1, 'i', X, { mesa: '2', version: 9 })];
+    // el mismo jugador con dos versiones en la lista: vale la más alta, como en juicio.js (b1: X en la v2 y Y en la v1)
+    const { filas } = await leer(envios);
+    const f = fila(filas, 'A', '1');
+    assert.deepStrictEqual(f.juicio.envios.map((x) => [x.sello, x.version]), [[a1, 4], [a2, 7], [b1, 2]], 'cada envío leído lleva su versión');
+    assert.strictEqual(fila(filas, 'A', '2').juicio.envios[0].version, 9, 'y no se mezcla con la de otra mesa');
+    const p = R.planAceptarTodos(f);
+    assert.deepStrictEqual(p.pasos.map((x) => [x.sello, x.estado, x.visto]), [[a1, 'aceptado', 4], [a2, 'aceptado', 7], [b1, 'aceptado', 2]], 'aceptar: cada paso con lo que se vio');
+    const inco = fila((await leer([await env(a1, 'i', X, { version: 4 }), await env(b1, 'd', Y, { version: 5 }), await env(b2, 'd', Y, { version: 6 })])).filas, 'A', '1');
+    const uno = R.planAceptarUno(inco, b1);
+    assert.deepStrictEqual(uno.pasos.map((x) => [x.sello, x.estado, x.visto]), [[b1, 'aceptado', 5], [a1, 'descartado', 4], [b2, 'descartado', 6]], 'los descartes también llevan lo que se vio de cada uno');
+    assert.deepStrictEqual(R.planDescartar(inco, a1).pasos.map((x) => x.visto), [4]); assert.deepStrictEqual(R.planEscribirMio(inco, Y).pasos.map((x) => x.visto), [4, 5, 6]);
+    const medias = fila((await leer([await env(a1, 'i', X, { estado: 'aceptado', version: 3 }), await env(b1, 'd', X, { version: 8 }), await env(b2, 'd', Y, { version: 2 })])).filas, 'A', '1');
+    assert.deepStrictEqual(R.planTerminar(medias).pasos.map((x) => [x.sello, x.estado, x.visto]), [[b1, 'aceptado', 8], [b2, 'descartado', 2]]);
+    const c = doble(); await R.ejecutar(c, p);
+    assert.deepStrictEqual(c.llamadas.map((x) => [x.sello, x.visto]), [[a1, 4], [a2, 7], [b1, 2]], 'ejecutar manda lo visto en cada llamada');
+    const sin = fila((await leer([{ ...(await env(a1, 'i', X)), version: undefined }, await env(b1, 'd', X)])).filas, 'A', '1');
+    assert.strictEqual(sin.juicio.envios[0].version, null); assert.strictEqual(R.planAceptarTodos(sin).pasos[0].visto, undefined, 'sin versión no se inventa una: el cliente se negará a aceptar');
+  }
+  {
+    // 409 «cambiado» en el primer paso de «aceptar uno»: no se manda nada más (ningún descarte) y lo dice
+    const inco = fila((await leer([await env(a1, 'i', X, { version: 4 }), await env(b1, 'd', Y, { version: 5 })])).filas, 'A', '1');
+    const uno = R.planAceptarUno(inco, b1), c = doble(), cambiado = Object.assign(new Error('cambió'), { estado: 409, error: 'cambiado' });
+    const rechaza = { estado: async (j, e) => { c.llamadas.push({ j, ...e }); throw cambiado; } };
+    const r = await R.ejecutar(rechaza, uno);
+    assert.deepStrictEqual([r.hechos, r.cambiado, r.error === cambiado, r.paso.sello, r.paso.estado], [0, true, true, b1, 'aceptado']);
+    assert.strictEqual(c.llamadas.length, 1, 'tras el 409 no se manda ningún descarte'); assert.strictEqual(uno.pasos[0].hecho, false);
+    // un 409 de otra clase, o un 503, no es «cambiado»
+    for (const e of [Object.assign(new Error('x'), { estado: 409, error: 'jornada_cerrada' }), Object.assign(new Error('x'), { estado: 503, error: 'error_interno' }), new Error('sin red')]) {
+      const r2 = await R.ejecutar({ estado: async () => { throw e; } }, R.planAceptarUno(inco, b1)); assert.strictEqual(r2.cambiado, false); assert.strictEqual(r2.paso, null);
+    }
+    // el 409 llega en el segundo paso (el descarte): el primero ya estaba hecho y se dice cuántos
+    let n = 0; const r3 = await R.ejecutar({ estado: async () => { if (++n === 2) throw cambiado; } }, R.planAceptarUno(inco, b1));
+    assert.deepStrictEqual([r3.hechos, r3.cambiado, r3.paso.estado], [1, true, 'descartado']);
+    assert.deepStrictEqual(await R.ejecutar(doble(), R.planAceptarUno(inco, b1)), { hechos: 2, error: null, cambiado: false, paso: null });
+  }
+  bien('lo visto: cada envío leído lleva su versión (la más alta por jugador); cada paso la manda al intermediario; con 409 «cambiado» se para en ese paso sin mandar los siguientes y lo dice (y un 409 de otra clase o un 503 no cuentan como «cambiado»)');
   bien('ejecutar: cada paso una sola vez, en orden; si se corta a medias dice cuántos se hicieron y repetirlo termina solo lo que falta; lo que ya está como se pide no se manda');
 
   // ---- el bloque para la hoja P.k ----

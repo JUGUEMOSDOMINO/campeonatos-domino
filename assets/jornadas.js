@@ -5,7 +5,8 @@
 
    Una sola cosa a la vez: mientras se trabaja (`ocupado`: aceptar, escribir, abrir, cerrar, leer y también con una confirmación abierta) el selector de jornada y todos los botones de acción están desactivados,
    y lo que se pulse a la fuerza se ignora. Cada plan lleva su jornada (la de la que se leyó, assets/revision.js) y las jornadas anteriores nunca reciben escrituras.
-   Lo aceptado se compara con lo que la mesa de control vio (`vistos`): POST /estado identifica el envío solo por grupo, mesa y sello, y un jugador puede reenviar entre la lectura y el clic. */
+   Lo que se decide va con lo que la mesa de control vio: cada paso manda la versión del envío leído y el intermediario no acepta si ya es otra (409 «cambiado», sin escribir nada): la mesa se vuelve a leer,
+   queda con el envío nuevo a la vista y fuera del bloque del Excel. Segunda capa, por si el intermediario aceptara algo distinto: lo aceptado se compara con lo que la mesa de control vio (`vistos`). */
 (function (raiz) {
   'use strict';
   if (!raiz.document) return;
@@ -29,8 +30,8 @@
   const PARTIDAS = ['2-0', '2-1', '1-2', '0-2'];
 
   let ctx = null, ronda = 0, j = null, mesas = [], filas = [], envioW = 'sin_abrir', sinLeer = false, soloLectura = false, ocupado = false, turno = 0;
-  const manuales = {}, vistos = {}, dejadas = new Set();   // { j: { 'grupo|mesa': resultado } } (lo escrito a mano; lo que se vio al aceptar) y las mesas que se dejan para después: solo en memoria
-  const mioDe = (jj) => (manuales[jj] = manuales[jj] || {}), vistosDe = (jj) => (vistos[jj] = vistos[jj] || {});
+  const manuales = {}, vistos = {}, rechazos = {}, dejadas = new Set();   // { j: { 'grupo|mesa': resultado } } (lo escrito a mano; lo que se vio al aceptar; lo que se vio cuando el intermediario paró la aceptación) y las mesas que se dejan para después: solo en memoria
+  const mioDe = (jj) => (manuales[jj] = manuales[jj] || {}), vistosDe = (jj) => (vistos[jj] = vistos[jj] || {}), rechazosDe = (jj) => (rechazos[jj] = rechazos[jj] || {});
   const mio = () => mioDe(j);
   const anterior = (jj) => jj !== ctx.actual.jornada.numero;       // las jornadas anteriores son solo de lectura
   const CONTROLES = '#jornada-num, #jornada-abrir, #jornada-cerrar, #jornada-leer, #aceptar-coinciden, #cierre-abrir, #mesas-lista button';
@@ -118,6 +119,7 @@
     if (dejadas.has(clave(f)) && !soloLectura) acciones.push(boton('Volver a mirarla', () => { dejadas.delete(clave(f)); pintar(); }));
     const avisos = f.juicio ? f.juicio.avisos.map((a) => el('p', { class: 'nota' }, AVISOS[a])) : [];
     if (cambio) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoCambio(f)));
+    else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
     return el('article', { class: 'mesa-card estado-' + f.estado, 'data-mesa': clave(f) },
       el('h3', null, `Grupo ${f.mesa.grupo} · mesa ${f.mesa.numero}`), el('p', { class: 'mesa-parejas' }, `${pareja(f.mesa.izq)} contra ${pareja(f.mesa.dcha)}`),
       el('p', { class: 'mesa-estado' }, estado), avisos, lineas, acciones.length ? el('div', { class: 'acciones' }, acciones) : null, el('div', { class: 'mio-hueco' }));
@@ -130,25 +132,40 @@
     return `Viste «${antes}». ${f.resultado ? `Ahora la mesa tiene «${leible(f.resultado, f.mesa)}».` : 'Ahora los envíos aceptados de la mesa no coinciden.'} Esta mesa no entra en el bloque del Excel. Mira qué envió cada jugador y, si hace falta, usa «Escribir el mío». Si recargas la página, este aviso desaparece.`;
   };
   const textoCambio = (fs) => `En ${fs.length === 1 ? 'el ' : 'estas mesas: '}${fs.map(sitio).join('; ')}: lo que has aceptado no es lo que viste. Un jugador cambió su envío antes de que lo aceptaras. ${fs.length === 1 ? 'Esa mesa no entra' : 'Esas mesas no entran'} en el bloque del Excel.`;
+  // El intermediario paró la aceptación porque el envío ya no era el que se leyó: no se aceptó lo nuevo.
+  const avisoRechazo = (f) => `Viste «${leible(rechazosDe(f.j)[clave(f)], f.mesa)}». Un jugador cambió su envío antes de que lo aceptaras, así que no se ha aceptado lo nuevo. Esta mesa no entra en el bloque del Excel hasta que se acepte. Mira qué envió cada jugador y acepta otra vez o usa «Escribir el mío». Si recargas la página, este aviso desaparece, pero la mesa sigue sin aceptar.`;
+  const textoRechazo = (fs) => `En ${fs.length === 1 ? 'el ' : 'estas mesas: '}${fs.map(sitio).join('; ')}: lo que ibas a aceptar no es lo que viste. Un jugador cambió su envío antes de que lo aceptaras, así que no se ha aceptado lo nuevo. ${fs.length === 1 ? 'Esa mesa no entra' : 'Esas mesas no entran'} en el bloque del Excel mientras no se acepte.`;
+  const textoCortadoPorCambio = (plan, r, f) => `En el ${sitio(f)}: un jugador cambió su envío mientras tanto y el intermediario no ha dejado tocarlo sin que lo veas${r.hechos ? ` (se hicieron ${r.hechos} de ${plan.pasos.length} pasos)` : ' (no se ha cambiado nada)'}. Mira la mesa otra vez: el envío nuevo está a la vista y lo que quedaba por hacer no se ha hecho.`;
   const hacer = (crearPlan, despues) => trabajar(() => hacerPlan(crearPlan, despues));
-  // → { cambiada }: la mesa que se ha tocado, si lo aceptado ya no es lo que vio la mesa de control (si no, null). Solo se llama dentro de `trabajar`.
+  // → { cambiada, rechazada }: la mesa que se ha tocado, si lo aceptado ya no es lo que vio la mesa de control (`cambiada`, segunda capa) o si el intermediario paró la aceptación porque el envío cambió
+  // (`rechazada`); si no, null. Solo se llama dentro de `trabajar`.
   async function hacerPlan(crearPlan, despues) {
     const c = ctx;
     let plan;
-    try { plan = crearPlan(); } catch (e) { mensaje(e.message, true); return { cambiada: null }; }
-    if (anterior(plan.j)) { mensaje('Esa jornada es anterior: solo se puede mirar. No se ha cambiado nada.', true); return { cambiada: null }; }
+    try { plan = crearPlan(); } catch (e) { mensaje(e.message, true); return { cambiada: null, rechazada: null }; }
+    if (anterior(plan.j)) { mensaje('Esa jornada es anterior: solo se puede mirar. No se ha cambiado nada.', true); return { cambiada: null, rechazada: null }; }
     mensaje('Haciéndolo…');
     const r = await raiz.Revision.ejecutar(c.cliente, plan);
-    if (ctx !== c) return { cambiada: null };           // mientras tanto se ha cambiado de campeonato
+    if (ctx !== c) return { cambiada: null, rechazada: null };           // mientras tanto se ha cambiado de campeonato
     if (!r.error && despues) despues(plan);
-    if (plan.visto && plan.visto.resultado && r.hechos > 0) vistosDe(plan.j)[`${plan.visto.grupo}|${plan.visto.mesa}`] = plan.visto.resultado;
+    const visto = plan.visto && plan.visto.resultado ? plan.visto : null, k = visto && `${visto.grupo}|${visto.mesa}`, p0 = plan.pasos[0] || null;
+    const alAceptar = r.cambiado && !!r.paso && r.paso.estado === 'aceptado';        // el intermediario paró una ACEPTACIÓN porque el envío ya no era el visto
+    if (visto && r.hechos > 0) vistosDe(plan.j)[k] = visto.resultado;
+    if (visto && alAceptar) rechazosDe(plan.j)[k] = visto.resultado;
+    else if (!r.error && p0) delete rechazosDe(plan.j)[`${p0.grupo}|${p0.mesa}`];     // se pudo hacer: el aviso de antes ya no hace falta
     await cargar(false, plan.j);
-    const cambiada = plan.visto && plan.visto.resultado ? filas.find((f) => f.j === plan.j && f.mesa.grupo === plan.visto.grupo && f.mesa.mesa === plan.visto.mesa && raiz.Revision.cambiada(f, vistosDe(plan.j))) || null : null;
-    if (r.error && r.hechos > 0) mensaje(`Se ha cortado a medias (${r.hechos} de ${plan.pasos.length}): ${r.error.message} La mesa queda «a medias»: pulsa «Terminar» para acabar.`, true);
-    else if (r.error) mensaje(`No se ha hecho nada: ${r.error.message}`, true);
+    const delPlan = p0 ? filas.find((f) => f.j === plan.j && f.mesa.grupo === p0.grupo && f.mesa.mesa === p0.mesa) || null : null;
+    const cambiada = visto ? filas.find((f) => f.j === plan.j && f.mesa.grupo === visto.grupo && f.mesa.mesa === visto.mesa && raiz.Revision.cambiada(f, vistosDe(plan.j))) || null : null;
+    // Si la mesa ha acabado aceptada con lo que se vio (otra pestaña la aceptó antes), no hay nada que avisar.
+    const yaEsLoVisto = !!visto && !!delPlan && delPlan.estado === 'aceptada' && delPlan.resultado === visto.resultado;
+    const rechazada = r.cambiado && !cambiada && !yaEsLoVisto ? delPlan : null;
+    if (r.cambiado && !rechazada && k) delete rechazosDe(plan.j)[k];
+    if (rechazada) mensaje(alAceptar ? textoRechazo([rechazada]) : textoCortadoPorCambio(plan, r, rechazada), true);
+    else if (r.error && !r.cambiado && r.hechos > 0) mensaje(`Se ha cortado a medias (${r.hechos} de ${plan.pasos.length}): ${r.error.message} La mesa queda «a medias»: pulsa «Terminar» para acabar.`, true);
+    else if (r.error && !r.cambiado) mensaje(`No se ha hecho nada: ${r.error.message}`, true);
     else if (cambiada) mensaje(textoCambio([cambiada]), true);
     else mensaje(`Hecho: ${plan.titulo.charAt(0).toLowerCase() + plan.titulo.slice(1)}.`);
-    return { cambiada };
+    return { cambiada, rechazada };
   }
 
   function formularioMio(f) {
@@ -230,9 +247,9 @@
     $('#jornada-abrir').addEventListener('click', () => { trabajar(abrirLista).catch(() => mensaje('No se ha podido mandar la lista. Prueba otra vez.', true)); });
     $('#jornada-cerrar').addEventListener('click', () => { trabajar(cerrarOReabrir).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)); });
     $('#aceptar-coinciden').addEventListener('click', () => trabajar(async () => {
-      const cambiadas = [];
-      for (const f of filas.filter((x) => x.estado === 'coinciden' && !dejadas.has(clave(x)))) { const r = await hacerPlan(() => raiz.Revision.planAceptarTodos(f)); if (r.cambiada) cambiadas.push(r.cambiada); }
-      if (cambiadas.length) mensaje(textoCambio(cambiadas), true);
+      const cambiadas = [], rechazadas = [];
+      for (const f of filas.filter((x) => x.estado === 'coinciden' && !dejadas.has(clave(x)))) { const r = await hacerPlan(() => raiz.Revision.planAceptarTodos(f)); if (r.cambiada) cambiadas.push(r.cambiada); if (r.rechazada) rechazadas.push(r.rechazada); }
+      if (rechazadas.length || cambiadas.length) mensaje([rechazadas.length ? textoRechazo(rechazadas) : '', cambiadas.length ? textoCambio(cambiadas) : ''].filter(Boolean).join(' '), true);
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     $('#cierre-abrir').addEventListener('click', () => { trabajar(cerrarCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido cerrar. Prueba otra vez.')); });
     $('#excel-copiar').addEventListener('click', async () => {

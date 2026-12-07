@@ -5,7 +5,7 @@ import { mundo } from './ayuda.js';
 const R1 = 'J|3-1|180-120', R2 = 'J|3-2|180-150';
 const ORIGINAL = { A: { 1: { i: ['P1', 'P2'], d: ['P3', 'P4'] }, 2: { i: ['P5', 'P6'], d: ['P7', 'P8'] } } };
 const CAMBIADA = { A: { 1: { i: ['P2'], d: ['P4'] }, 2: { i: ['P5', 'P6'], d: ['P7', 'P8'] } }, B: { 1: { i: ['P1'], d: ['P3'] } } };   // P1 y P3 se van a la mesa B1
-const cambiar = (w, nombre, estado, extra = {}, mesa = '1') => w.admin('POST', '/j/1/estado', { grupo: 'A', mesa, sello: w.personas[nombre].sello, estado, ...extra });
+const cambiar = (w, nombre, estado, extra = {}, mesa = '1') => w.decidir(nombre, estado, extra, { mesa });
 const oficial = async (w) => {
   await w.enviar('P1', R1); await w.enviar('P3', R1);
   await cambiar(w, 'P1', 'aceptado'); await cambiar(w, 'P3', 'aceptado');

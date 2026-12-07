@@ -91,7 +91,7 @@ describe('provisional: un jugador de cada pareja envía lo mismo', () => {
 });
 
 describe('el árbitro y las reclamaciones', () => {
-  const cambiar = (w, nombre, estado, extra = {}, mesa = '1') => w.admin('POST', '/j/1/estado', { grupo: 'A', mesa, sello: w.personas[nombre].sello, estado, ...extra });
+  const cambiar = (w, nombre, estado, extra = {}, mesa = '1') => w.decidir(nombre, estado, extra, { mesa });
 
   it('aceptar deja el envío como oficial y sigue en la consulta pública', async () => {
     const w = await mundo(); await w.escenario();
@@ -142,9 +142,10 @@ describe('el árbitro y las reclamaciones', () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1);
     const sello = w.personas.P1.sello;
-    expect((await w.admin('POST', '/j/1/estado', { mesa: '1', sello, estado: 'aceptado' })).status).toBe(400);
-    expect((await w.admin('POST', '/j/1/estado', { grupo: 'B', mesa: '1', sello, estado: 'aceptado' })).status).toBe(404);
-    expect((await w.admin('POST', '/j/1/estado', { grupo: 'A', mesa: '1', sello, estado: 'aceptado' })).status).toBe(200);
+    const visto = await w.versionEnPanel('P1');
+    expect((await w.admin('POST', '/j/1/estado', { mesa: '1', sello, estado: 'aceptado', visto })).status).toBe(400);
+    expect((await w.admin('POST', '/j/1/estado', { grupo: 'B', mesa: '1', sello, estado: 'aceptado', visto })).status).toBe(404);
+    expect((await w.admin('POST', '/j/1/estado', { grupo: 'A', mesa: '1', sello, estado: 'aceptado', visto })).status).toBe(200);
   });
 
   it('un envío ya aceptado que se cambia queda como reclamación en revisión y NO toca lo oficial', async () => {
@@ -194,7 +195,7 @@ describe('el árbitro y las reclamaciones', () => {
     await w.enviar('P1', R1);
     expect((await cambiar(w, 'P1', 'provisional')).status).toBe(400);
     expect((await cambiar(w, 'P1', 'inventado')).status).toBe(400);
-    expect((await cambiar(w, 'P2', 'aceptado')).status).toBe(404);
+    expect((await w.decidir('P2', 'aceptado', {}, { visto: 1 })).status).toBe(404);   // sin envío no hay versión que leer: el panel no puede mandar otra cosa que un número
     expect((await cambiar(w, 'P1', 'aceptado', { reclamacion: true })).status).toBe(404);
   });
 

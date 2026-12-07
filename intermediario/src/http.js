@@ -13,6 +13,8 @@ const MENSAJES = {
   mesa_ajena: 'Esa no es tu mesa',
   version_vieja: 'Hay una versión más reciente de tu envío',
   peticion_invalida: 'Petición no válida',
+  falta_visto: 'Falta lo que viste al aceptar. Recarga el panel: esta versión es antigua.',
+  cambiado: 'Ese envío ha cambiado desde que lo viste. No se ha cambiado nada: míralo otra vez.',
   sobre_mal_formado: 'Sobre mal formado',
   marca_mal_formada: 'Marca mal formada',
   sobre_grande: 'El sobre es demasiado grande',

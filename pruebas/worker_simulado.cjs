@@ -15,9 +15,16 @@ function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 
     for (const e of fs) if (e.estado === 'revision' || e.estado === 'provisional') { e.estado = bien ? 'provisional' : 'revision'; e.motivo = bien ? null : marcas.size > 1 ? 'discrepancia' : 'falta_pareja'; }
   };
   // Un envío ya hecho por un jugador (lo que habría pasado por POST /envio): { j, grupo, mesa, sello, sobre, marca, hora?, estado? }
+  // Como el Worker: un reenvío sustituye al anterior y SUBE la versión; si el anterior era oficial (aceptado, o descartado por la mesa de control), el nuevo queda aparte como reclamación.
   w.sembrarEnvio = (e) => {
-    const x = { jornada: e.j, grupo: e.grupo, mesa: e.mesa, lado: lado(e.j, e.grupo, e.mesa, e.sello), sello: e.sello, version: 1, estado: 'revision', motivo: 'falta_pareja', hora: e.hora || ahora(), sobre: e.sobre, marca: e.marca };
-    w.envios.set(`${e.j}|${e.grupo}|${e.mesa}|${e.sello}`, x); w.recalcular(e.j, e.grupo, e.mesa); if (e.estado) Object.assign(x, { estado: e.estado, motivo: e.motivo ?? null });
+    const clave = `${e.j}|${e.grupo}|${e.mesa}|${e.sello}`, previo = w.envios.get(clave);
+    if (previo && (previo.estado === 'aceptado' || (previo.estado === 'descartado' && previo.motivo !== 'lista_cambiada'))) {
+      w.reclamaciones.set(clave, { jornada: e.j, grupo: e.grupo, mesa: e.mesa, sello: e.sello, estado: 'revision', motivo: 'reclamacion', hora: e.hora || ahora(), sobre: e.sobre, marca: e.marca });
+      previo.version++;
+      return previo;
+    }
+    const x = { jornada: e.j, grupo: e.grupo, mesa: e.mesa, lado: lado(e.j, e.grupo, e.mesa, e.sello), sello: e.sello, version: previo ? previo.version + 1 : 1, estado: 'revision', motivo: 'falta_pareja', hora: e.hora || ahora(), sobre: e.sobre, marca: e.marca };
+    w.envios.set(clave, x); w.recalcular(e.j, e.grupo, e.mesa); if (e.estado) Object.assign(x, { estado: e.estado, motivo: e.motivo ?? null });
     return x;
   };
   w.sellosActivos = () => [...w.codigos.values()].filter((c) => c.estado === 'activo').map((c) => c.sello);
@@ -94,8 +101,12 @@ function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 
       const j = +q[1];
       if (!b || typeof b.grupo !== 'string' || !GRUPO.test(b.grupo) || typeof b.mesa !== 'string' || !MESA.test(b.mesa) || !SELLO.test(b.sello) || !['aceptado', 'descartado', 'revision'].includes(b.estado)) return err(400, 'peticion_invalida');
       if (b.motivo !== undefined && b.motivo !== null && (typeof b.motivo !== 'string' || b.motivo.length > 120 || b.motivo === 'lista_cambiada')) return err(400, 'peticion_invalida');
+      // Lo visto (API.md): obligatorio para aceptar y comparado con la versión guardada. `sinComprobarVisto` = un Worker que no lo compara (solo para probar la segunda capa del panel).
+      if (b.visto !== undefined && (!Number.isInteger(b.visto) || b.visto < 0 || b.visto > 1000000000)) return err(400, 'peticion_invalida');
+      if (b.estado === 'aceptado' && b.visto === undefined) return err(400, 'falta_visto');
       const e = w.envios.get(`${j}|${b.grupo}|${b.mesa}|${b.sello}`);
       if (!e) return err(404, 'no_encontrado');
+      if (b.visto !== undefined && !w.sinComprobarVisto && e.version !== b.visto) return err(409, 'cambiado');
       e.estado = b.estado; e.motivo = b.estado === 'revision' ? 'falta_pareja' : b.motivo ?? null; e.version++;
       w.recalcular(j, b.grupo, b.mesa);
       return ok();

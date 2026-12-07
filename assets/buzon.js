@@ -22,6 +22,8 @@
     if (estado === 429) return 'Demasiados intentos seguidos con el intermediario. Espera un rato antes de volver a probar.';
     if (estado === 403) return 'El intermediario no deja entrar desde esta dirección (origen no permitido). Abre el panel desde la dirección de siempre de la web.';
     if (estado === 404) return 'El intermediario no conoce ese campeonato o esa jornada todavía.';
+    if (estado === 400 && error === 'falta_visto') return 'Esta página del panel es de una versión antigua y no puede aceptar envíos. Recarga la página (Ctrl+F5) y vuelve a intentarlo.';
+    if (estado === 409 && error === 'cambiado') return 'Un jugador cambió su envío antes de que lo decidieras. No se ha cambiado nada: mira el envío nuevo.';
     if (estado === 409) return error === 'jornada_cerrada' ? 'La jornada está cerrada. Reábrela para cambiar su lista de mesas.' : error === 'codigo_repetido' ? 'Uno de los códigos ya estaba usado. Se sacan otros nuevos.'
       : error === 'sello_con_codigo' ? 'Alguno de esos jugadores ya tiene un código activo. Actualiza la lista y vuelve a mirar.' : 'El intermediario no puede hacer eso ahora (' + (error || estado) + ').';
     if (estado >= 500) return 'El intermediario ha fallado (' + estado + '). Prueba otra vez dentro de un minuto. La web sigue funcionando.';
@@ -80,7 +82,8 @@
       // grupos: { A: { 1: { i: [sello…], d: [sello…] } } }
       mesas: async (j, grupos) => llamar('PUT', `/j/${jornada(j)}/mesas`, { grupos }),
       envios: async (j) => llamar('GET', `/j/${jornada(j)}/envios`),
-      // { grupo, mesa, sello, estado, motivo?, reclamacion? }
+      // { grupo, mesa, sello, estado, motivo?, reclamacion?, visto? }. `visto` = la `version` del envío tal como la leyó el panel (GET /envios): para aceptar es obligatoria (el Worker aceptará
+      // solo si el envío sigue siendo ese; si no, 409 «cambiado» y no escribe nada); para lo demás se manda si se tiene, y entonces también se comprueba.
       estado: async (j, e) => {
         jornada(j);
         if (!e || typeof e.grupo !== 'string' || !GRUPO.test(e.grupo)) throw mal('El grupo de la mesa no vale.');
@@ -89,7 +92,10 @@
         if (!ESTADOS.includes(e.estado)) throw mal('El estado no vale.');
         if (e.motivo != null && (typeof e.motivo !== 'string' || e.motivo.length > 120)) throw mal('El motivo tiene que ser un texto de 120 caracteres como mucho.');
         if (e.motivo === 'lista_cambiada') throw mal('Ese motivo lo pone solo el intermediario.');
+        if (e.visto !== undefined && (!Number.isInteger(e.visto) || e.visto < 0 || e.visto > 1000000000)) throw mal('Lo que se vio del envío no tiene la forma esperada.');
+        if (e.estado === 'aceptado' && e.visto === undefined) throw mal('Para aceptar un envío hay que decir qué versión se vio.');
         const cuerpo = { grupo: e.grupo, mesa: e.mesa, sello: e.sello, estado: e.estado };
+        if (e.visto !== undefined) cuerpo.visto = e.visto;
         if (e.motivo != null) cuerpo.motivo = e.motivo;
         if (e.reclamacion === true) cuerpo.reclamacion = true;
         return llamar('POST', `/j/${j}/estado`, cuerpo);
