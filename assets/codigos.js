@@ -1,4 +1,4 @@
-/* Códigos de envío de los jugadores: el generador y el sello de una persona.
+/* Códigos de envío de los jugadores: el generador, el sello de una persona y qué sellos entran en cada alcance de una regeneración.
    Sin dependencias, sin red y sin almacenamiento: lo usará el panel y lo prueban pruebas/probar_codigos.cjs. Ningún código se guarda aquí:
    quien lo llama los muestra una sola vez y manda al Worker solo {codigo, sello} (y el Worker guarda la huella, nunca el código).
 
@@ -9,7 +9,8 @@
    EL SELLO (API.md): HMAC(K_env, "s|" + t + "|" + códigoPersona)[0..16] en base64url (22 caracteres). K_env son los 32 bytes de datos/<t>/envios.json y
    códigoPersona son los 9 caracteres de assets/persona.js, sin guiones y en mayúsculas (el que esté vigente, ya resuelto con los alias). Es el mismo en todas las jornadas.
 
-   */
+   EL ALCANCE: dada la lista de mesas de la jornada y las parejas con sus jugadores, qué sellos entran al regenerar todo el campeonato, una mesa, una pareja o un jugador.
+   Un jugador sin código de persona (o con uno que no vale) no entra en ninguno y se devuelve aparte como «sin identificar». */
 (function (raiz) {
   'use strict';
 
@@ -77,6 +78,47 @@
     return p ? aB64url(new Uint8Array(await raiz.crypto.subtle.sign('HMAC', clave, enc.encode(`s|${t}|${p}`))).slice(0, 16)) : null;
   }
 
-  const API = { LETRAS, esCodigo, normalizar, azar, lote, esPersona, claveSellos, sello };
+  /* ---------- alcance de una regeneración ---------- */
+  // mesas: [{ grupo, mesa, izq: [id de pareja…], dcha: [id de pareja…] }] (la lista de la jornada abierta, como la publica la web).
+  // parejas: { '<id>': [código de persona | null, …] }: los jugadores de esa pareja, tantos como tenga (null = sin código de persona). Como el archivo personas.json.
+  // selloDe(códigoPersona normalizado) → sello (síncrona: quien llama calcula antes los sellos con sello()).
+  // Devuelve { campeonato: [sello…], mesas: { 'grupo|mesa': [sello…] }, parejas: { id: [sello…] }, jugadores: { códigoPersona: sello },
+  //            sinIdentificar: [{ pareja, puesto, grupo, mesa }] } (puesto: 1, 2…, o null si la pareja no está en la lista de parejas; grupo y mesa, null si no juega en la jornada).
+  function alcances(entrada, selloDe) {
+    const lista = (x, que) => { if (!Array.isArray(x)) throw new TypeError(que + ' tiene que ser una lista'); return x; };
+    if (!entrada || typeof entrada !== 'object' || !entrada.parejas || typeof entrada.parejas !== 'object' || Array.isArray(entrada.parejas)) throw new TypeError('Faltan las parejas');
+    if (typeof selloDe !== 'function') throw new TypeError('Falta la función que da el sello de cada persona');
+    const mesas = lista(entrada.mesas, 'Las mesas'), parejas = entrada.parejas;
+    const ids = (x) => lista(x, 'Los lados de una mesa').map(String);
+    const mesaDe = new Map(), porMesa = new Map();           // pareja → [grupo, mesa]; 'grupo|mesa' → [id de pareja…]
+    for (const m of mesas) {
+      if (!m || typeof m !== 'object' || typeof m.grupo !== 'string' || (typeof m.mesa !== 'string' && typeof m.mesa !== 'number')) throw new TypeError('Una mesa tiene que llevar grupo y mesa');
+      const clave = m.grupo + '|' + m.mesa, lados = [...ids(m.izq), ...ids(m.dcha)];
+      porMesa.set(clave, lados);
+      for (const id of lados) mesaDe.set(id, [m.grupo, String(m.mesa)]);
+    }
+    const out = { campeonato: [], mesas: {}, parejas: {}, jugadores: {}, sinIdentificar: [] }, vistos = new Set();
+    const sinIdent = (pareja, puesto) => { const [grupo, mesa] = mesaDe.get(pareja) || [null, null]; out.sinIdentificar.push({ pareja, puesto, grupo, mesa }); };
+    for (const [id, js] of Object.entries(parejas)) {
+      out.parejas[id] = [];
+      lista(js, 'Los jugadores de la pareja ' + id).forEach((x, i) => {
+        const persona = normalizarPersona(x), s = persona ? selloDe(persona) : null;
+        if (typeof s !== 'string' || !s) return sinIdent(id, i + 1);
+        out.jugadores[persona] = s;
+        if (!out.parejas[id].includes(s)) out.parejas[id].push(s);
+        if (!vistos.has(s)) { vistos.add(s); out.campeonato.push(s); }
+      });
+    }
+    for (const [clave, lados] of porMesa) {
+      const ss = [];
+      for (const id of lados) for (const s of out.parejas[id] || []) if (!ss.includes(s)) ss.push(s);
+      out.mesas[clave] = ss;
+    }
+    // Una pareja de la lista de mesas que no está en la lista de parejas: no se sabe quién juega, y se dice.
+    for (const id of mesaDe.keys()) if (!Object.prototype.hasOwnProperty.call(parejas, id)) sinIdent(id, null);
+    return out;
+  }
+
+  const API = { LETRAS, esCodigo, normalizar, azar, lote, esPersona, claveSellos, sello, alcances };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Codigos = API;
 })(typeof window !== 'undefined' ? window : globalThis);

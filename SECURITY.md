@@ -210,7 +210,7 @@ Es la única página que habla con el intermediario, y por eso la única con otr
 
 ### Códigos de envío de los jugadores (`assets/codigos.js`)
 
-Módulo sin dependencias, red ni almacenamiento que usará el panel (todavía no lo carga ninguna página) para generar los códigos de envío, calcular el sello de una persona (`HMAC(K_env, "s|"+t+"|"+códigoPersona)[0..16]`, el que ya describe `intermediario/API.md`). Los códigos salen de `crypto.getRandomValues` sin sesgo, se muestran una sola vez al generarlos y no se guardan en ningún sitio (el Worker solo guarda su huella). `pruebas/probar_codigos.cjs` lo comprueba, también contra el validador del Worker.
+Módulo sin dependencias, red ni almacenamiento que usará el panel (todavía no lo carga ninguna página) para generar los códigos de envío, calcular el sello de una persona (`HMAC(K_env, "s|"+t+"|"+códigoPersona)[0..16]`, el que ya describe `intermediario/API.md`) y saber qué sellos entran al regenerar todo el campeonato, una mesa, una pareja o un jugador. Los códigos salen de `crypto.getRandomValues` sin sesgo, se muestran una sola vez al generarlos y no se guardan en ningún sitio (el Worker solo guarda su huella). Un jugador sin código de persona no entra en ningún alcance y se devuelve aparte como «sin identificar». `pruebas/probar_codigos.cjs` lo comprueba, también contra el validador del Worker.
 
 ## Revisar cuando cambie algo
 

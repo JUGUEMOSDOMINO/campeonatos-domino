@@ -1,4 +1,4 @@
-// assets/codigos.js sin navegador: el generador de códigos de envío y el sello de una persona.
+// assets/codigos.js sin navegador: el generador de códigos de envío, el sello de una persona y el alcance de una regeneración.
 // Todo inventado: ninguna persona, licencia ni código reales. El servidor (intermediario/src) se importa solo para comparar su cálculo con el del generador; no se llama a ninguna red.
 const assert = require('assert');
 const crypto = require('crypto');
@@ -106,6 +106,57 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert.strictEqual(C.esPersona(s), P.esCodigo(s), s);
   }
   bien('el sello es HMAC(K_env, "s|"+t+"|"+códigoPersona)[0..16] en base64url (como API.md); vale con minúsculas, guiones y espacios; otro campeonato, otra clave u otra persona dan otro sello; un código de persona que no vale no tiene sello');
+
+  // --- C: el alcance de una regeneración ---
+  const p = {}, gen = () => { let c; do c = P.nuevo(); while (Object.values(p).includes(c)); return c; };
+  for (const k of ['11', '12', '21', '22', '31', '41', '42', '51', '52', '62', '71', '72']) p[k] = gen();
+  const parejas = {
+    1: [p[11], p[12]], 2: [p[21], p[22]],
+    3: [p[31], null],                                // un jugador sin código de persona
+    4: [malo, p[42]],                                // un código que no vale: tampoco entra
+    5: [p[51], p[52]],                               // no juega en la jornada (descansa)
+    6: [null, p[62]],                                // sin identificar y sin mesa
+    7: [p[71].toLowerCase(), P.mostrar(p[72])],      // escritos de otra forma: valen
+  };
+  const mesas = [
+    { grupo: 'A', mesa: '1', izq: [1], dcha: [2] },
+    { grupo: 'A', mesa: '2', izq: [3], dcha: [4] },
+    { grupo: 'B', mesa: '1', izq: [7], dcha: [99] },  // una pareja que no está en la lista de parejas
+  ];
+  const mapa = new Map();
+  for (const l of Object.values(parejas)) for (const x of l) { const n = P.normalizar(x || ''); if (n) mapa.set(n, await C.sello(kEnv, t1, n)); }
+  const selloDe = (x) => mapa.get(x);
+  const copia = JSON.stringify({ parejas, mesas });
+  const a = C.alcances({ parejas, mesas }, selloDe);
+  assert.strictEqual(JSON.stringify({ parejas, mesas }), copia, 'no cambia lo que se le pasa');
+  const s = (k) => mapa.get(p[k]);
+  assert.deepStrictEqual(a.campeonato, [s(11), s(12), s(21), s(22), s(31), s(42), s(51), s(52), s(62), s(71), s(72)], 'todos los del campeonato, en el orden de las parejas, cada uno una vez');
+  assert.deepStrictEqual(a.mesas, { 'A|1': [s(11), s(12), s(21), s(22)], 'A|2': [s(31), s(42)], 'B|1': [s(71), s(72)] }, 'los de cada mesa de la jornada abierta');
+  assert.deepStrictEqual(a.parejas, { 1: [s(11), s(12)], 2: [s(21), s(22)], 3: [s(31)], 4: [s(42)], 5: [s(51), s(52)], 6: [s(62)], 7: [s(71), s(72)] }, 'los de cada pareja');
+  assert.deepStrictEqual(a.jugadores, Object.fromEntries(['11', '12', '21', '22', '31', '42', '51', '52', '62', '71', '72'].map((k) => [p[k], s(k)])), 'uno solo: por su código de persona');
+  assert.deepStrictEqual(a.sinIdentificar, [
+    { pareja: '3', puesto: 2, grupo: 'A', mesa: '2' },
+    { pareja: '4', puesto: 1, grupo: 'A', mesa: '2' },
+    { pareja: '6', puesto: 1, grupo: null, mesa: null },
+    { pareja: '99', puesto: null, grupo: 'B', mesa: '1' },
+  ], 'sin identificar: el jugador sin código, el código que no vale, el que no juega y la pareja que no está en la lista');
+  for (const lista of [a.campeonato, ...Object.values(a.mesas), ...Object.values(a.parejas)]) { assert(lista.every((x) => cripto.esB64url16(x))); assert.strictEqual(new Set(lista).size, lista.length); }
+  const enSin = new Set(a.sinIdentificar.map((x) => x.pareja + '|' + x.puesto));
+  assert(!a.campeonato.includes(undefined) && !a.campeonato.includes(null), 'ningún sin identificar se cuela como sello');
+  assert(enSin.has('3|2') && !a.parejas[3].includes(undefined));
+  // una persona repetida (en dos parejas, o dos veces en la lista) sale una sola vez
+  const rep = C.alcances({ parejas: { 1: [p[11], p[12]], 2: [p[11], p[21]] }, mesas: [{ grupo: 'A', mesa: '1', izq: [1], dcha: [2] }] }, selloDe);
+  assert.deepStrictEqual(rep.campeonato, [s(11), s(12), s(21)]); assert.deepStrictEqual(rep.mesas['A|1'], [s(11), s(12), s(21)]);
+  // sin jornada abierta (sin mesas), o sin parejas
+  assert.deepStrictEqual(C.alcances({ parejas, mesas: [] }, selloDe).mesas, {});
+  assert.deepStrictEqual(C.alcances({ parejas: {}, mesas: [] }, selloDe), { campeonato: [], mesas: {}, parejas: {}, jugadores: {}, sinIdentificar: [] });
+  // si el sello no se puede calcular (la función no lo da), tampoco entra
+  const sinSello = C.alcances({ parejas: { 1: [p[11], p[12]] }, mesas: [] }, (x) => (x === p[11] ? undefined : mapa.get(x)));
+  assert.deepStrictEqual(sinSello.campeonato, [s(12)]); assert.deepStrictEqual(sinSello.sinIdentificar, [{ pareja: '1', puesto: 1, grupo: null, mesa: null }]);
+  // entradas rotas
+  for (const malo2 of [null, undefined, {}, { parejas: [] }, { parejas: {}, mesas: {} }, { parejas: { 1: 'x' }, mesas: [] }, { parejas: {}, mesas: [{ grupo: 'A' }] }]) assert.throws(() => C.alcances(malo2, selloDe), TypeError, JSON.stringify(malo2));
+  assert.throws(() => C.alcances({ parejas: {}, mesas: [] }, null), TypeError);
+  bien('alcance: todos los del campeonato, los de cada mesa de la jornada abierta, los de cada pareja y uno solo; el jugador sin código de persona, el código que no vale y la pareja que no está en la lista no entran y salen aparte como «sin identificar» (con su mesa si la tienen); sin repetidos y sin tocar lo que se le pasa');
 
   // --- el puente con el Worker: lo que sale del generador entra tal cual en POST /codigos (misma forma que valida registrarCodigos) ---
   const sellosLista = await Promise.all(lote.slice(0, 5).map(async (c, i) => ({ codigo: c, sello: await C.sello(kEnv, t1, P.nuevo()) })));
