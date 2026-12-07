@@ -33,5 +33,25 @@ const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
     bien('panel: sin campeonato elegido, el enlace se esconde');
     await r.cerrar();
   }
+  // ---- portada ----
+  for (const ancho of [320, 1280]) {
+    const ctx = await b.newContext({ viewport: { width: ancho, height: 800 } }); await K.recordarPrueba(ctx);
+    const pg = await ctx.newPage(), malos = [];
+    pg.on('pageerror', (e) => malos.push(e.message)); pg.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && malos.push(m.text()));
+    await pg.route('**/datos/_prueba/indice.json*', (rt) => rt.fulfill(cif(INDICE)));
+    await pg.route('**/datos/_prueba/**/actual.json*', (rt) => rt.fulfill({ status: 404, body: 'no' }));
+    await pg.goto(`${base}/index.html?d=datos/_prueba`); await pg.waitForSelector('.tarjeta');
+    const botones = await pg.locator('#lista li .boton-enviar').evaluateAll((l) => l.map((e) => ({ href: e.getAttribute('href'), txt: e.textContent.trim(), titulo: e.closest('li').querySelector('h3').textContent, dentro: !!e.closest('a.tarjeta'), anidado: e.closest('a') !== e })));
+    assert.deepStrictEqual(botones.map((x) => x.titulo), ['SP UNO DE PRUEBA', 'SP DOS DE PRUEBA'], 'solo los SP en juego');
+    assert.deepStrictEqual(botones.map((x) => x.href), ['resultado.html?t=sp-uno&d=datos%2F_prueba', 'resultado.html?t=sp-dos&d=datos%2F_prueba']);
+    assert(botones.every((x) => x.txt === 'Enviar resultado' && !x.dentro && !x.anidado), 'sin enlaces anidados');
+    assert.strictEqual(await pg.locator('.tarjeta').count(), 6, 'las tarjetas siguen igual');
+    assert.strictEqual(await pg.locator('a.tarjeta a, a a').count(), 0);
+    assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'desborda a ' + ancho);
+    assert.strictEqual(await pg.evaluate(() => document.querySelectorAll('#lista [style]').length), 0);
+    assert.deepStrictEqual(malos, []);
+    bien(`portada a ${ancho} px: «Enviar resultado» solo en los SP en juego, fuera del enlace de la tarjeta, sin desbordar`);
+    await ctx.close();
+  }
   await b.close(); console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 10).join('\n')); process.exit(1); });
