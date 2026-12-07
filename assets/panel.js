@@ -89,7 +89,7 @@
       kEnv = await E.claveEnvios(det.leer, `${det.base}/${id}/envios.json`);
       if (!kEnv) { poner($('#campeonato-estado'), T.sinAbrir + ' ', el('a', { href: 'publicar.html' }, 'Ir a publicar.html')); $('#campeonato-estado').classList.remove('malo'); return; }
       t = id;
-      $('#envio-enlace-url').value = new URL(raiz.TuMesa.url('resultado.html', { t: id }), raiz.document.baseURI).href; $('#envio-enlace').hidden = false;
+      $('#envio-enlace-url').textContent = new URL(raiz.TuMesa.url('resultado.html', { t: id }), raiz.document.baseURI).href; $('#envio-enlace').hidden = false;
       try {
         cliente = B.cliente({ base: meta && meta.content, t, token: () => M.tokenEnv.obtener(), alCaducar: () => M.tokenEnv.borrar() });
         await refrescar();
@@ -197,7 +197,7 @@
       }));
     }
     $('#envio-enlace-copiar').addEventListener('click', async () => {
-      try { await raiz.navigator.clipboard.writeText($('#envio-enlace-url').value); estado('#envio-enlace-estado', 'Enlace copiado.'); }
+      try { await raiz.navigator.clipboard.writeText($('#envio-enlace-url').textContent); estado('#envio-enlace-estado', 'Enlace copiado.'); }
       catch (e) { estado('#envio-enlace-estado', 'No he podido copiarlo. Selecciónalo y cópialo a mano.', true); }
     });
     $('#reparto-copiar').addEventListener('click', async () => {

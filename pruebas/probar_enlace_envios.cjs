@@ -19,8 +19,8 @@ const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
     assert(await pg.isHidden('#envio-enlace'), 'sin campeonato elegido no hay enlace');
     await elegir(pg); await pg.waitForSelector('#envio-enlace:not([hidden])');
     const esperado = new URL(`resultado.html?t=${T}&d=datos%2F_prueba`, base + '/envios.html').href;
-    assert.strictEqual(await pg.inputValue('#envio-enlace-url'), esperado);
-    assert(!(await pg.inputValue('#envio-enlace-url')).includes('undefined'));
+    assert.strictEqual(await pg.textContent('#envio-enlace-url'), esperado);
+    assert(!(await pg.textContent('#envio-enlace-url')).includes('undefined'));
     await pg.click('#envio-enlace-copiar');
     assert.strictEqual(await pg.evaluate(() => navigator.clipboard.readText()), esperado);
     bien('panel: al elegir el campeonato sale su enlace de envíos y «Copiar» lo deja en el portapapeles');
