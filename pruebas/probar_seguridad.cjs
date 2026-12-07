@@ -62,6 +62,12 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     meta('http-equiv="Content-Security-Policy"', CSP_RESULTADO);
     meta('name="referrer"', 'no-referrer'); meta('name="robots"', 'noindex, nofollow'); meta('name="googlebot"', 'noarchive, nosnippet');
   }
+  // envios.html (el panel de envíos de la mesa de control) habla con el MISMO Worker y con nadie más: ni GitHub (el token de GitHub no puede salir de esa página), ni otro Worker.
+  const hEnv = fs.readFileSync(path.join(raiz, 'envios.html'), 'utf8');
+  assert.strictEqual((/<meta name="intermediario" content="([^"]*)">/.exec(hEnv) || [])[1], INTERMEDIARIO, 'envios.html: <meta name="intermediario"> distinta de la de resultado.html');
+  assert(new RegExp(`<meta http-equiv="Content-Security-Policy" content="${esc(CSP_RESULTADO)}">`).test(hEnv), 'envios.html: su CSP tiene que ser la de resultado.html (solo su Worker, sin GitHub)');
+  assert(!/api\.github\.com/.test(hEnv), 'envios.html nombra a GitHub');
+  const PAGINAS_WORKER = ['resultado.html', 'envios.html'];
   for (const f of fs.readdirSync(raiz).filter((x) => x.endsWith('.html'))) {
     const h = fs.readFileSync(path.join(raiz, f), 'utf8');
     const csp = (/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(h) || [])[1];
@@ -69,14 +75,15 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert(!/\*/.test(csp), f + ': la CSP lleva un comodín');
     assert(!/unsafe-/.test(csp), f + ': la CSP lleva unsafe-*');
     const conectar = (/connect-src ([^;]*)/.exec(csp) || [])[1].split(/\s+/);
-    assert(conectar.every((x) => x === "'self'" || x === 'https://api.github.com' || (f === 'resultado.html' && x === INTERMEDIARIO)), f + ': connect-src con un destino que no le toca: ' + conectar.join(' '));
-    assert.strictEqual(conectar.includes(INTERMEDIARIO), f === 'resultado.html', f + ': el intermediario solo puede estar en resultado.html');
-    if (f !== 'resultado.html') assert(!/workers\.dev|name="intermediario"/.test(h), f + ': nombra al intermediario');
+    assert(conectar.every((x) => x === "'self'" || x === 'https://api.github.com' || (PAGINAS_WORKER.includes(f) && x === INTERMEDIARIO)), f + ': connect-src con un destino que no le toca: ' + conectar.join(' '));
+    assert.strictEqual(conectar.includes(INTERMEDIARIO), PAGINAS_WORKER.includes(f), f + ': el intermediario solo puede estar en resultado.html y envios.html');
+    if (f === 'envios.html') assert(!conectar.includes('https://api.github.com'), 'envios.html: GitHub en connect-src');
+    if (!PAGINAS_WORKER.includes(f)) assert(!/workers\.dev|name="intermediario"/.test(h), f + ': nombra al intermediario');
     assert(!/<style|\sstyle\s*=/i.test(h), f + ': estilo en línea');
     assert(!/<script(?![^>]*\ssrc=)/i.test(h), f + ': script en línea');
     assert(!/\son[a-z]+\s*=/i.test(h), f + ': atributo on*');
   }
-  bien('intermediario: solo resultado.html lo lleva (CSP y <meta> coinciden, nombre exacto del Worker, sin comodín) y ninguna página HTML tiene script ni estilo en línea ni unsafe-*');
+  bien('intermediario: solo resultado.html y envios.html lo llevan (envios.html sin GitHub) (CSP y <meta> coinciden, nombre exacto del Worker, sin comodín) y ninguna página HTML tiene script ni estilo en línea ni unsafe-*');
   for (const f of ['mesa-domino.js', 'assets/retos.js', 'assets/federacion-jaume-i.js', 'assets/ejemplos-libro.js', 'assets/extras.js']) {
     const t = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/style\s*=\s*\\?["']|setAttribute\(\s*['"]style/.test(t), f + ': estilo en línea desde JS (la CSP lo bloquea)');
@@ -90,7 +97,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   }
   assert(!/titulo:\s*"|var anexos = \[\s*\{/.test(fs.readFileSync(path.join(raiz, 'assets/retos.js'), 'utf8')), 'retos.js lleva los ejemplos en claro');
   bien('retos, casos del libro y federación: cáscaras sin contenido en el HTML ni en el JS');
-  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js']) {
+  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js', 'assets/panel.js', 'assets/buzon.js', 'assets/reparto.js', 'assets/jornada.js']) {
     const s = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(s), f + ': HTML o código dinámico');
     assert(!/setAttribute\(\s*['"]style|style:\s*['"]/.test(s), f + ': estilo en línea desde JS');
@@ -100,9 +107,10 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   for (const f of fs.readdirSync(path.join(raiz, 'assets')).filter((x) => x.endsWith('.js') && !x.startsWith('xlsx'))) {
     const s = fs.readFileSync(path.join(raiz, 'assets', f), 'utf8');
     if (f !== 'mesa.js') {
-      assert(!/Authorization|api\.github\.com|tumesa\.token/.test(s), f + ': toca el token o la API de GitHub fuera de mesa.js');
+      assert(!/api\.github\.com|tumesa\.token\b(?!env)/.test(s), f + ': toca el token o la API de GitHub fuera de mesa.js');
+      assert(f === 'buzon.js' || !/Authorization/.test(s), f + ': pone una cabecera Authorization fuera de mesa.js (GitHub) y buzon.js (el Worker)');
       if (f !== 'cifra.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token) y cifra.js (clave)');
-      if (f !== 'web.js' && f !== 'envios.js') assert(!/\bfetch\(/.test(s), f + ': usa fetch');
+      if (!['web.js', 'envios.js', 'buzon.js'].includes(f)) assert(!/\bfetch\(/.test(s), f + ': usa fetch');
     }
   }
   // la clave solo se guarda con su nombre y nunca la contraseña
@@ -127,6 +135,18 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert(/querySelector\('meta\[name=intermediario\]'\)\.content/.test(envios) && /fetch\(`\$\{base\}\/v1\/t\//.test(envios) && /credentials: 'omit'/.test(envios) && /cache: 'no-store'/.test(envios) && /referrerPolicy: 'no-referrer'/.test(envios), 'envios.js: el fetch no va solo al intermediario, sin credenciales');
   assert(!/workers\.dev|https?:\/\//.test(envios.replace(/\/\*[\s\S]*?\*\//, '')) && !/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|XMLHttpRequest|sendBeacon|WebSocket/.test(envios), 'envios.js: lleva una dirección escrita o guarda algo en el navegador');
   bien('envios.js: un solo fetch, al intermediario de la <meta>, sin credenciales ni caché, sin direcciones escritas en el código y sin guardar nada en el navegador');
+  // buzon.js es el cliente del panel: el único sitio que pone el token del intermediario en una cabecera, con un único fetch hacia la dirección de la <meta> (validada como un Worker de Cloudflare),
+  // sin credenciales ni caché ni referer, sin direcciones escritas y sin guardar nada. mesa.js solo guarda y quita ese token: nunca lo lee para mandarlo; y panel.js (la pantalla) no habla con nadie.
+  const buzon = fs.readFileSync(path.join(raiz, 'assets/buzon.js'), 'utf8'), codigoBuzon = buzon.replace(/\/\*[\s\S]*?\*\//, '');
+  assert.strictEqual((buzon.match(/\bfetch\(/g) || []).length, 1, 'buzon.js: más de un fetch');
+  assert(/raizUrl = `\$\{base\}\/v1\/admin\/t\/\$\{t\}`/.test(buzon) && /BASE\.test\(base\)/.test(buzon) && /workers\\\.dev\$\//.test(buzon), 'buzon.js: la dirección no sale de base validada como un Worker');
+  assert(/credentials: 'omit'/.test(buzon) && /cache: 'no-store'/.test(buzon) && /referrerPolicy: 'no-referrer'/.test(buzon) && /Authorization: 'Bearer ' \+ tok/.test(buzon), 'buzon.js: el fetch no va sin credenciales ni con el token en cabecera');
+  assert(!/https?:\/\/[a-z]/i.test(codigoBuzon) && !/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|XMLHttpRequest|sendBeacon|WebSocket/.test(buzon), 'buzon.js: lleva una dirección escrita o guarda algo en el navegador');
+  assert(!/tokenEnv\.(obtener|usar)|tumesa\.tokenenv.*(fetch|Authorization)/.test(mesa), 'mesa.js lee el token del intermediario');
+  assert(/red\(raizUrl \+ ruta,/.test(buzon) && !/\$\{tok\}/.test(buzon), 'buzon.js: el token se usa fuera de la cabecera');
+  const panel = fs.readFileSync(path.join(raiz, 'assets/panel.js'), 'utf8');
+  assert(!/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|sessionStorage|indexedDB|document\.cookie|console\./.test(panel), 'panel.js: habla con la red, guarda algo en el navegador o escribe en la consola');
+  bien('buzon.js: un solo fetch, a la <meta> validada como Worker, el token solo en la cabecera, sin credenciales ni caché ni referer; mesa.js nunca lee el token del intermediario; panel.js no usa red, almacenamiento ni consola');
   assert.strictEqual(fs.readFileSync(path.join(raiz, 'robots.txt'), 'utf8'), 'User-agent: *\nDisallow: /\n');
   bien('robots.txt: Disallow: /');
 
@@ -140,7 +160,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   bien('robots.txt se sirve');
   const casos = [['index.html', '#candado'], ['torneo.html?t=sp-2026-27', '#candado'], ['index.html?d=datos/_prueba', '#lista li'], ['torneo.html?t=sp-ejemplo&d=datos/_prueba', '#cab h1, #cab h2'],
     ['torneo.html?t=sp-ejemplo&ver=normativa&d=datos/_prueba', '.normativa button'], ['index.html?d=datos/_prueba', '.libro img'], ['publicar.html', '#token-estado p'], ['torneo.html?t=sp-2026-27&borrador=1', '#contenido .aviso'],
-    ['ranking.html?r=ranking-2026-27', '#candado'], ['ranking.html?r=ranking-ejemplo&d=datos/_prueba', 'table.rk .plaza'], ['ranking.html?r=ranking-2026-27&borrador=1', '#contenido .aviso'], ['resultado.html', '#candado'], ['resultado.html?d=datos/_prueba', '#app .aviso']];
+    ['ranking.html?r=ranking-2026-27', '#candado'], ['ranking.html?r=ranking-ejemplo&d=datos/_prueba', 'table.rk .plaza'], ['ranking.html?r=ranking-2026-27&borrador=1', '#contenido .aviso'], ['resultado.html', '#candado'], ['resultado.html?d=datos/_prueba', '#app .aviso'], ['envios.html', '#candado'], ['envios.html?d=datos/_prueba', '#conexion-estado']];
   for (const [url, esperado] of casos) {
     const pg = await ctx.newPage();
     const malos = []; const externas = [];

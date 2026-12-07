@@ -1,2 +1,47 @@
 /* Panel de envíos de los jugadores (envios.html) y el aviso de los tokens de publicar.html. Móvil primero: con 320 px de ancho nada se corta, todo en una columna y los textos largos se parten. */
 .aviso-rojo { color: var(--marca); font-weight: 700; margin: 12px 0 0; overflow-wrap: anywhere; }
+.paso { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); padding: 16px; margin: 0 0 14px; max-width: 760px; box-sizing: border-box; overflow-wrap: anywhere; }
+.paso[hidden] { display: none; }
+.paso h2 { margin: 0 0 8px; font-size: 1.2rem; }
+.paso p { margin: 0 0 8px; }
+.paso .malo, p.malo { color: var(--marca); font-weight: 700; }
+.paso label { display: block; font-weight: 700; margin: 12px 0 4px; }
+.campo-panel { box-sizing: border-box; width: 100%; padding: 12px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); color: var(--tinta); font: inherit; }
+.paso .acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.paso .acciones .boton { min-height: 44px; box-sizing: border-box; }
+.boton.chico { min-height: 40px; padding: 6px 12px; font-size: .95rem; }
+.confirmar { border: 2px solid var(--marca); border-radius: var(--radio); padding: 12px; margin: 12px 0; background: var(--fondo); }
+.confirmar[hidden] { display: none; }
+.tabla-panel { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.tabla-panel th, .tabla-panel td { text-align: left; vertical-align: top; padding: 8px 6px; border-bottom: 1px solid var(--linea); overflow-wrap: anywhere; }
+.jugador-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; }
+.jugador-nombre { font-weight: 700; flex: 1 1 140px; min-width: 0; }
+.jugador-estado { flex: 1 1 140px; min-width: 0; color: var(--tinta2); }
+.jugador-estado.malo { color: var(--marca); }
+.mesas-det { margin: 8px 0; }
+.mesas-det summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.reparto-cabecera { font-weight: 700; font-size: 1.1rem; }
+.reparto-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.reparto-pareja { border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px; min-width: 0; }
+.reparto-pareja h3 { margin: 0 0 6px; font-size: 1rem; }
+.tira { display: flex; flex-direction: column; gap: 2px; border: 2px dashed var(--tinta2); border-radius: 8px; padding: 8px; margin: 6px 0; break-inside: avoid; page-break-inside: avoid; }
+.tira-campeonato { font-size: .85rem; color: var(--tinta2); }
+.tira-nombre { font-weight: 700; }
+.tira-codigo { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.6rem; letter-spacing: .12em; }
+.tira-aviso { color: var(--marca); font-weight: 700; font-size: .9rem; }
+.sin-registrar { border-color: var(--marca); }
+.desenfocado .tira-codigo { filter: blur(9px); user-select: none; }
+@media (max-width: 600px) {
+  .tabla-panel thead { display: none; }
+  .tabla-panel, .tabla-panel tbody, .tabla-panel tr, .tabla-panel td { display: block; width: 100%; box-sizing: border-box; }
+  .tabla-panel tr { border-bottom: 2px solid var(--linea); padding: 6px 0; }
+  .tabla-panel td { border: 0; padding: 4px 0; }
+  .paso .acciones .boton { flex: 1 1 100%; }
+}
+@media print {
+  header.barra, footer.pie, #cab, .paso:not(#reparto), .reparto-acciones, #reparto-aviso, #reparto-estado, #reparto-aviso-pdf { display: none !important; }
+  .paso { border: 0; padding: 0; margin: 0; max-width: none; }
+  .desenfocado .tira-codigo { filter: none; }
+  .reparto-lista { display: block; }
+  .reparto-pareja { border: 0; padding: 0; break-inside: avoid; page-break-inside: avoid; }
+}

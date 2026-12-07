@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
 <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
 <link rel="stylesheet" href="assets/estilo.css?v=20261206c">
-<link rel="stylesheet" href="assets/panel.css?v=20261207a">
+<link rel="stylesheet" href="assets/panel.css?v=20261207b">
 <script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
 <script src="assets/contrato.js?v=20261128c" defer></script>
 <script src="assets/persona.js?v=20261205i" defer></script>
@@ -29,10 +29,10 @@
 <script src="assets/cifra.js?v=20261205h" defer></script>
 <script src="assets/mesa.js?v=20261207a" defer></script>
 <script src="assets/extras.js?v=20261205a" defer></script>
-<script src="assets/web.js?v=20261206g" defer></script>
+<script src="assets/web.js?v=20261207b" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
 <script src="assets/archivos.js?v=20261128c" defer></script>
-<script src="assets/publicar.js?v=20261207a" defer></script>
+<script src="assets/publicar.js?v=20261207b" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -122,6 +122,13 @@
     <pre class="registro" id="registro" hidden></pre>
     <div class="acciones" id="reintento" hidden></div>
     <p class="nota sep-10" id="resultado" hidden></p>
+  </section>
+
+  <section class="paso" id="paso-envios" aria-labelledby="t-envios">
+    <h2 id="t-envios">9. Envíos de los jugadores</h2>
+    <p class="nota">Solo para los campeonatos de Super-Prestigio. Abrir los envíos crea, una sola vez, la clave que protege lo que mandan los jugadores. Después, el panel de envíos reparte los códigos y revisa lo que llega.</p>
+    <div id="envios-caja"></div>
+    <p class="sep-10"><a class="boton sec" id="envios-enlace" href="envios.html">Ir al panel de envíos</a></p>
   </section>
 </main>
 <footer class="pie"><div class="pie-in">
