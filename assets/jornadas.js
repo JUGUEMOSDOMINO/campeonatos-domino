@@ -48,7 +48,7 @@
 
   const jugadorDe = (sello) => (ctx.modelo().jugadores || []).find((x) => x.sello === sello);
   const quienEs = (sello) => { const jg = jugadorDe(sello); return jg ? `${jg.nombre || 'Jugador ' + jg.puesto} (${jg.corto})` : 'Un jugador'; };   // lo mismo que se enseña de cada envío
-  const horaDe = (ms) => (Number.isFinite(ms) ? new Date(ms).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'a una hora que no consta');
+  const horaDe = (ms) => (Number.isFinite(ms) ? 'el ' + new Date(ms).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'sin hora');
   function leible(res, mesa) {                     // «Ríos-Lara gana 2-1 en partidas (640-590 en tantos)» o «No se ha jugado»
     const lec = res ? raiz.Envios.leerResultado(res) : null;
     if (!lec) return 'ilegible';
@@ -137,8 +137,8 @@
     if (!rs.length) return null;
     return el('details', { class: 'reclamacion' },
       el('summary', null, rs.length === 1 ? 'Reclamación: un jugador ha cambiado su envío' : `Reclamaciones: ${rs.length} jugadores han cambiado su envío`),
-      el('p', { class: 'nota' }, 'Cambió su envío después de que la mesa de control resolviera la mesa. Lo oficial no ha cambiado: la mesa sigue con lo que se aceptó. Esta pantalla solo la muestra, no la acepta ni la descarta; si quieres cambiar el resultado, usa «Escribir el mío».'),
-      rs.map((x) => el('div', { class: 'envio-linea' }, el('span', { class: 'envio-quien' }, quienEs(x.sello)), el('span', { class: 'envio-que' }, `Reclama: ${x.resultado ? leible(x.resultado, f.mesa) : 'no se puede leer'} · el ${horaDe(x.hora)}`))));
+      el('p', { class: 'nota' }, 'El envío se cambió después de que la mesa de control resolviera esta mesa. El resultado de la mesa no cambia: esta pantalla solo la muestra, no la acepta ni la descarta. Si quieres cambiar el resultado, usa «Escribir el mío».'),
+      rs.map((x) => el('div', { class: 'envio-linea' }, el('span', { class: 'envio-quien' }, quienEs(x.sello)), el('span', { class: 'envio-que' }, `Reclama: ${x.resultado ? leible(x.resultado, f.mesa) : 'no se puede leer'} · ${horaDe(x.hora)}`))));
   }
 
   /* ---------- hacer: un plan de revision.js, paso a paso, y volver a leer ---------- */
@@ -150,7 +150,7 @@
   const textoCambio = (fs) => `En ${fs.length === 1 ? 'el ' : 'estas mesas: '}${fs.map(sitio).join('; ')}: lo que has aceptado no es lo que viste. Un jugador cambió su envío antes de que lo aceptaras. ${fs.length === 1 ? 'Esa mesa no entra' : 'Esas mesas no entran'} en el bloque del Excel.`;
   // El intermediario paró la aceptación porque el envío ya no era el que se leyó: no se aceptó lo nuevo.
   const avisoRechazo = (f) => `Viste «${leible(rechazosDe(f.j)[clave(f)], f.mesa)}». Un jugador cambió su envío antes de que lo aceptaras, así que no se ha aceptado lo nuevo. Esta mesa no entra en el bloque del Excel hasta que se acepte. Mira qué envió cada jugador y acepta otra vez o usa «Escribir el mío». Si recargas la página, este aviso desaparece, pero la mesa sigue sin aceptar.`;
-  const textoRechazo = (fs) => `En ${fs.length === 1 ? 'el ' : 'estas mesas: '}${fs.map(sitio).join('; ')}: lo que ibas a aceptar no es lo que viste. Un jugador cambió su envío antes de que lo aceptaras, así que no se ha aceptado lo nuevo. ${fs.length === 1 ? 'Esa mesa no entra' : 'Esas mesas no entran'} en el bloque del Excel mientras no se acepte.`;
+  const textoRechazo = (fs) => `En ${fs.length === 1 ? 'el ' : 'estas mesas: '}${fs.map(sitio).join('; ')}: lo que hay ahora no es lo que viste. Un jugador cambió su envío antes de que lo aceptaras, así que no se ha aceptado lo nuevo. ${fs.length === 1 ? 'Esa mesa no entra' : 'Esas mesas no entran'} en el bloque del Excel mientras no se acepte.`;
   const textoCortadoPorCambio = (plan, r, f) => `En el ${sitio(f)}: un jugador cambió su envío mientras tanto y el intermediario no ha dejado tocarlo sin que lo veas${r.hechos ? ` (se hicieron ${r.hechos} de ${plan.pasos.length} pasos)` : ' (no se ha cambiado nada)'}. Mira la mesa otra vez: el envío nuevo está a la vista y lo que quedaba por hacer no se ha hecho.`;
   const hacer = (crearPlan, despues) => trabajar(() => hacerPlan(crearPlan, despues));
   // → { cambiada, rechazada }: la mesa que se ha tocado, si lo aceptado ya no es lo que vio la mesa de control (`cambiada`, segunda capa) o si el intermediario paró la aceptación porque el envío cambió
@@ -243,7 +243,7 @@
     if (esUltima(jj)) await ofrecerCierreDelCampeonato(jj);
   }
   // Lo que se cierra y lo que pasa después, en una sola pregunta (la del cierre a mano, la de CERRAR, sigue en #cierre-abrir).
-  const preguntaCierre = (jj, n) => `${n ? `Era la última jornada del campeonato (la ${jj} de ${n}). ` : ''}¿Cierro también el campeonato? Se cierra el campeonato entero en el intermediario: los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra solo todo lo que enviaron los jugadores y sus códigos. La web y el ranking no se tocan. Si lo cierras sin querer, reabre una jornada y el campeonato se reabre.`;
+  const preguntaCierre = (jj, n) => `${n ? `Era la última jornada del campeonato (la ${jj} de ${n}). ` : ''}¿Cierro también el campeonato en el intermediario? Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra por su cuenta lo que enviaron y sus códigos. La web y el ranking no se tocan. Si lo cierras sin querer, reabre una jornada antes de esos 60 días y el campeonato se reabre.`;
   async function ofrecerCierreDelCampeonato(jj) {
     if (!(await ctx.confirmar(preguntaCierre(jj, ctx.actual.torneo.n_jornadas), '', 'Sí, cerrar el campeonato'))) return;
     await cerrarElCampeonato(jj);
