@@ -47,6 +47,8 @@
   const mensaje = (txt, malo) => { const e = $('#jornada-mensaje'); e.textContent = txt || ''; e.classList.toggle('malo', !!malo); };
 
   const jugadorDe = (sello) => (ctx.modelo().jugadores || []).find((x) => x.sello === sello);
+  const quienEs = (sello) => { const jg = jugadorDe(sello); return jg ? `${jg.nombre || 'Jugador ' + jg.puesto} (${jg.corto})` : 'Un jugador'; };   // lo mismo que se enseña de cada envío
+  const horaDe = (ms) => (Number.isFinite(ms) ? new Date(ms).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'a una hora que no consta');
   function leible(res, mesa) {                     // «Ríos-Lara gana 2-1 en partidas (640-590 en tantos)» o «No se ha jugado»
     const lec = res ? raiz.Envios.leerResultado(res) : null;
     if (!lec) return 'ilegible';
@@ -65,7 +67,7 @@
     try { doc = await ctx.det.leer(`${ctx.det.base}/${ctx.t}/jornada_${pad(j)}.json`, true); } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(`No encuentro la jornada ${j} publicada en la web.`, true); } return; }
     try {
       const r = await ctx.cliente.envios(j), mm = raiz.Jornada.mesasDeJornada(doc.emparejamientos);
-      const { filas: f } = await raiz.Revision.leer({ k: await raiz.Envios.claves(ctx.kEnv), t: ctx.t, j, mesas: mm, sellosDe: ctx.modelo().alcances.parejas, envios: r.envios });
+      const { filas: f } = await raiz.Revision.leer({ k: await raiz.Envios.claves(ctx.kEnv), t: ctx.t, j, mesas: mm, sellosDe: ctx.modelo().alcances.parejas, envios: r.envios, reclamaciones: r.reclamaciones });
       if (mia !== ronda) return;
       mesas = mm; filas = f; envioW = r.jornada; sinLeer = false;
     } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(e && e.message ? e.message : 'No he podido leer los envíos.', true); } return; }
@@ -103,7 +105,7 @@
     else if (f.estado === 'a_medias') estado = `A medias: se aceptó ${leible(f.resultado, f.mesa)} y quedan envíos sin resolver.`;
     else estado = VEREDICTOS[f.juicio.veredicto] || 'Hay algo que mirar en esta mesa.';
     const lineas = (f.juicio ? f.juicio.envios.filter((e) => !e.anterior && e.lado) : []).map((e) => {
-      const jg = jugadorDe(e.sello), quien = jg ? `${jg.nombre || 'Jugador ' + jg.puesto} (${jg.corto})` : 'Un jugador';
+      const quien = quienEs(e.sello);
       const que = e.resultado ? leible(e.resultado, f.mesa) : e.problema ? (VEREDICTOS[e.problema] || 'No se puede leer.') : 'No se puede leer.';
       const hecho = e.servidor.estado === 'aceptado' ? ' · aceptado' : '';
       const botones = [];
@@ -116,16 +118,27 @@
     if (!soloLectura && !manual && !dejadas.has(clave(f))) {
       if (f.estado === 'coinciden') acciones.push(boton('Aceptar', () => hacer(() => raiz.Revision.planAceptarTodos(f)), 'principal'));
       if (f.estado === 'a_medias') acciones.push(boton('Terminar', () => hacer(() => raiz.Revision.planTerminar(f)), 'principal'));
-      if (f.estado !== 'sin_jugadores' && !(f.estado === 'sin_envios' && !f.mesa.pendiente) && (f.estado !== 'aceptada' || cambio)) acciones.push(boton('Escribir el mío', () => formularioMio(f)));
+      if (f.estado !== 'sin_jugadores' && !(f.estado === 'sin_envios' && !f.mesa.pendiente) && (f.estado !== 'aceptada' || cambio || (f.reclamaciones || []).length)) acciones.push(boton('Escribir el mío', () => formularioMio(f)));
       if (f.estado === 'coinciden' || f.estado === 'incoherente' || f.estado === 'a_medias') acciones.push(boton('Dejar pendiente', () => { dejadas.add(clave(f)); pintar(); }));
     }
     if (dejadas.has(clave(f)) && !soloLectura) acciones.push(boton('Volver a mirarla', () => { dejadas.delete(clave(f)); pintar(); }));
     const avisos = f.juicio ? f.juicio.avisos.map((a) => el('p', { class: 'nota' }, AVISOS[a])) : [];
+    const reclamadas = reclamacionesDe(f);
     if (cambio) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoCambio(f)));
     else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
     return el('article', { class: 'mesa-card estado-' + f.estado, 'data-mesa': clave(f) },
       el('h3', null, `Grupo ${f.mesa.grupo} · mesa ${f.mesa.numero}`), el('p', { class: 'mesa-parejas' }, `${pareja(f.mesa.izq)} contra ${pareja(f.mesa.dcha)}`),
-      el('p', { class: 'mesa-estado' }, estado), avisos, lineas, acciones.length ? el('div', { class: 'acciones' }, acciones) : null, el('div', { class: 'mio-hueco' }));
+      el('p', { class: 'mesa-estado' }, estado), avisos, reclamadas, lineas, acciones.length ? el('div', { class: 'acciones' }, acciones) : null, el('div', { class: 'mio-hueco' }));
+  }
+
+  // La mesa con reclamación: un aviso que se ve siempre y, al abrirlo, quién (como en los demás envíos), el resultado reclamado y la hora. Solo para mirar: sin botones, y lo aceptado no cambia.
+  function reclamacionesDe(f) {
+    const rs = f.reclamaciones || [];
+    if (!rs.length) return null;
+    return el('details', { class: 'reclamacion' },
+      el('summary', null, rs.length === 1 ? 'Reclamación: un jugador ha cambiado su envío' : `Reclamaciones: ${rs.length} jugadores han cambiado su envío`),
+      el('p', { class: 'nota' }, 'Cambió su envío después de que la mesa de control resolviera la mesa. Lo oficial no ha cambiado: la mesa sigue con lo que se aceptó. Esta pantalla solo la muestra, no la acepta ni la descarta; si quieres cambiar el resultado, usa «Escribir el mío».'),
+      rs.map((x) => el('div', { class: 'envio-linea' }, el('span', { class: 'envio-quien' }, quienEs(x.sello)), el('span', { class: 'envio-que' }, `Reclama: ${x.resultado ? leible(x.resultado, f.mesa) : 'no se puede leer'} · el ${horaDe(x.hora)}`))));
   }
 
   /* ---------- hacer: un plan de revision.js, paso a paso, y volver a leer ---------- */

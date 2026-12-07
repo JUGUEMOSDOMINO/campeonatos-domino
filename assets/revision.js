@@ -26,19 +26,32 @@
   const unicos = (l) => [...new Set(l)];
 
   /* leer({ k, t, j, mesas, sellosDe, envios }) → { filas }: una por mesa de `mesas` (assets/jornada.js, mesasDeJornada), en el mismo orden.
-     fila: { mesa, j (la jornada leída), juicio (assets/juicio.js; null si no hay a quién juzgar), estado, resultado (el aceptado o el que coincide, o null) }. envios: lo que da GET /j/{j}/envios. */
-  async function leer({ k, t, j, mesas, sellosDe, envios }) {
+     fila: { mesa, j (la jornada leída), juicio (assets/juicio.js; null si no hay a quién juzgar), estado, resultado (el aceptado o el que coincide, o null), reclamaciones }. envios y reclamaciones: lo que da GET /j/{j}/envios.
+   `reclamaciones`: [{ sello, hora, resultado (el reclamado, o null si no se puede leer) }] de esa mesa, solo las que siguen en revisión, por hora: un jugador cambió su envío después de que la mesa de control lo resolviera.
+   Son solo para mirar: no cambian el estado de la mesa, ni su resultado, ni el bloque del Excel. */
+  async function leer({ k, t, j, mesas, sellosDe, envios, reclamaciones }) {
     const lado = (ids) => unicos(ids.flatMap((i) => (sellosDe && sellosDe[i]) || []));
     const con = mesas.map((m) => ({ m, i: lado(m.izq), d: lado(m.dcha) }));
     const lista = con.filter((x) => x.i.length && x.d.length).map((x) => ({ grupo: x.m.grupo, mesa: x.m.mesa }));
     const filas = [];
     for (const { m, i, d } of con) {
-      if (!i.length || !d.length) { filas.push({ mesa: m, j, juicio: null, estado: 'sin_jugadores', resultado: null }); continue; }
+      if (!i.length || !d.length) { filas.push({ mesa: m, j, juicio: null, estado: 'sin_jugadores', resultado: null, reclamaciones: [] }); continue; }
       const juicio = await Ju().juzgar({ k, t, j, mesa: { grupo: m.grupo, mesa: m.mesa, i, d }, envios: envios || [], mesas: lista });
       versiones(juicio, m, envios || []);
-      filas.push({ mesa: m, j, juicio, ...clasificar(juicio) });
+      filas.push({ mesa: m, j, juicio, ...clasificar(juicio), reclamaciones: await reclamadas({ k, t, j, m, lista: reclamaciones }) });
     }
     return { filas };
+  }
+  // Las reclamaciones pendientes de una mesa, abiertas con la misma clave que los envíos (el resultado solo vale si el sobre abre y la marca cuadra). Una forma rara se ignora.
+  async function reclamadas({ k, t, j, m, lista }) {
+    const fuera = [];
+    for (const x of Array.isArray(lista) ? lista : []) {
+      if (!x || typeof x !== 'object' || x.estado !== 'revision' || x.grupo !== m.grupo || x.mesa !== m.mesa || typeof x.sello !== 'string' || typeof x.marca !== 'string' || !x.sobre || typeof x.sobre.iv !== 'string' || typeof x.sobre.ct !== 'string') continue;
+      let resultado = null;
+      try { resultado = await E().abrir(k, x.sobre, x.marca, t, j, x.grupo, x.mesa, x.sello); } catch (e) { resultado = null; }
+      fuera.push({ sello: x.sello, hora: Number.isFinite(x.hora) ? x.hora : null, resultado: resultado || null });
+    }
+    return fuera.sort((a, c) => (a.hora ?? 0) - (c.hora ?? 0) || (a.sello < c.sello ? -1 : 1));
   }
   // La versión de cada envío tal como la dio el intermediario (la más alta por jugador, como hace assets/juicio.js): es lo que se manda como `visto` al decidir.
   function versiones(juicio, m, envios) {

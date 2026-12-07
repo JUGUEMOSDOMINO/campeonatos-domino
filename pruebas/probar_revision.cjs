@@ -153,6 +153,27 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   bien('lo visto: cada envío leído lleva su versión (la más alta por jugador); cada paso la manda al intermediario; con 409 «cambiado» se para en ese paso sin mandar los siguientes y lo dice (y un 409 de otra clase o un 503 no cuentan como «cambiado»)');
   bien('ejecutar: cada paso una sola vez, en orden; si se corta a medias dice cuántos se hicieron y repetirlo termina solo lo que falta; lo que ya está como se pide no se manda');
 
+  // ---- reclamaciones: solo se leen; no cambian la mesa, su resultado ni el bloque ----
+  {
+    const recl = async (s, res, o = {}) => ({ grupo: 'A', mesa: '1', sello: s, estado: 'revision', motivo: 'reclamacion', hora: 5, sobre: await E.sobre(k, T, J, o.grupo || 'A', o.mesa || '1', s, res), marca: await E.marca(k, T, J, o.grupo || 'A', o.mesa || '1', res), ...o });
+    const envios = [await env(a1, 'i', X, { estado: 'aceptado' }), await env(b1, 'd', X, { estado: 'aceptado' })];
+    const sinR = fila((await leer(envios)).filas, 'A', '1'); assert.deepStrictEqual(sinR.reclamaciones, [], 'sin reclamaciones: lista vacía');
+    const lista = [await recl(b1, Y, { hora: 9 }), await recl(a1, 'J|2-0|500-300', { hora: 4 }), await recl(a2, Y, { estado: 'descartado', motivo: 'No procede' }), await recl(b2, Y, { mesa: '2' }),
+      { ...(await recl(a2, Y)), sobre: { v: 1, iv: 'AAAAAAAAAAAAAAAA', ct: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } }, null, 'raro', { grupo: 'A', mesa: '1', estado: 'revision' }, { ...(await recl(b2, Y)), sobre: null }];
+    const { filas } = await R.leer({ k, t: T, j: J, mesas, sellosDe, envios, reclamaciones: lista });
+    const f = fila(filas, 'A', '1');
+    assert.deepStrictEqual(f.reclamaciones.map((x) => [x.sello, x.hora, x.resultado]), [[a1, 4, 'J|2-0|500-300'], [a2, 5, null], [b1, 9, Y]], 'solo las pendientes de esa mesa, por hora; la ilegible sin resultado; lo raro y lo descartado no entran');
+    assert.strictEqual(f.estado, 'aceptada'); assert.strictEqual(f.resultado, X, 'la mesa sigue con lo aceptado');
+    assert.deepStrictEqual(R.bloque(filas.filter((x) => x.mesa.mesa === '1'), {}).lineas, R.bloque((await leer(envios)).filas.filter((x) => x.mesa.mesa === '1'), {}).lineas, 'el bloque P.k es el mismo con o sin reclamaciones');
+    assert.deepStrictEqual(fila(filas, 'A', '2').reclamaciones.map((x) => [x.sello, x.resultado]), [[b2, Y]], 'cada reclamación va a su mesa (grupo y número): la de la mesa 2 no sale en la 1');
+    const mala = await recl(a1, Y); mala.marca = await E.marca(k, T, J, 'A', '1', X);
+    const m = fila((await R.leer({ k, t: T, j: J, mesas, sellosDe, envios, reclamaciones: [mala] })).filas, 'A', '1');
+    assert.strictEqual(m.reclamaciones[0].resultado, null, 'una marca que no cuadra con su sobre no vale como resultado');
+    assert.strictEqual(fila((await R.leer({ k, t: T, j: J, mesas, sellosDe, envios })).filas, 'A', '1').reclamaciones.length, 0, 'sin el dato (un Worker que no lo manda) tampoco falla');
+    assert.strictEqual(fila((await leer([])).filas.filter(() => true), 'A', '2').reclamaciones.length, 0);
+  }
+  bien('reclamaciones: se leen por mesa (solo las pendientes, por hora, con el resultado del sobre si abre); no cambian el estado de la mesa, su resultado ni el bloque P.k');
+
   // ---- el bloque para la hoja P.k ----
   {
     const ms = [{ grupo: 'A', mesa: '1', numero: 1, izq: ['7'], dcha: ['12'], pendiente: true }, { grupo: 'A', mesa: '2', numero: 2, izq: ['3'], dcha: ['4'], pendiente: true }, { grupo: 'B', mesa: '1', numero: 9, izq: ['21'], dcha: ['22'], pendiente: true }, { grupo: 'B', mesa: '2', numero: 10, izq: ['23'], dcha: ['24'], pendiente: true }];
