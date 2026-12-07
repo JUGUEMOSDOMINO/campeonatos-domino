@@ -14,7 +14,7 @@
    `j` es la jornada de la que se leyó la mesa (cada fila la lleva): un plan nunca va a otra jornada aunque la pantalla haya cambiado. `visto` es { grupo, mesa, resultado }: lo que la mesa de control tenía delante al aceptar
    (null si el plan no acepta nada). POST /estado identifica el envío por grupo, mesa y sello, así que un jugador puede reenviar entre la lectura y el clic. Primera capa: cada paso lleva `visto`, la versión del envío
    que se leyó, y el intermediario solo cambia el estado si sigue siendo esa (si no, 409 «cambiado» y no escribe nada: `ejecutar` para ahí y lo dice). Segunda capa: `cambiada` lo detecta al volver a leer, por si el
-   intermediario aceptara algo distinto de lo visto.
+   intermediario aceptara algo distinto de lo visto. Única excepción: los descartes de «Escribir el mío» van sin `visto` (el resultado de la mesa de control manda sobre cualquier envío).
    Cada paso es idempotente: `ya` = el envío ya está en ese estado según la última lectura, `hecho` = ya se mandó. Si se corta a medias, la próxima lectura deja la mesa «a_medias» y repetir termina solo lo que falta.
    Los motivos van al intermediario (120 caracteres como mucho) y los verá quien envió. */
 (function (raiz) {
@@ -74,7 +74,8 @@
   }
 
   /* ---------- planes ---------- */
-  const paso = (f, e, estado, motivo) => ({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, sello: e.sello, estado, ...(motivo ? { motivo } : {}), ...(Number.isInteger(e.version) ? { visto: e.version } : {}), ya: e.servidor.estado === estado, hecho: false });
+  // `conVisto = false`: el paso no manda `visto` (el Worker lo admite al descartar): solo lo usa «Escribir el mío», donde el resultado de la mesa de control manda sobre cualquier envío.
+  const paso = (f, e, estado, motivo, conVisto = true) => ({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, sello: e.sello, estado, ...(motivo ? { motivo } : {}), ...(conVisto && Number.isInteger(e.version) ? { visto: e.version } : {}), ya: e.servidor.estado === estado, hecho: false });
   const elegir = (f, sello) => {
     const e = contados(f).find((x) => x.sello === sello);
     if (!e) throw new Error('Ese envío no está entre los de esta mesa.');
@@ -97,10 +98,11 @@
   function planDescartar(f, sello) {
     return { titulo: `Descartar un envío de ${nombre(f)}`, j: f.j, visto: null, pasos: [paso(f, elegir(f, sello), 'descartado', MOTIVO.descartar)] };
   }
-  // La mesa de control escribe el resultado ella misma (va al bloque de la hoja P.k): todos los envíos de la mesa se descartan.
+  // La mesa de control escribe el resultado ella misma (va al bloque de la hoja P.k): todos los envíos de la mesa se descartan, SIN `visto`. Si el jugador reenviara sin parar, cada descarte con `visto`
+  // daría 409 y no se podría apuntar el resultado; lo escrito a mano manda sobre cualquier envío, también sobre uno que la mesa de control no ha visto. Aceptar sí manda siempre `visto`.
   function planEscribirMio(f, resultado) {
     if (!E().leerResultado(resultado)) throw new Error('Ese resultado no vale.');
-    return { titulo: `Escribir el resultado de ${nombre(f)}`, j: f.j, visto: null, resultado, pasos: contados(f).map((e) => paso(f, e, 'descartado', MOTIVO.corregido)) };
+    return { titulo: `Escribir el resultado de ${nombre(f)}`, j: f.j, visto: null, resultado, pasos: contados(f).map((e) => paso(f, e, 'descartado', MOTIVO.corregido, false)) };
   }
   // Una mesa «a medias»: lo que coincide con lo aceptado se acepta y lo demás se descarta.
   function planTerminar(f) {

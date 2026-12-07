@@ -125,11 +125,15 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const inco = fila((await leer([await env(a1, 'i', X, { version: 4 }), await env(b1, 'd', Y, { version: 5 }), await env(b2, 'd', Y, { version: 6 })])).filas, 'A', '1');
     const uno = R.planAceptarUno(inco, b1);
     assert.deepStrictEqual(uno.pasos.map((x) => [x.sello, x.estado, x.visto]), [[b1, 'aceptado', 5], [a1, 'descartado', 4], [b2, 'descartado', 6]], 'los descartes también llevan lo que se vio de cada uno');
-    assert.deepStrictEqual(R.planDescartar(inco, a1).pasos.map((x) => x.visto), [4]); assert.deepStrictEqual(R.planEscribirMio(inco, Y).pasos.map((x) => x.visto), [4, 5, 6]);
+    assert.deepStrictEqual(R.planDescartar(inco, a1).pasos.map((x) => x.visto), [4]); assert.deepStrictEqual(R.planEscribirMio(inco, Y).pasos.map((x) => x.visto), [undefined, undefined, undefined], 'H3: «Escribir el mío» descarta SIN visto: lo escrito a mano manda sobre cualquier envío');
+    assert(R.planEscribirMio(inco, Y).pasos.every((x) => !('visto' in x)), 'H3: ni la clave «visto» viaja en esos pasos');
     const medias = fila((await leer([await env(a1, 'i', X, { estado: 'aceptado', version: 3 }), await env(b1, 'd', X, { version: 8 }), await env(b2, 'd', Y, { version: 2 })])).filas, 'A', '1');
     assert.deepStrictEqual(R.planTerminar(medias).pasos.map((x) => [x.sello, x.estado, x.visto]), [[b1, 'aceptado', 8], [b2, 'descartado', 2]]);
     const c = doble(); await R.ejecutar(c, p);
     assert.deepStrictEqual(c.llamadas.map((x) => [x.sello, x.visto]), [[a1, 4], [a2, 7], [b1, 2]], 'ejecutar manda lo visto en cada llamada');
+    const cm = doble(); await R.ejecutar(cm, R.planEscribirMio(inco, Y));
+    assert.strictEqual(cm.llamadas.length, 3); assert(cm.llamadas.every((x) => x.estado === 'descartado' && !('visto' in x)), 'H3: ejecutar no manda «visto» al escribir el mío: ' + JSON.stringify(cm.llamadas));
+    for (const [nombre, plan] of [['descartar', R.planDescartar(inco, a1)], ['aceptar uno', uno], ['aceptar todos', p], ['terminar', R.planTerminar(medias)]]) assert(plan.pasos.every((x) => Number.isInteger(x.visto)), 'H3: el resto de planes sigue mandando «visto» en cada paso: ' + nombre);
     const sin = fila((await leer([{ ...(await env(a1, 'i', X)), version: undefined }, await env(b1, 'd', X)])).filas, 'A', '1');
     assert.strictEqual(sin.juicio.envios[0].version, null); assert.strictEqual(R.planAceptarTodos(sin).pasos[0].visto, undefined, 'sin versión no se inventa una: el cliente se negará a aceptar');
   }

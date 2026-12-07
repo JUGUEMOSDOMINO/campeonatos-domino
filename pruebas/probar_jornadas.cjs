@@ -251,15 +251,20 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
     await p7.click('#jornada-leer'); await p7.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
     await tarjeta(p7, 'A', '1').locator('button:has-text("Escribir el mío")').click();
     await p7.selectOption('#mio-partidas', '2-0'); await p7.fill('#mio-izq', '600'); await p7.fill('#mio-dcha', '410'); await p7.click('#mio-guardar'); await p7.waitForSelector('#confirmar:not([hidden])');
-    await enviar(w7, { mesaN: '1', persona: P(2, 1), res: Y2 });      // mientras se confirma, un jugador cambia el suyo
+    for (const res of [Y2, Y, Y2]) await enviar(w7, { mesaN: '1', persona: P(2, 1), res });   // mientras se confirma, un jugador reenvía sin parar
+    await enviar(w7, { mesaN: '1', persona: P(1, 1), res: Y2 });
+    const antesMio = estadosPOST(w7).length;
     await p7.click('#confirmar-si');
-    await p7.waitForSelector('#jornada-mensaje.malo:has-text("mientras tanto")');
-    assert.strictEqual(await p7.$eval('#excel-bloque', (e) => e.hidden), true, 'si no se pudieron descartar todos, lo escrito a mano no se da por bueno');
-    assert(!/Escrito a mano/.test(await texto(tarjeta(p7, 'A', '1'))));
-    const rival = await selloDe(P(2, 1)); assert.notStrictEqual(w7.envios.get(`3|A|1|${rival}`).estado, 'descartado', 'el envío nuevo no se descartó sin verlo');
+    await p7.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+    const mio7 = estadosPOST(w7).slice(antesMio);
+    assert.strictEqual(mio7.length, 2, 'un descarte por cada envío leído: ' + JSON.stringify(mio7)); assert(mio7.every((x) => x.estado === 'descartado' && !('visto' in x)), 'H3: los descartes de «Escribir el mío» van sin «visto»: ' + JSON.stringify(mio7));
+    assert(!/mientras tanto|no es lo que viste/.test(await p7.textContent('#jornada-mensaje')), 'ningún aviso de «cambiado»: ' + await p7.textContent('#jornada-mensaje'));
+    assert.strictEqual(await p7.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t0\t600\t410\t1\n', 'lo escrito a mano manda y va al bloque');
+    for (const per of [P(1, 1), P(2, 1)]) assert.strictEqual(w7.envios.get(`3|A|1|${await selloDe(per)}`).estado, 'descartado', 'también se descarta lo que el jugador reenvió después de la lectura');
+    assert.strictEqual(w7.peticiones.filter((x) => x.metodo === 'POST' && /\/estado$/.test(x.ruta) && JSON.parse(x.cuerpo).estado === 'aceptado').length, 0, 'no se acepta nada');
     await r7.cerrar();
   }
-  bien('M1 · «Escribir el mío» con un envío que cambió mientras tanto: no se descarta lo nuevo sin verlo, lo escrito no entra en el bloque y la mesa se ve con el envío nuevo');
+  bien('H3 · «Escribir el mío» con reenvíos sin parar: los descartes van sin «visto», no dan «cambiado», lo escrito a mano entra en el bloque y todos los envíos quedan descartados (aceptar sigue parándose con 409, ver las pruebas M1 de arriba)');
   {
     // dos pestañas: la primera acepta, la segunda (con la lectura vieja) recibe «cambiado», relee y ve la mesa aceptada con lo mismo que vio: no hay nada que avisar y entra en el bloque
     const w = W.crear(), r1 = await abrir(b, { w, ...opciones() }), r2 = await abrir(b, { w, ...opciones() });
