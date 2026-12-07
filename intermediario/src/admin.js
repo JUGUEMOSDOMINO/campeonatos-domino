@@ -52,10 +52,12 @@ export async function subirMesas(c, torneo, jornada) {
       SELECT ?1, ?2, json_extract(value, '$.g'), json_extract(value, '$.m'), json_extract(value, '$.l'), json_extract(value, '$.s') FROM json_each(?3)`).bind(...k, JSON.stringify(filas)),
     // Lo enviado desde una mesa que ya no existe se conserva, pero descartado. Lo ACEPTADO no se toca nunca (ni estado, ni lado): sigue siendo oficial,
     // y cualquier envío nuevo sobre ello va a reclamaciones, esté o no la lista restaurada.
-    db.prepare(`UPDATE envios SET estado = 'descartado', motivo = 'lista_cambiada' WHERE torneo = ?1 AND jornada = ?2 AND estado NOT IN ('descartado', 'aceptado') AND ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
+    db.prepare(`UPDATE envios SET estado = 'descartado', motivo = 'lista_cambiada', version = version + 1 WHERE torneo = ?1 AND jornada = ?2 AND estado NOT IN ('descartado', 'aceptado') AND ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
     db.prepare(`UPDATE reclamaciones SET estado = 'descartado', motivo = 'lista_cambiada' WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'descartado' AND ${SIN_LISTA.replaceAll('{t}', 'reclamaciones')}`).bind(...k),
-    db.prepare(`UPDATE envios SET lado = (SELECT m.lado FROM mesas m WHERE m.torneo = envios.torneo AND m.jornada = envios.jornada AND m.sello = envios.sello)
-      WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'aceptado' AND NOT ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),
+    // La versión sube en los dos casos para que un `visto` leído antes no valga (ver «Aceptar solo lo visto»). En el cambio de lado, solo si el lado cambia de verdad:
+    // subir la misma lista no obliga a los jugadores a pedir «yo» otra vez.
+    db.prepare(`UPDATE envios SET lado = (SELECT m.lado FROM mesas m WHERE m.torneo = envios.torneo AND m.jornada = envios.jornada AND m.sello = envios.sello), version = version + 1
+      WHERE torneo = ?1 AND jornada = ?2 AND estado <> 'aceptado' AND NOT ${SIN_LISTA.replaceAll('{t}', 'envios')} AND lado IS NOT (SELECT m.lado FROM mesas m WHERE m.torneo = envios.torneo AND m.jornada = envios.jornada AND m.sello = envios.sello)`).bind(...k),
     recalcular(db, torneo, jornada),
   ]);
   return ok(c, { mesas: new Set(filas.map((f) => f.g + '|' + f.m)).size, sellos: filas.length });

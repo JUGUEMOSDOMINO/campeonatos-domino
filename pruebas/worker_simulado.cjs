@@ -87,7 +87,7 @@ function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 
       J.mesas = nuevas; J.abierta = true;
       for (const e of w.envios.values()) if (e.jornada === j && e.estado !== 'aceptado') {
         const l = lado(j, e.grupo, e.mesa, e.sello);
-        if (!l && e.estado !== 'descartado') Object.assign(e, { estado: 'descartado', motivo: 'lista_cambiada' }); else if (l) e.lado = l;
+        if (!l && e.estado !== 'descartado') { Object.assign(e, { estado: 'descartado', motivo: 'lista_cambiada' }); e.version++; } else if (l && l !== e.lado) { e.lado = l; e.version++; }   // como el Worker real: la versión sube si cambia el estado o el lado (H2)
       }
       for (const e of w.envios.values()) if (e.jornada === j) w.recalcular(j, e.grupo, e.mesa);
       return ok({ mesas: nuevas.size, sellos: vistos.size });
