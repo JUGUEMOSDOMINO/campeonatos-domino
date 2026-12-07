@@ -103,6 +103,13 @@ Cada comando pide el valor: pega el PEPPER en el primero y la huella (los 64 car
 
 Una prueba con un token falso cuenta como fallo de tu red: 10 en una hora y te bloquea una hora. No repitas la segunda más de unas pocas veces.
 
+## 9 bis. Usarlo desde la web
+
+1. En `publicar.html`, paso 1 «Conexión», pega también el token del intermediario (el del paso 6). Se guarda en este navegador; quítalo al terminar la jornada.
+2. Paso 9, «Abrir los envíos de este campeonato»: crea la clave de envíos del campeonato (una sola vez).
+3. En `envios.html`: reparte los códigos, abre la jornada (manda la lista de mesas), mira lo que llega y copia el bloque para el Excel. Al terminar el último día, «Cerrar el campeonato».
+4. Antes de usarlo con jugadores de verdad, comprueba con la dirección real (la de `<meta name="intermediario">`) que el navegador llega al Worker: CORS y CSP.
+
 ## 10. Cambiar el token
 
 1. Genera uno nuevo (`openssl rand -base64 32`) y su huella (paso 6, con `read -rs`).
@@ -117,7 +124,7 @@ Una prueba con un token falso cuenta como fallo de tu red: 10 en una hora y te b
 
 ## 12. Borrarlo todo
 
-- Un campeonato: desde el panel («Borrar campeonato», ruta `DELETE /v1/admin/t/<id>`). Si no se hace, el cron lo borra a los 60 días de cerrarlo.
+- Un campeonato: desde el panel («Borrar campeonato», ruta `DELETE /v1/admin/t/<id>`). Si no se hace, el cron diario (`23 3 * * *` UTC) lo borra a los 60 días de cerrarlo (`POST /cierre`, desde «Cerrar el campeonato» del panel) o, sin cerrar, a los 365 días sin actividad. Esos plazos están en `intermediario/src/limites.js`: no se cambian sin volver a desplegar.
 - Todo el servicio:
 
 ```

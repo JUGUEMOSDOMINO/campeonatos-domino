@@ -96,7 +96,7 @@
     marco: 'Esta página no se puede abrir dentro de otra. Ábrela directamente desde el enlace de la mesa de control.',
     jornada: 'La jornada de este campeonato no está bien publicada. Dale el resultado al árbitro.',
     // Lo que ve quien envía algo que no coincide con lo de otro jugador de su mesa (de su pareja o de la rival). No dice quién ni qué envió: el servidor no se lo da.
-    noCoincide: 'Tu resultado no coincide con el de otro jugador de esta mesa. Habladlo entre vosotros y, si hace falta, avisad a la mesa de control.',
+    noCoincide: 'Tu resultado no coincide con el de otro jugador de esta mesa. Habladlo entre vosotros y, si hace falta, avisad al árbitro.',
     sinAbrir: (j) => `La mesa de control todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado al árbitro.`,
   };
 
@@ -180,15 +180,16 @@
       if (e.reclamacion) {
         if (e.estado === 'aceptado') return ['Aceptado', 'Tu reclamación está aceptada. Ahora es el resultado oficial.'];
         if (e.estado === 'descartado') return ['Descartado', 'La mesa de control ha descartado tu reclamación.' + dice];
-        return ['En revisión', 'Es una reclamación. La mesa de control la decidirá; mientras tanto, lo oficial no cambia.'];
+        return ['Enviado', 'Es una reclamación. La mesa de control la decidirá; mientras tanto, lo oficial no cambia.'];
       }
       if (e.estado === 'aceptado') return ['Aceptado', 'La mesa de control ha aceptado este resultado.'];
       if (e.estado === 'provisional') return ['Provisional', 'Coincide con lo que ha enviado la otra pareja. La mesa de control todavía tiene que confirmarlo.'];
       if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.' : 'La mesa de control ha descartado este envío.' + dice];
       if (e.estado === 'revision') {
-        if (e.motivo === 'discrepancia') return ['En revisión', T.noCoincide, true];
-        if (e.motivo === 'falta_pareja') return ['En revisión', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
-        return ['En revisión', 'La mesa de control lo está revisando.' + dice];
+        if (e.motivo === 'discrepancia') return ['Enviado', T.noCoincide, true];
+        if (e.motivo === 'falta_pareja') return ['Enviado', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
+        // «En revisión» solo cuando alguien de la mesa de control lo está mirando de verdad (ha dejado una nota); si no, «Enviado»: el servidor no sabe si lo ha visto alguien.
+        return motivo ? ['En revisión', 'La mesa de control lo está revisando.' + dice] : ['Enviado', 'Recibido. La mesa de control todavía no lo ha mirado.'];
       }
       return ['Sin estado', 'No se sabe en qué estado está. Pregunta al árbitro.'];
     }

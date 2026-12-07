@@ -37,6 +37,7 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
   .tabla-panel, .tabla-panel tbody, .tabla-panel tr, .tabla-panel td { display: block; width: 100%; box-sizing: border-box; }
   .tabla-panel tr { border-bottom: 2px solid var(--linea); padding: 6px 0; }
   .tabla-panel td { border: 0; padding: 4px 0; }
+  .tabla-panel td::before { content: attr(data-etiqueta); display: block; font-size: .85rem; font-weight: 700; color: var(--tinta2); }
   .paso .acciones .boton, .confirmar .acciones .boton { flex: 1 1 100%; }
 }
 @media print {

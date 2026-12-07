@@ -48,6 +48,16 @@ function revisar() {
     const s = getComputedStyle(e);
     const conTexto = (e.textContent || '').trim() !== '';
     // (b) datos ocultos
+    // Las tablas del panel de envíos pasan a bloques en móvil: la cabecera deja de verse porque cada celda lleva su título delante (td::before). Se comprueba que es así.
+    if (conTexto && e.tagName === 'THEAD' && s.display === 'none' && e.closest('table.tabla-panel')) {
+      const fila = e.closest('table').tBodies[0] && e.closest('table').tBodies[0].rows[0];
+      for (const [i, th] of [...e.querySelectorAll('th')].entries()) {
+        const c = fila && fila.cells[i], t = c ? getComputedStyle(c, '::before') : null;
+        if (!c) fallos.push('(b) cabecera oculta de una tabla sin filas: ' + th.textContent.trim());
+        else if (t.content !== '"' + th.textContent.trim() + '"' || t.display === 'none') fallos.push(`(b) la cabecera «${th.textContent.trim()}» se oculta y la celda no la repite delante (${t.content})`);
+      }
+      continue;
+    }
     if (conTexto && (s.display === 'none' || s.visibility === 'hidden') && !e.closest(A_PETICION)) fallos.push('(b) oculto con datos: ' + nombre(e).replace(/ «.*»$/, ''));
     if (s.display === 'none') continue;
     // (c) overflow hidden/clip que recorta. Un campo de contraseña no enseña datos (son puntos): lo largo se desplaza dentro, como en cualquier campo.
@@ -496,6 +506,78 @@ function llegaAPuntC() {
     await pg.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&borrador=1`); await pg.waitForSelector('#contenido .aviso');
     await mira('borrador · privado');
     await ctx.close();
+
+    // envios.html (panel de envíos del árbitro): cada pantalla nueva con nombres larguísimos y una palabra sin espacios; nada se corta, la página no se desplaza y los botones ocupan todo el ancho
+    {
+      const Z = require('./panel_comun.cjs');
+      const LARGA = 'Pseudonimoinventadoextraordinariamentelargoparaprobar';
+      const parejasL = () => [Z.part(1, 'María de los Ángeles Inventadísima', 'Berta Imaginaria de la Torre', 'Fernández-de-la-Vega-Inventada'), Z.part(2, 'Carla', 'Dora', LARGA), ...Z.actualJornada(3).participantes.slice(2)];
+      const largos = (o) => ({ ...o, participantes: parejasL() });
+      const q = await Z.abrir(b, { w: Z.W.crear(), actual: largos(Z.actualJornada(3)), pers: Z.personasJornada(), ancho: w, alto: h, jornadas: { 1: largos(Z.docJornada(1)), 2: largos(Z.docJornada(2)), 3: largos(Z.docJornada(3)) } });
+      const qp = q.pg, X = 'J|2-1|640-590', Y = 'J|2-0|600-410', NO = 'NO-JUGADA';
+      const P = (pareja, puesto) => Z.personas[2 * pareja - 2 + puesto - 1];
+      // los botones de las acciones ocupan todo el ancho de su caja en móvil, y ningún texto de botón se corta
+      const botonesAnchos = () => {
+        const f = [], iw = document.documentElement.clientWidth;
+        for (const bt of document.querySelectorAll('.paso .acciones .boton, .confirmar .acciones .boton, .mio-form .acciones button')) {
+          const r = bt.getBoundingClientRect(); if (!r.width || bt.closest('[hidden]')) continue;
+          const caja = bt.parentElement.getBoundingClientRect();
+          if (iw <= 600 && r.width < caja.width - 2) f.push(`botón que no ocupa el ancho (${Math.round(r.width)} de ${Math.round(caja.width)}): «${bt.textContent.trim().slice(0, 40)}»`);
+          if (bt.scrollWidth > bt.clientWidth + 1 || r.height < 40) f.push(`botón cortado o pequeño: «${bt.textContent.trim().slice(0, 40)}»`);
+        }
+        return f;
+      };
+      const miraQ = async (donde, extra) => {
+        n++;
+        const f = [...await qp.evaluate(revisar), ...await qp.evaluate(botonesAnchos), ...(await Promise.all([].concat(extra || []).map((e) => qp.evaluate(e)))).flat()];
+        for (const x of f) fallos.push(`${w}x${h} · envíos · ${donde} · ${x}`);
+      };
+      await Z.elegir(qp); await qp.waitForSelector('#paso-codigos:not([hidden])');
+      await miraQ('campeonato elegido');
+      await qp.click('#codigos-generar'); await qp.waitForSelector('#reparto .tira');
+      await miraQ('códigos para repartir');
+      if (!(await qp.textContent('#reparto')).includes(LARGA) && !(await qp.textContent('#codigos-tabla')).includes(LARGA)) throw new Error('envíos · falta el nombre largo en la pantalla');
+      await qp.emulateMedia({ media: 'print' });
+      {
+        const roto = await qp.evaluate(() => { const iw = document.documentElement.clientWidth; return [...document.querySelectorAll('#reparto .tira')].filter((t) => { const r = t.getBoundingClientRect(); return getComputedStyle(t).breakInside !== 'avoid' || r.width <= 0 || r.right > iw + 1 || r.left < -1 || t.scrollWidth > t.clientWidth + 1 || [...t.children].some((c) => c.scrollWidth > c.clientWidth + 1); }).length + (document.documentElement.scrollWidth > iw ? 1000 : 0); });
+        if (roto) throw new Error(`${w}x${h} · envíos · vista de impresión: ${roto} tiras partidas, cortadas o fuera de la página`);
+      }
+      await qp.emulateMedia({ media: 'screen' });
+      await qp.click('#reparto-guardados'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('confirmar «Ya los he guardado»');
+      await qp.click('#confirmar-si'); await qp.waitForFunction(() => document.querySelector('#reparto').hidden);
+      await qp.waitForSelector('#paso-jornada:not([hidden])'); await qp.waitForSelector('#jornada-estado:has-text("todavía no están abiertos")');
+      await miraQ('jornada sin abrir');
+      await qp.click('#jornada-abrir'); await qp.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');
+      await Z.enviar(q.w, { mesaN: '1', persona: P(1, 1), res: X }); await Z.enviar(q.w, { mesaN: '1', persona: P(2, 1), res: Y });
+      await Z.enviar(q.w, { mesaN: '2', persona: P(3, 1), res: NO }); await Z.enviar(q.w, { mesaN: '2', persona: P(4, 1), res: NO });
+      await qp.click('#jornada-leer'); await qp.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
+      await miraQ('mesas leídas: una incoherente, una que coincide y una ya jugada');
+      await qp.locator('.mesa-card[data-mesa="A|1"] button:has-text("Escribir el mío")').click(); await qp.waitForSelector('#mio-partidas');
+      await miraQ('«Escribir el mío»');
+      await qp.selectOption('#mio-partidas', '2-0'); await qp.fill('#mio-izq', '600'); await qp.fill('#mio-dcha', '900'); await qp.click('#mio-guardar');
+      await miraQ('«Escribir el mío» con tantos que no valen');
+      await qp.fill('#mio-dcha', '410'); await qp.click('#mio-guardar'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('confirmar lo escrito a mano');
+      await qp.click('#confirmar-si'); await qp.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+      await qp.locator('.mesa-card[data-mesa="A|2"] button:has-text("Aceptar")').first().click();
+      await qp.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|2"]').innerText));
+      await qp.waitForSelector('#excel-bloque');
+      await miraQ('bloque para el Excel y mesa que va como NO DISPUTADO');
+      await qp.selectOption('#jornada-num', '2'); await qp.waitForSelector('#jornada-estado:has-text("jornada 2")');
+      await miraQ('jornada anterior (solo lectura)');
+      await qp.selectOption('#jornada-num', '3'); await qp.waitForSelector('#jornada-estado:has-text("jornada 3")');
+      await qp.click('#jornada-cerrar'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('confirmar cerrar la jornada');
+      await qp.click('#confirmar-no');
+      await qp.click('#cierre-abrir'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('cerrar el campeonato · primera confirmación');
+      await qp.click('#confirmar-si'); await qp.waitForSelector('#confirmar-escribir:not([hidden])'); await miraQ('cerrar el campeonato · escribir la palabra');
+      await qp.click('#confirmar-no');
+      await qp.emulateMedia({ media: 'print' });
+      {
+        const visibles = await qp.evaluate(() => [...document.querySelectorAll('#paso-jornada, #paso-excel, #paso-cierre, #mesas-lista, .mesa-card, #confirmar')].filter((e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0).map((e) => e.id || e.className));
+        if (visibles.length) throw new Error(`${w}x${h} · envíos · al imprimir se ven partes del panel: ${visibles.join(', ')}`);
+      }
+      await qp.emulateMedia({ media: 'screen' });
+      await q.cerrar();
+    }
   }
   await b.close();
   const unicos = [...new Set(fallos)];

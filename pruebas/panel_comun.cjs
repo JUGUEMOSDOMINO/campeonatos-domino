@@ -28,8 +28,8 @@ const personasGrande = () => P.conTorneo(P.vacio(), T, Object.fromEntries(Array.
 const indice = () => ({ version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [{ id: T, nombre: 'SÚPER PRESTIGIO DE PRUEBA', tipo: 'sp', estado: 'en_juego', n_jornadas: 14, jornada_actual: 3 }, { id: OTRO, nombre: 'PAREJAS DE PRUEBA', tipo: 'parejas', estado: 'en_juego', n_jornadas: 7, jornada_actual: 1 }] });
 const selloDe = async (p) => C.sello(await C.claveSellos(new Uint8Array(kEnv)), T, p);
 
-async function abrir(b, { w = W.crear(), actual = actualChico(), pers = personasChico(), envios = { version: 1, k_env: kEnv.toString('base64url') }, token = TOKEN, ancho = 1000, ctxOp = {}, jornadas = {} } = {}) {
-  const ctx = await b.newContext({ viewport: { width: ancho, height: 900 }, acceptDownloads: true, ...ctxOp });
+async function abrir(b, { w = W.crear(), actual = actualChico(), pers = personasChico(), envios = { version: 1, k_env: kEnv.toString('base64url') }, token = TOKEN, ancho = 1000, alto = 900, ctxOp = {}, jornadas = {} } = {}) {
+  const ctx = await b.newContext({ viewport: { width: ancho, height: alto }, acceptDownloads: true, ...ctxOp });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin }).catch(() => {});
   await K.recordarPrueba(ctx);
   if (token) await ctx.addInitScript((t) => { if (!sessionStorage.getItem('ya')) { sessionStorage.setItem('ya', '1'); localStorage.setItem('tumesa.tokenenv', t); } }, token);
