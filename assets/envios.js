@@ -111,7 +111,7 @@
     try { a = await det.leer(`${det.base}/${t}/actual.json`, true); } catch (e) {
       return aviso(/ 404$/.test(e.message) ? 'Este campeonato no está en la web.' : 'No se ha podido abrir el campeonato. Comprueba la conexión y prueba otra vez dentro de un minuto.');
     }
-    if (!a.torneo || a.torneo.tipo !== 'sp') return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado al árbitro.');
+    if (!a.torneo || !raiz.TuMesa.TIPOS_CON_ENVIOS.includes(a.torneo.tipo)) return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado al árbitro.');
     const j = a.jornada && a.jornada.numero;   // va a la ruta del intermediario: solo un entero de 1 a 99
     if (!Number.isInteger(j) || j < 1 || j > 99) return aviso(T.jornada);
     const partidas = a.emparejamientos || [], porId = new Map((a.participantes || []).map((p) => [p.id, p]));

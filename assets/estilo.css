@@ -681,3 +681,5 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .tabla-diag th, .tabla-diag td { padding: 4px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--linea); }
 .tabla-diag td { overflow-wrap: anywhere; }
 .boton-enviar { margin-top: 6px; padding: 8px 14px; }
+.enlace-envios-torneo { margin: 12px 0 0; }
+.enlace-envios-torneo .boton { max-width: 100%; box-sizing: border-box; white-space: normal; }

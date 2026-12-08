@@ -695,7 +695,11 @@
         el('ol', { class: 'podio' }, top.map((r) => tarjetaPodio(r, byId, tp, sp))))
       : el('p', { class: 'vacio' }, `El podio aparecerá cuando haya resultados de la ${tp.jornada.toLowerCase()} 1.`);
     const { bloque, buscar } = buscadorQuien(a, jd, n);
-    poner(cont, podio, bloque);
+    // El enlace a la página de envíos va siempre, haya empezado el torneo o no: es esa página la que dice si los envíos están abiertos.
+    const envios = TIPOS_CON_ENVIOS.includes(a.torneo.tipo)
+      ? el('p', { class: 'enlace-envios-torneo' }, el('a', { class: 'boton sec', href: url('resultado.html', { t: a.torneo.id }) }, 'Enviar el resultado de mi mesa'))
+      : null;
+    poner(cont, podio, bloque, envios);
     if (E.quien) buscar();
   }
 
