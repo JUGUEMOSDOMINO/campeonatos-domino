@@ -1120,7 +1120,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.pendingTileIndex = null;
     }
 
-    function planAndExecuteBotTurn(botIdx, possibleClose = false) {
+       function planAndExecuteBotTurn(botIdx, possibleClose = false) {
         if (!state.gameActive || state.currentTurn !== botIdx) return;
 
         const hand = state.hands.at(botIdx);
@@ -1135,7 +1135,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        // 1. Sin fichas que casen: pasa a 2,6s (2600 ms) para que se perciba con calma
+        // 1. Sin fichas que casen: pasa a 2,6s (2600 ms)
         if (validMoves.length === 0) {
             showThought(botIdx, '', 0);
             state.botTimeout = setTimeout(() => {
@@ -1144,97 +1144,21 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Contar frecuencia de palos en la mano del bot
-        const suitCounts = new Array(7).fill(0);
-        hand.forEach(t => {
-            suitCounts.splice(t.a, 1, suitCounts.at(t.a) + 1);
-            if (t.a !== t.b) {
-                suitCounts.splice(t.b, 1, suitCounts.at(t.b) + 1);
-            }
-        });
+        // Delegar análisis táctico y Sistema Combinado FED al motor DominoAI
+        const decision = window.DominoAI.decideBotMove(
+            state,
+            botIdx,
+            validMoves,
+            possibleClose,
+            isClosingPlay
+        );
 
-        // Estimación de puntos restantes en la mesa si hay posible cierre
-        let boardPoints = 0;
-        state.board.forEach(b => {
-            boardPoints += (b.left + b.right);
-        });
-        const myPoints = handPoints(hand);
-
-        // Elegir la mejor jugada táctica
-        let bestMove = validMoves.at(0);
-        let bestScore = -999;
-
-        validMoves.forEach(move => {
-            let score = 0;
-            const { tile, side } = move;
-
-            if (isDouble(tile)) {
-                score += 18 + tileWeight(tile);
-            }
-
-            score += tileWeight(tile) * 1.2;
-
-            let newOpenEnd = null;
-            if (side === 'center') {
-                newOpenEnd = tile.a;
-            } else if (side === 'left') {
-                newOpenEnd = tile.a === state.leftEnd ? tile.b : tile.a;
-            } else {
-                newOpenEnd = tile.a === state.rightEnd ? tile.b : tile.a;
-            }
-
-            score += suitCounts.at(newOpenEnd) * 6;
-
-                       // Valoración táctica si la jugada cierra la mano (solo si no es su última ficha, pues sería dominó)
-            if (hand.length > 1 && typeof isClosingPlay === 'function' && isClosingPlay(tile, side)) {
-
-                const myRemainingAfter = myPoints - tileWeight(tile);
-                const unplayedOthers = Math.max(0, 168 - boardPoints - myPoints);
-                const avgOtherHand = unplayedOthers / 3;
-                if (myRemainingAfter <= avgOtherHand * 0.85) {
-                    score += 45;
-                } else {
-                    score -= 40;
-                }
-            }
-
-            if (score > bestScore) {
-                bestScore = score;
-                bestMove = move;
-            }
-        });
-
-        // 2. Última ficha (dominó) a 1,9s; única jugada posible intermedia sin cierre a 2,9s (2900 ms)
-        if ((validMoves.length === 1 || hand.length === 1) && !possibleClose) {
-            const forcedDelay = (hand.length === 1) ? 1900 : 2900;
-            showThought(botIdx, '', 0);
-            state.botTimeout = setTimeout(() => {
-                playTile(botIdx, bestMove.idx, bestMove.side);
-            }, forcedDelay);
-            return;
-        }
-
-        // 3. Sistema Combinado de la Pensada (con tiempo extendido si hay posible cierre)
-        let openedSuit = null;
-        if (bestMove.side === 'center') {
-            openedSuit = bestMove.tile.a;
-        } else if (bestMove.side === 'left') {
-            openedSuit = bestMove.tile.a === state.leftEnd ? bestMove.tile.b : bestMove.tile.a;
-        } else {
-            openedSuit = bestMove.tile.a === state.rightEnd ? bestMove.tile.b : bestMove.tile.a;
-        }
-
-        const remainingInOpenedSuit = suitCounts.at(openedSuit) - 1;
-        const isStrongSuit = remainingInOpenedSuit >= 2 || (isDouble(bestMove.tile) && remainingInOpenedSuit >= 1);
-
-        const thinkDelay = possibleClose ? 12000 : (isStrongSuit ? 5500 : 9500);
-        const thinkLabel = possibleClose ? 'Contando cierre...' : 'Pensando...';
-
-        showThought(botIdx, thinkLabel, 0);
+        showThought(botIdx, decision.showBubble ? 'Pensando...' : '', 0);
         state.botTimeout = setTimeout(() => {
-            playTile(botIdx, bestMove.idx, bestMove.side);
-        }, thinkDelay);
+            playTile(botIdx, decision.move.idx, decision.move.side, decision.thoughtType);
+        }, decision.delayMs);
     }
+
 // === FIN BLOQUE 3B ===
 // === INICIO BLOQUE 4A ===
         // === INICIO PLAYTILE (CON CIERRE INMEDIATO) ===
