@@ -6,7 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const STORAGE_MUTE_KEY = 'domino_fed_muted_v1';
     const STORAGE_MATCH_KEY = 'domino_fed_active_match_v1';
 
-    function saveMatchState() {
+        function saveMatchState() {
         try {
             const summaryVisible = dom.handSummaryModal && !dom.handSummaryModal.classList.contains('hidden');
             if (!state.gameActive && !summaryVisible) return;
@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 botSeats: state.botSeats,
                 playerNames: PLAYER_NAMES,
                 scores: state.scores,
+                scoreHistory: state.scoreHistory,
                 hands: state.hands,
                 board: state.board,
                 leftEnd: state.leftEnd,
@@ -27,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 consecutivePasses: state.consecutivePasses,
                 gameActive: state.gameActive,
                 revealHands: !!state.revealHands,
+                memory: state.memory,
                 summaryVisible,
                 summaryTitle: dom.summaryTitle ? dom.summaryTitle.textContent : '',
                 summaryDetailHtml: dom.summaryDetail ? dom.summaryDetail.innerHTML : '',
@@ -62,6 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
         userClub: '',
         botSeats: Array.of(null, 'Jesús', 'Eduardo', 'Gaby'),
         scores: { us: 0, them: 0 },
+        scoreHistory: new Array(),
         hands: Array.of(new Array(), new Array(), new Array(), new Array()),
         board: new Array(),
         leftEnd: null,
@@ -74,7 +77,9 @@ document.addEventListener('DOMContentLoaded', () => {
         pendingTileIndex: null,
         timerInterval: null,
         timeLeft: TURN_TIME_LIMIT,
+        turnStartTime: 0,
         botTimeout: null,
+        memory: null,
         isMuted: localStorage.getItem(STORAGE_MUTE_KEY) === 'true'
     };
 
