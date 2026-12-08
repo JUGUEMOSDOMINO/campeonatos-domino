@@ -5,6 +5,7 @@
    LO QUE VA AL SERVIDOR: el código (en el cuerpo, nunca en la dirección), el grupo y la mesa, el sobre cifrado y la marca. El resultado nunca sale en claro.
      resultado canónico, orientado por lados (izquierda primero, nunca por quién envía):  J|<partidas izq>-<partidas dcha>|<tantos izq>-<tantos dcha>   (partidas: 2-0, 2-1, 1-2 o 0-2)
                 o «no se ha jugado»:  NO-JUGADA  (el mismo texto para los dos lados, el que ya reconoce el intermediario en intermediario/test/estados.test.js)
+                (la pantalla del jugador ya no lo ofrece, pero un envío antiguo así se sigue leyendo y mostrando; el panel de envíos sí puede escribirlo)
      K_env    = 32 bytes AL AZAR por campeonato, guardados en datos/<campeonato>/envios.json, que va cifrado con la clave de la web como el resto de datos.
                 Descifrado, el archivo es { "version": 1, "k_env": "<32 bytes en base64url, 43 caracteres sin relleno>" }. Lo crea el panel (fase 3).
                 Nada se deriva de la clave de la web: cambiar la contraseña solo obliga a recifrar ese archivo y K_env sigue siendo la misma, así que los sellos, sobres y listas del campeonato en curso siguen valiendo.
@@ -34,14 +35,17 @@
   const NO_JUGADA = 'NO-JUGADA';
 
   // Lo máximo posible en un 2-1 es 899 tantos para la pareja que gana y 898 para la que pierde. Esa cota vale para todos los resultados (en un 2-0 el máximo real es menor, pero no se discute aquí).
-  const TOPE_GANA = 899, TOPE_PIERDE = 898;
-  function tantosValen(partidas, izq, dcha) {   // la que gana es la que tiene las 2 partidas: la izquierda en 2-0 y 2-1, la derecha en 1-2 y 0-2
+  // Al escribir un resultado (la pantalla del jugador y el panel) quien gana tiene al menos 300: 300 es el caso de no comparecencia (2-0). Quien pierde, de 0 a 898. Decisión de la Mesa de Control Informático.
+  // Al LEER lo que ya hay en el servidor la cota de abajo es 0, como hasta ahora: un envío antiguo no deja de verse.
+  const TOPE_GANA = 899, TOPE_PIERDE = 898, MINIMO_GANA = 300;
+  const TEXTO_TANTOS = 'Resultado incorrecto. La pareja ganadora puede tener de 300 a 899 tantos y la que pierde de 0 a 898 tantos.';   // un solo texto, para la pantalla y para el panel
+  function tantosValen(partidas, izq, dcha, minimoGana = 0) {   // la que gana es la que tiene las 2 partidas: la izquierda en 2-0 y 2-1, la derecha en 1-2 y 0-2
     const [gana, pierde] = partidas[0] === '2' ? [izq, dcha] : [dcha, izq];
-    return Number.isInteger(gana) && gana >= 0 && gana <= TOPE_GANA && Number.isInteger(pierde) && pierde >= 0 && pierde <= TOPE_PIERDE;
+    return Number.isInteger(gana) && gana >= minimoGana && gana <= TOPE_GANA && Number.isInteger(pierde) && pierde >= 0 && pierde <= TOPE_PIERDE;
   }
   // partidas: '2-1' (izquierda-derecha); tantos: [izquierda, derecha]. null si no vale.
   function resultado(partidas, izq, dcha) {
-    return PARTIDAS.includes(partidas) && tantosValen(partidas, izq, dcha) ? `J|${partidas}|${izq}-${dcha}` : null;
+    return PARTIDAS.includes(partidas) && tantosValen(partidas, izq, dcha, MINIMO_GANA) ? `J|${partidas}|${izq}-${dcha}` : null;
   }
   function leerResultado(texto) {
     if (texto === NO_JUGADA) return { noJugada: true };
@@ -78,7 +82,7 @@
     } catch (e) { return null; }
   }
 
-  const Envios = { LETRAS, NO_JUGADA, esCodigo, forma, normalizar, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
+  const Envios = { LETRAS, NO_JUGADA, TEXTO_TANTOS, esCodigo, forma, normalizar, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
   if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
   if (!raiz.document) return;
 
@@ -89,15 +93,15 @@
   const T = {
     codigoMalo: 'Código no válido. Revisa que lo has escrito bien. Si sigue sin funcionar, pregunta en la mesa de control.',
     pausa: 'La entrada con código está en pausa. Avisa a la mesa de control.',
-    red: 'Ahora mismo no se puede enviar desde aquí. La web sigue funcionando. Avisa al árbitro y dale el resultado, o prueba otra vez dentro de un rato.',
+    red: 'Ahora mismo no se puede enviar desde aquí. La web sigue funcionando. Avisa a la Mesa de Control Informático y dale el resultado, o prueba otra vez dentro de un rato.',
     intentos: 'Demasiados intentos. Espera un rato y prueba otra vez.',
-    tantos: 'Esos números no valen. La pareja que gana puede tener de 0 a 899 tantos y la que pierde, de 0 a 898.',
-    limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado al árbitro.',
+    tantos: TEXTO_TANTOS,
+    limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado a la Mesa de Control Informático.',
     marco: 'Esta página no se puede abrir dentro de otra. Ábrela directamente desde el enlace de la mesa de control.',
-    jornada: 'La jornada de este campeonato no está bien publicada. Dale el resultado al árbitro.',
+    jornada: 'La jornada de este campeonato no está bien publicada. Dale el resultado a la Mesa de Control Informático.',
     // Lo que ve quien envía algo que no coincide con lo de otro jugador de su mesa (de su pareja o de la rival). No dice quién ni qué envió: el servidor no se lo da.
-    noCoincide: 'Tu resultado no coincide con el de otro jugador de esta mesa. Habladlo entre vosotros y, si hace falta, avisad al árbitro.',
-    sinAbrir: (j) => `La mesa de control todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado al árbitro.`,
+    noCoincide: 'Tu resultado no coincide con el de otro jugador de esta mesa. Avisad a la Mesa de Control Informático para resolverlo.',
+    sinAbrir: (j) => `La mesa de control todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado a la Mesa de Control Informático.`,
   };
 
   async function pantalla(det) {
@@ -111,7 +115,7 @@
     try { a = await det.leer(`${det.base}/${t}/actual.json`, true); } catch (e) {
       return aviso(/ 404$/.test(e.message) ? 'Este campeonato no está en la web.' : 'No se ha podido abrir el campeonato. Comprueba la conexión y prueba otra vez dentro de un minuto.');
     }
-    if (!a.torneo || a.torneo.tipo !== 'sp') return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado al árbitro.');
+    if (!a.torneo || !raiz.TuMesa.TIPOS_CON_ENVIOS.includes(a.torneo.tipo)) return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado a la Mesa de Control Informático.');
     const j = a.jornada && a.jornada.numero;   // va a la ruta del intermediario: solo un entero de 1 a 99
     if (!Number.isInteger(j) || j < 1 || j > 99) return aviso(T.jornada);
     const partidas = a.emparejamientos || [], porId = new Map((a.participantes || []).map((p) => [p.id, p]));
@@ -172,11 +176,12 @@
     }
 
     /* ---- pantalla 2: mi partida, mi envío y el formulario ---- */
-    const nombres = (ids) => ids.map((id) => (porId.get(id) || {}).corto || 'Pareja ' + id).join(' y ');
+    // «Pareja 5 · Apellido-Apellido»: el número es el id de la pareja en los datos del campeonato
+    const nombres = (ids) => ids.map((id) => { const c = (porId.get(id) || {}).corto; return c ? `Pareja ${id} · ${c}` : 'Pareja ' + id; }).join(' y ');
     const dosPartes = (n, m) => `tu pareja ${n}, la otra pareja ${m}`;
     function textoEstado(e) {
       const motivo = typeof e.motivo === 'string' && e.motivo && !['falta_pareja', 'discrepancia', 'reclamacion', 'lista_cambiada'].includes(e.motivo) ? e.motivo : null;
-      const dice = motivo ? ` El árbitro dice: «${motivo}».` : '';
+      const dice = motivo ? ` La Mesa de Control Informático dice: «${motivo}».` : '';
       if (e.reclamacion) {
         if (e.estado === 'aceptado') return ['Aceptado', 'Tu reclamación está aceptada. Ahora es el resultado oficial.'];
         if (e.estado === 'descartado') return ['Descartado', 'La mesa de control ha descartado tu reclamación.' + dice];
@@ -191,7 +196,7 @@
         // «En revisión» solo cuando alguien de la mesa de control lo está mirando de verdad (ha dejado una nota); si no, «Enviado»: el servidor no sabe si lo ha visto alguien.
         return motivo ? ['En revisión', 'La mesa de control lo está revisando.' + dice] : ['Enviado', 'Recibido. La mesa de control todavía no lo ha mirado.'];
       }
-      return ['Sin estado', 'No se sabe en qué estado está. Pregunta al árbitro.'];
+      return ['Sin estado', 'No se sabe en qué estado está. Pregunta a la Mesa de Control Informático.'];
     }
 
     // Pide a /yo lo mío y lo pinta. Devuelve true, o el texto del fallo (lo pinta quien llama).
@@ -213,12 +218,12 @@
       const fin = (...kids) => poner(app, hecho, kids, botones());
       if (info.jornada === 'sin_abrir') return fin(el('p', { class: 'aviso alerta' }, T.sinAbrir(j)));
       if (info.mesa != null && !(typeof info.mesa === 'string' && typeof info.grupo === 'string' && typeof info.sello === 'string' && (info.lado === 'i' || info.lado === 'd'))) throw new Error('respuesta rara');
-      if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu código es correcto, pero no estás en ninguna mesa de la jornada ${j}. Avisa al árbitro.`));
+      if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu código es correcto, pero no estás en ninguna mesa de la jornada ${j}. Avisa a la Mesa de Control Informático.`));
       const m = partidas.find((x) => x.grupo === info.grupo && String(x.mesa_grupo != null ? x.mesa_grupo : x.mesa) === info.mesa);
-      if (!m) return fin(el('p', { class: 'aviso alerta' }, `Tu mesa (grupo ${info.grupo}, mesa ${info.mesa}) no sale en los emparejamientos publicados. Avisa al árbitro.`));
+      if (!m) return fin(el('p', { class: 'aviso alerta' }, `Tu mesa (grupo ${info.grupo}, mesa ${info.mesa}) no sale en los emparejamientos publicados. Avisa a la Mesa de Control Informático.`));
       const mios = info.lado === 'i' ? m.izq : m.dcha, otros = info.lado === 'i' ? m.dcha : m.izq;
       const tarjeta = el('section', { class: 'envio-bloque', 'aria-labelledby': 't-mesa' },
-        el('h2', { id: 't-mesa' }, 'Tu partida'),
+        el('h2', { id: 't-mesa' }, 'Encuentro'),
         el('dl', { class: 'envio-datos' },
           el('dt', null, 'Jornada'), el('dd', null, String(j)),
           el('dt', null, 'Grupo y mesa'), el('dd', null, `${info.grupo}, mesa ${info.mesa}`),
@@ -241,47 +246,42 @@
           el('p', alerta ? { class: 'aviso alerta', role: 'status' } : null, el('span', { class: 'etq' + (e.estado === 'descartado' || alerta ? ' alerta' : '') }, etq), ' ', txt),
           Number.isFinite(e.hora) && e.hora >= 0 && e.hora < 8.64e15 ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
       } else if (m.estado === 'nd') {
-        return fin(tarjeta, el('p', { class: 'aviso' }, 'La mesa de control ha marcado esta partida como no jugada. Si no es correcto, díselo al árbitro.'));
+        return fin(tarjeta, el('p', { class: 'aviso' }, 'La mesa de control ha marcado este encuentro como no jugado. Si no es correcto, díselo a la Mesa de Control Informático.'));
       } else if (m.estado !== 'pendiente') {
-        return fin(tarjeta, el('p', { class: 'aviso' }, 'Esta partida ya tiene resultado en la web. Si no es correcto, díselo al árbitro.'));
+        return fin(tarjeta, el('p', { class: 'aviso' }, 'Este encuentro ya tiene resultado en la web. Si no es correcto, díselo a la Mesa de Control Informático.'));
       }
-      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La mesa de control ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo al árbitro.'));
+      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La mesa de control ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo a la Mesa de Control Informático.'));
       bloques.push(formulario(info, e, actual));
       fin(...bloques);
     }
 
     function formulario(info, e, actual) {
       const yo = info.lado === 'i' ? 0 : 1;
-      const radios = [['2-0', 'Ganamos 2 a 0'], ['2-1', 'Ganamos 2 a 1'], ['1-2', 'Perdimos 1 a 2'], ['0-2', 'Perdimos 0 a 2'], [NO_JUGADA, 'No se ha jugado']].map(([v, txt], i) => {
+      const radios = [['2-0', 'Ganamos 2 a 0'], ['2-1', 'Ganamos 2 a 1'], ['1-2', 'Perdimos 1 a 2'], ['0-2', 'Perdimos 0 a 2']].map(([v, txt], i) => {   // «No se ha jugado» ya no se ofrece aquí; un envío antiguo así se sigue leyendo y mostrando
         const r = el('input', { type: 'radio', name: 'partidas', id: 'p' + i, value: v });
-        if (actual && (actual.noJugada ? v === NO_JUGADA : actual.partidas[yo] + '-' + actual.partidas[1 - yo] === v)) r.checked = true;
-        r.addEventListener('change', () => { cuantos.hidden = r.value === NO_JUGADA; });
+        if (actual && !actual.noJugada && actual.partidas[yo] + '-' + actual.partidas[1 - yo] === v) r.checked = true;
         return el('label', { class: 'opcion', for: 'p' + i }, r, el('span', null, txt));
       });
       const num = (id) => el('input', { id, type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '4', autocomplete: 'off', class: 'campo-tantos', required: true });
       const tmio = num('tantos-mios'), totro = num('tantos-otros');
       const cuantos = el('div', { class: 'tantos' },
-        el('div', null, el('label', { for: 'tantos-mios' }, 'Tantos de tu pareja'), tmio),
-        el('div', null, el('label', { for: 'tantos-otros' }, 'Tantos de la otra pareja'), totro));
-      cuantos.hidden = !!(actual && actual.noJugada);
+        el('div', null, el('label', { for: 'tantos-mios' }, 'Tantos a favor'), tmio),
+        el('div', null, el('label', { for: 'tantos-otros' }, 'Tantos en contra'), totro));
       if (actual && !actual.noJugada) { tmio.value = String(actual.tantos[yo]); totro.value = String(actual.tantos[1 - yo]); }
       const msg = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
       const boton = el('button', { type: 'submit', class: 'boton' }, e ? 'Cambiar mi resultado' : 'Enviar resultado');
       const oficial = e && (e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada'));
       const form = el('form', { id: 'form-envio', novalidate: true },
-        el('fieldset', null, el('legend', null, '¿Cómo ha acabado la partida?'), radios),
+        el('fieldset', null, el('legend', null, '¿Cómo ha acabado el encuentro?'), radios),
         cuantos,
         oficial ? el('p', { class: 'aviso alerta' }, 'Este resultado ya lo ha decidido la mesa de control. Si envías otro, queda como reclamación; lo oficial no cambia hasta que se decida.') : null,
         el('div', { class: 'acciones' }, boton), msg);
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        const p = form.querySelector('input[name=partidas]:checked'), vale = (c) => /^\d{1,4}$/.test(c.value.trim()), no = p && p.value === NO_JUGADA;
-        if (!p || (!no && (!vale(tmio) || !vale(totro)))) { msg.className = 'nota caja'; msg.textContent = 'Marca cómo ha acabado la partida. Si se ha jugado, escribe los tantos de las dos parejas (solo cifras).'; return; }
-        let res = NO_JUGADA;
-        if (!no) {
-          const [pm, po] = p.value.split('-').map(Number), [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
-          res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
-        }
+        const p = form.querySelector('input[name=partidas]:checked'), vale = (c) => /^\d{1,4}$/.test(c.value.trim());
+        if (!p || !vale(tmio) || !vale(totro)) { msg.className = 'nota caja'; msg.textContent = 'Marca cómo ha acabado el encuentro. Escribe los tantos de las dos parejas (solo cifras).'; return; }
+        const [pm, po] = p.value.split('-').map(Number), [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
+        const res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
         if (!res) { msg.className = 'nota caja'; msg.textContent = T.tantos; return; }
         boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Enviando…';
         const r = await llamar('envio', { codigo, grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });

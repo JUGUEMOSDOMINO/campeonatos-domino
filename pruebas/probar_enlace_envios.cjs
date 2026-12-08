@@ -1,5 +1,5 @@
 // El enlace a resultado.html (envíos de los jugadores): en el panel (envios.html) al elegir campeonato, con «Copiar», y en la portada (index.html) como botón «Enviar resultado»
-// en cada campeonato EN JUEGO de un tipo con envíos. Datos inventados, nada de red real. Uso: node pruebas/probar_enlace_envios.cjs [url-base]
+// en cada campeonato EN JUEGO de un tipo con envíos, y en torneo.html (pestaña Resumen) debajo de «¿Quién eres?», siempre, en cualquier estado. Datos inventados, nada de red real. Uso: node pruebas/probar_enlace_envios.cjs [url-base]
 const assert = require('assert');
 const { chromium } = require('playwright');
 const K = require('./cripto_prueba.cjs');
@@ -29,7 +29,14 @@ const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
     for (const s of ['#envio-enlace-url', '#envio-enlace-copiar']) { const c = await pg.locator(s).boundingBox(); assert(c.x >= 0 && c.x + c.width <= 320, s + ' se corta a 320 px'); }
     assert.strictEqual(await pg.evaluate(() => document.querySelectorAll('#envio-enlace [style]').length), 0);
     bien('panel: a 320 px no se corta ni desborda, sin style en línea');
+    // aviso del retraso, siempre visible junto al selector (con o sin campeonato elegido)
+    const av = pg.locator('#campeonato-aviso'), tx = (await av.innerText()).replace(/\s+/g, ' ');
+    assert(await av.isVisible() && /par de minutos/.test(tx) && /recarga/i.test(tx) && /(publica|abre|cierra)/.test(tx), 'aviso de que los cambios tardan: ' + tx);
+    assert(await pg.evaluate(() => document.querySelector('#campeonato').nextElementSibling === document.querySelector('#campeonato-aviso')), 'el aviso va justo debajo del selector');
+    const ca = await av.boundingBox(); assert(ca.x >= 0 && ca.x + ca.width <= 320 && await pg.evaluate(() => document.querySelectorAll('#campeonato-aviso [style]').length === 0), 'aviso cortado a 320 px');
+    bien('panel: aviso visible junto al selector de que los cambios pueden tardar un par de minutos y qué hacer, sin cortarse a 320 px');
     await pg.selectOption('#campeonato', ''); assert(await pg.isHidden('#envio-enlace'), 'al quitar el campeonato desaparece');
+    assert(await pg.locator('#campeonato-aviso').isVisible(), 'sin campeonato elegido el aviso sigue');
     bien('panel: sin campeonato elegido, el enlace se esconde');
     await r.cerrar();
   }
@@ -53,5 +60,32 @@ const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
     bien(`portada a ${ancho} px: «Enviar resultado» solo en los SP en juego, fuera del enlace de la tarjeta, sin desbordar`);
     await ctx.close();
   }
+  // ---- torneo.html: pestaña Resumen, justo debajo de «¿Quién eres?», siempre visible en los tipos con envíos ----
+  for (const ancho of [320, 1280]) {
+    const ctx = await b.newContext({ viewport: { width: ancho, height: 800 } }); await K.recordarPrueba(ctx);
+    const pg = await ctx.newPage(), malos = [];
+    pg.on('pageerror', (e) => malos.push(e.message)); pg.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && malos.push(m.text()));
+    const enlace = async (id) => { await pg.goto(`${base}/torneo.html?t=${id}&d=datos/_prueba`); await pg.waitForSelector('.quien'); return pg.locator('.enlace-envios-torneo'); };
+    for (const [id, estado] of [['sp-ejemplo', 'en juego'], ['sp-ejemplo-anterior', 'terminado'], ['sp-sin-resultados', 'sin empezar']]) {
+      const e = await enlace(id);
+      assert.strictEqual(await e.count(), 1, `${id} (${estado}): un enlace de envíos`);
+      const a = e.locator('a');
+      assert.strictEqual(await a.getAttribute('href'), `resultado.html?t=${id}&d=datos%2F_prueba`, id);
+      assert((await a.innerText()).trim().length > 0 && (await a.boundingBox()).width > 0, 'visible y con texto');
+      const sigue = await pg.evaluate(() => document.querySelector('.quien').nextElementSibling === document.querySelector('.enlace-envios-torneo'));
+      assert(sigue, `${id}: el enlace va justo debajo de «¿Quién eres?»`);
+      assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${id}: desborda a ${ancho}`);
+      const c = await e.boundingBox(); assert(c.x >= 0 && c.x + c.width <= ancho, `${id}: se corta a ${ancho} px`);
+    }
+    for (const id of ['parejas-ejemplo-2026-11-14', 'individual-ejemplo-2026-11-14']) assert.strictEqual(await (await enlace(id)).count(), 0, `${id}: sin envíos, sin enlace`);
+    assert.strictEqual(await pg.evaluate(() => document.querySelectorAll('#contenido [style]').length), 0);
+    assert.deepStrictEqual(malos, []);
+    bien(`torneo.html a ${ancho} px: enlace de envíos bajo «¿Quién eres?» en SP (en juego, terminado, sin empezar) y ninguno en parejas ni individual`);
+    await ctx.close();
+  }
+  // ---- un solo sitio decide qué tipos reciben envíos: ni panel.js ni envios.js llevan ya un 'sp' fijo ----
+  const fs = require('fs'), path = require('path');
+  for (const f of ['panel.js', 'envios.js']) assert(!/tipo\s*[!=]==\s*'sp'/.test(fs.readFileSync(path.join(__dirname, '../assets', f), 'utf8')), f + ' aún compara con \'sp\'');
+  bien('panel.js y envios.js usan TIPOS_CON_ENVIOS, no un \'sp\' fijo');
   await b.close(); console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 10).join('\n')); process.exit(1); });

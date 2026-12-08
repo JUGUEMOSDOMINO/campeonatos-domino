@@ -7,7 +7,7 @@
 (function (raiz) {
   'use strict';
   if (!raiz.document) return;
-  const { el, poner } = raiz.TuMesa || {};
+  const { el, poner, TIPOS_CON_ENVIOS } = raiz.TuMesa || {};
   const $ = (s) => raiz.document.querySelector(s);
   const ID = /^[a-z0-9][a-z0-9-]{2,59}$/;
   const T = {
@@ -61,7 +61,7 @@
     /* ---------- elegir campeonato ---------- */
     let indice = null;
     try { indice = await det.leer(`${det.base}/indice.json`, true); } catch (e) { indice = null; }
-    const sp = ((indice && indice.torneos) || []).filter((x) => x && x.tipo === 'sp' && ID.test(x.id || ''));
+    const sp = ((indice && indice.torneos) || []).filter((x) => x && TIPOS_CON_ENVIOS.includes(x.tipo) && ID.test(x.id || ''));
     const sel = $('#campeonato');
     for (const x of sp) sel.append(el('option', { value: x.id }, x.nombre || x.id));
     if (!sp.length) estado('#campeonato-estado', indice ? T.sinSp : T.noLeer, !indice);
@@ -85,7 +85,7 @@
       if (sinWorker) return estado('#campeonato-estado', T.prueba, true);
       estado('#campeonato-estado', 'Leyendo el campeonato…');
       actual = await det.leer(`${det.base}/${id}/actual.json`, true);
-      if (!actual.torneo || actual.torneo.tipo !== 'sp') return estado('#campeonato-estado', T.sinSp, true);
+      if (!actual.torneo || !TIPOS_CON_ENVIOS.includes(actual.torneo.tipo)) return estado('#campeonato-estado', T.sinSp, true);
       kEnv = await E.claveEnvios(det.leer, `${det.base}/${id}/envios.json`);
       if (!kEnv) { poner($('#campeonato-estado'), T.sinAbrir + ' ', el('a', { href: 'publicar.html' }, 'Ir a publicar.html')); $('#campeonato-estado').classList.remove('malo'); return; }
       t = id;

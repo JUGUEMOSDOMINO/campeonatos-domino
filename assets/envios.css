@@ -13,6 +13,12 @@
 .campo-codigo { text-transform: uppercase; letter-spacing: .12em; }
 .tantos { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; margin-top: 8px; }
 .tantos[hidden] { display: none; }
+/* Cada columna ocupa dos filas de la rejilla (etiqueta y recuadro) y las comparte: si una etiqueta parte en más líneas, la fila crece para las dos y los recuadros quedan alineados arriba y del mismo alto. */
+.tantos > div { min-width: 0; }
+@supports (grid-template-rows: subgrid) {
+  .tantos > div { display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 0; align-content: start; }
+  .tantos > div > label { align-self: end; }
+}
 .envio-datos { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .envio-datos dt { color: var(--tinta2); }
 .envio-datos dd { margin: 0; font-weight: 700; min-width: 0; }

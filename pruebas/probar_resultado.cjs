@@ -148,7 +148,15 @@ const radio = (pg, txt) => pg.locator('label.opcion', { hasText: txt }).click();
 async function enviar(pg, partidas, mios, otros) { await radio(pg, partidas); await pg.fill('#tantos-mios', String(mios)); await pg.fill('#tantos-otros', String(otros)); await pg.click('#form-envio button[type=submit]'); }
 const MALO = 'Código no válido. Revisa que lo has escrito bien. Si sigue sin funcionar, pregunta en la mesa de control.';
 const PAUSA = 'La entrada con código está en pausa. Avisa a la mesa de control.';
-const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de esta mesa. Habladlo entre vosotros y, si hace falta, avisad al árbitro.';
+const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de esta mesa. Avisad a la Mesa de Control Informático para resolverlo.';
+const TANTOS_MAL = 'Resultado incorrecto. La pareja ganadora puede tener de 300 a 899 tantos y la que pierde de 0 a 898 tantos.';
+// Un envío que ya estaba en el servidor (de antes): se siembra cifrado con la clave del campeonato, como lo dejaría la web.
+function sembrar(w, n, res, extra = {}) {
+  const p = w.personas[n], [g, m, lado] = p.mesa, iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', kEnv, iv);
+  c.setAAD(Buffer.from(`${T}|${J}|${g}|${m}|${p.sello}`));
+  const ct = Buffer.concat([c.update(res.padEnd(32, ' ')), c.final(), c.getAuthTag()]);
+  w.envios.set(`${J}|${g}|${m}|${p.sello}`, { grupo: g, mesa: m, lado, sello: p.sello, sobre: { v: 1, iv: iv.toString('base64'), ct: ct.toString('base64') }, marca: hmac16(`m|${T}|${J}|${g}|${m}|${res}`), hora: 1, version: 1, estado: 'revision', motivo: 'falta_pareja', ...extra });
+}
 
 (async () => {
   assert(SERVIDOR && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(SERVIDOR), 'resultado.html no lleva <meta name="intermediario">');
@@ -176,7 +184,7 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
     const w = await mundo(), p = await abrirPagina(b, w, { envios });
     await p.pg.waitForSelector('#app .aviso');
     const t = await texto(p.pg);
-    assert(/La mesa de control todavía no ha abierto los envíos de la jornada 3\. Vuelve más tarde, o dale el resultado al árbitro\./.test(t), nombre + ': ' + t);
+    assert(/La mesa de control todavía no ha abierto los envíos de la jornada 3\. Vuelve más tarde, o dale el resultado a la Mesa de Control Informático\./.test(t), nombre + ': ' + t);
     assert.strictEqual(await p.pg.locator('#codigo, #form-envio').count(), 0, nombre + ': no deja escribir ni enviar'); assert.deepStrictEqual(w.peticiones, [], nombre + ': ninguna petición');
     await sinCortes(p.pg, 'envíos sin abrir (' + nombre + ')'); await p.cerrar();
   }
@@ -223,7 +231,7 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
   assert.deepStrictEqual([q.metodo, new URL(q.url).origin + new URL(q.url).pathname, JSON.parse(q.cuerpo)], ['POST', `${SERVIDOR}/v1/t/${T}/j/${J}/yo`, { codigo: c1 }]);
   assert(!q.url.toLowerCase().includes(c1.toLowerCase()) && !q.cab.cookie && !q.cab.authorization && q.cab.referer === undefined, 'el código va en el cuerpo, nunca en la dirección; sin cookies, sin Authorization, sin Referer');
   let t = await texto(pg);
-  assert(/Tu partida/.test(t) && /Jornada\s+3/.test(t) && /A, mesa 1/.test(t) && /Tu pareja\s+Ferrer-Mas/.test(t) && /Contra\s+Roig-Sanz/.test(t), t);
+  assert(/Encuentro/.test(t) && !/Tu partida/.test(t) && /Jornada\s+3/.test(t) && /A, mesa 1/.test(t) && /Tu pareja\s+Pareja 1 · Ferrer-Mas/.test(t) && /Contra\s+Pareja 2 · Roig-Sanz/.test(t), t);
   for (const ajeno of ['Tormo-Ibáñez', 'Llopis-Cano', 'Bosch-Mira', 'Soler-Vidal', 'Pastor-Nadal', 'Grau-Serra', 'Fernández', '555', '777']) assert(!t.includes(ajeno), 'sale algo de otra persona: ' + ajeno);
   assert(!(await pg.content()).includes(w.personas.P2.sello) && !(await pg.content()).includes(c1), 'ni el sello de otro ni el código quedan en la página');
   assert.strictEqual(await pg.locator('#codigo').count(), 0);
@@ -262,11 +270,11 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
   t = await texto(pg); assert(/PROVISIONAL/i.test(t) && /Coincide con lo que ha enviado la otra pareja\. La mesa de control todavía tiene que confirmarlo/.test(t), t);
   for (const [estado, motivo, reclamacion, busca, etq] of [
     ['aceptado', null, false, /La mesa de control ha aceptado este resultado/, 'Aceptado'],
-    ['descartado', 'Tantos mal sumados: repetid la cuenta', false, /La mesa de control ha descartado este envío\. El árbitro dice: «Tantos mal sumados: repetid la cuenta»/, 'Descartado'],
+    ['descartado', 'Tantos mal sumados: repetid la cuenta', false, /La mesa de control ha descartado este envío\. La Mesa de Control Informático dice: «Tantos mal sumados: repetid la cuenta»/, 'Descartado'],
     ['descartado', 'lista_cambiada', false, /La lista de mesas ha cambiado y este envío ya no vale/, 'Descartado'],
-    ['revision', 'discrepancia', false, /Tu resultado no coincide con el de otro jugador de esta mesa\. Habladlo entre vosotros y, si hace falta, avisad al árbitro\./, 'Enviado'],
+    ['revision', 'discrepancia', false, /Tu resultado no coincide con el de otro jugador de esta mesa\. Avisad a la Mesa de Control Informático para resolverlo\./, 'Enviado'],
     ['revision', null, false, /Recibido\. La mesa de control todavía no lo ha mirado\./, 'Enviado'],
-    ['revision', 'Esperando el acta de la mesa', false, /La mesa de control lo está revisando\. El árbitro dice: «Esperando el acta de la mesa»/, 'En revisión']]) {
+    ['revision', 'Esperando el acta de la mesa', false, /La mesa de control lo está revisando\. La Mesa de Control Informático dice: «Esperando el acta de la mesa»/, 'En revisión']]) {
     Object.assign(w.de('P1'), { estado, motivo }); await actualizar(pg); t = await texto(pg);
     assert(busca.test(t) && new RegExp(etq, 'i').test(t), `${estado}/${motivo}: ${t}`);
     await sinCortes(pg, `estado ${estado}/${motivo}`);
@@ -300,14 +308,14 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
 
   // --- errores de red, del servidor, límites y pausa (con el mismo mensaje para todos) ---
   const fallo = async (pg_) => { await actualizar(pg_); return texto(pg_); };
-  w.caido = 'abortar'; t = await fallo(pg); assert(/Ahora mismo no se puede enviar desde aquí\. La web sigue funcionando\. Avisa al árbitro y dale el resultado/.test(t), t);
+  w.caido = 'abortar'; t = await fallo(pg); assert(/Ahora mismo no se puede enviar desde aquí\. La web sigue funcionando\. Avisa a la Mesa de Control Informático y dale el resultado/.test(t), t);
   assert(await pg.locator('header').isVisible() && await pg.locator('.pie').isVisible(), 'la web sigue ahí'); await sinCortes(pg, 'intermediario caído');
-  w.caido = 500; t = await fallo(pg); assert(/Avisa al árbitro y dale el resultado/.test(t), t);
+  w.caido = 500; t = await fallo(pg); assert(/Avisa a la Mesa de Control Informático y dale el resultado/.test(t), t);
   w.caido = 0; w.pausa = true; t = await fallo(pg); assert(t.includes(PAUSA) && !/Código no válido/.test(t), t);
   await sinCortes(pg, 'pausa');
   w.pausa = false; await actualizar(pg);
   w.limiteDiario = true; await enviar(pg, 'Ganamos 2 a 0', 600, 100); await pg.waitForSelector('#form-envio .caja:has-text("Has enviado demasiadas veces hoy")'); w.limiteDiario = false;
-  w.caido = 'abortar'; await enviar(pg, 'Ganamos 2 a 0', 600, 100); await pg.waitForSelector('#form-envio .caja:has-text("Avisa al árbitro y dale el resultado")');
+  w.caido = 'abortar'; await enviar(pg, 'Ganamos 2 a 0', 600, 100); await pg.waitForSelector('#form-envio .caja:has-text("Avisa a la Mesa de Control Informático y dale el resultado")');
   assert(await pg.locator('#form-envio button[type=submit]').isEnabled(), 'se puede volver a intentar'); w.caido = 0;
   bien('intermediario caído (sin respuesta o con error): la web sigue y dice que se avise al árbitro; pausa (503): el mismo mensaje de siempre; límite diario: lo dice; el botón no se queda bloqueado');
   // el mensaje de pausa es el mismo con un código bueno y con uno que no existe (no distingue causas)
@@ -318,19 +326,19 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
     await p2.cerrar(); }
   bien('pausa de la entrada: un código bueno y uno que no existe reciben exactamente el mismo mensaje');
   { const w3 = await mundo(); w3.caido = 'abortar'; const p3 = await abrirPagina(b, w3); await p3.pg.waitForSelector('#codigo'); await entrar(p3.pg, w3.personas.P1.codigo);
-    await p3.pg.waitForFunction(() => /Avisa al árbitro/.test(document.querySelector('#codigo-msg').textContent)); await sinCortes(p3.pg, 'caído al entrar');
+    await p3.pg.waitForFunction(() => /Avisa a la Mesa de Control Informático/.test(document.querySelector('#codigo-msg').textContent)); await sinCortes(p3.pg, 'caído al entrar');
     w3.caido = 0; await p3.pg.click('#form-codigo button[type=submit]'); await p3.pg.waitForSelector('#t-mesa'); await p3.cerrar(); }
   bien('si el intermediario no responde al entrar, lo dice y al volver a probar entra');
 
   // --- otras situaciones de la partida ---
-  for (const [quien, esperado, formulario] of [['P9', /Tu código es correcto, pero no estás en ninguna mesa de la jornada 3\. Avisa al árbitro\./, 0], ['P7', /Esta partida ya tiene resultado en la web\. Si no es correcto, díselo al árbitro\./, 0], ['P10', /Tu pareja\s+Fernández-de-la-Vega-y-Montesinos-de-Alcántara/, 1]]) {
+  for (const [quien, esperado, formulario] of [['P9', /Tu código es correcto, pero no estás en ninguna mesa de la jornada 3\. Avisa a la Mesa de Control Informático\./, 0], ['P7', /Este encuentro ya tiene resultado en la web\. Si no es correcto, díselo a la Mesa de Control Informático\./, 0], ['P10', /Tu pareja\s+Pareja 9 · Fernández-de-la-Vega-y-Montesinos-de-Alcántara/, 1]]) {
     const w4 = await mundo(), p4 = await abrirPagina(b, w4); await p4.pg.waitForSelector('#codigo'); await entrar(p4.pg, w4.personas[quien].codigo); await p4.pg.waitForSelector('#app > .acciones');
     const tt = await texto(p4.pg); assert(esperado.test(tt), quien + ': ' + tt); assert.strictEqual(await p4.pg.locator('#form-envio').count(), formulario, quien);
     await sinCortes(p4.pg, quien); await p4.cerrar();
   }
   { const w5 = await mundo(), d5 = datos(); d5.emparejamientos = d5.emparejamientos.filter((m) => !(m.grupo === 'A' && m.mesa === 1));
     const p5 = await abrirPagina(b, w5, { datosActual: d5 }); await p5.pg.waitForSelector('#codigo'); await entrar(p5.pg, w5.personas.P1.codigo); await p5.pg.waitForSelector('#app > .acciones');
-    const tt = await texto(p5.pg); assert(/Tu mesa \(grupo A, mesa 1\) no sale en los emparejamientos publicados\. Avisa al árbitro\./.test(tt) && await p5.pg.locator('#form-envio').count() === 0, tt); await p5.cerrar(); }
+    const tt = await texto(p5.pg); assert(/Tu mesa \(grupo A, mesa 1\) no sale en los emparejamientos publicados\. Avisa a la Mesa de Control Informático\./.test(tt) && await p5.pg.locator('#form-envio').count() === 0, tt); await p5.cerrar(); }
   { const w6 = await mundo(), p6 = await abrirPagina(b, w6, { url: `resultado.html?d=datos/_prueba` }); await p6.pg.waitForSelector('#app .aviso'); assert(/Falta el campeonato/.test(await texto(p6.pg))); assert.deepStrictEqual(w6.peticiones, []); await p6.cerrar(); }
   { const w7 = await mundo(), p7 = await abrirPagina(b, w7, { datosActual: datos({ torneo: { ...datos().torneo, tipo: 'parejas' } }) }); await p7.pg.waitForSelector('#app .aviso'); assert(/todavía no recibe resultados desde aquí/.test(await texto(p7.pg))); await p7.cerrar(); }
   bien('sin mesa en la jornada, partida que ya tiene resultado, mesa que no sale en lo publicado (nada que enviar), nombres larguísimos a 320 px, sin campeonato en la dirección y campeonato que no es Súper Prestigio');
@@ -340,7 +348,7 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
   assert.strictEqual(await pg.locator('#codigo').inputValue(), '');
   const contenido = await pg.content(); assert(!contenido.includes(c1) && !contenido.includes(w.personas.P1.sello));
   await entrar(pg, w.personas.P3.codigo); await pg.waitForSelector('#t-mesa'); t = await texto(pg);
-  assert(/Tu pareja\s+Tormo-Ibáñez/.test(t) && !t.includes('Ferrer-Mas') && !t.includes('Roig-Sanz'), t);
+  assert(/Tu pareja\s+Pareja 3 · Tormo-Ibáñez/.test(t) && !t.includes('Ferrer-Mas') && !t.includes('Roig-Sanz'), t);
   const despues = await pg.evaluate(() => [Object.keys(localStorage).sort(), Object.keys(sessionStorage), document.cookie, location.href, document.title]);
   assert.deepStrictEqual([despues[0], despues[1], despues[2]], antes, 'no se guarda nada nuevo en el navegador');
   assert(await p.ctx.cookies().then((c) => c.length === 0), 'ninguna cookie');
@@ -350,47 +358,40 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
   await p.cerrar();
   bien('«Usar otro código» limpia todo y enseña solo lo del nuevo jugador; no se guarda nada en el navegador (ni almacenamiento, ni cookies, ni el código en la dirección) y sin violaciones de CSP ni peticiones fuera del intermediario simulado');
 
-  // --- I2: «No se ha jugado»: se puede enviar, se ve su estado, coincide con la otra pareja y no con un resultado ---
+  // --- «No se ha jugado» ya no se ofrece en la pantalla del jugador; un envío antiguo de «no se ha jugado» se sigue viendo como hasta ahora ---
   {
     const w10 = await mundo(), p10 = await abrirPagina(b, w10), pg10 = p10.pg;
     await pg10.waitForSelector('#codigo'); await entrar(pg10, w10.personas.P1.codigo); await pg10.waitForSelector('#form-envio');
-    assert.strictEqual(await pg10.locator('label.opcion', { hasText: 'No se ha jugado' }).count(), 1, 'hay una opción clara «No se ha jugado»');
-    assert(await pg10.locator('.tantos').isVisible(), 'con un resultado marcado se piden los tantos');
-    await radio(pg10, 'No se ha jugado');
-    assert(!(await pg10.locator('.tantos').isVisible()), 'con «No se ha jugado» no se piden tantos');
-    await sinCortes(pg10, 'formulario con «No se ha jugado» marcado');
-    await pg10.click('#form-envio button[type=submit]'); await pg10.waitForSelector('#t-envio');          // sin escribir tantos
-    assert.strictEqual(w10.abrirSobre(w10.de('P1')), 'NO-JUGADA', 'lo que sale, cifrado, es NO-JUGADA');
-    assert(!w10.peticiones[1].cuerpo.includes('NO-JUGADA') && !w10.peticiones[1].cuerpo.includes('jugada'), 'tampoco sale en claro');
-    let t10 = await texto(pg10);
-    assert(/Lo que has enviado\s+No se ha jugado\./.test(t10) && /ENVIADO/i.test(t10) && !/EN REVISIÓN/i.test(t10) && /Falta que alguien de la otra pareja envíe su resultado/.test(t10) && !/No se puede leer/.test(t10), t10);
-    assert.strictEqual(await pg10.locator('input[name=partidas]:checked').evaluate((e) => e.parentElement.textContent), 'No se ha jugado', 'el formulario recuerda lo enviado');
-    assert(!(await pg10.locator('.tantos').isVisible()), 'y sigue sin pedir tantos');
-    await sinCortes(pg10, 'envío «No se ha jugado» hecho');
-    // la otra pareja manda lo mismo (desde el lado derecho): coinciden
-    const p11 = await abrirPagina(b, w10), pg11 = p11.pg;
-    await pg11.waitForSelector('#codigo'); await entrar(pg11, w10.personas.P2.codigo); await pg11.waitForSelector('#form-envio');
-    await radio(pg11, 'No se ha jugado'); await pg11.click('#form-envio button[type=submit]'); await pg11.waitForSelector('#t-envio');
-    assert.strictEqual(w10.abrirSobre(w10.de('P2')), 'NO-JUGADA'); assert.strictEqual(w10.de('P1').marca, w10.de('P2').marca, 'los dos lados sellan lo mismo');
-    assert(/PROVISIONAL/i.test(await texto(pg11)) && /Coincide con lo que ha enviado la otra pareja/.test(await texto(pg11)), await texto(pg11));
-    await pg10.click('button:has-text("Actualizar")'); await pg10.waitForFunction(() => /PROVISIONAL/i.test(document.body.innerText));
-    await sinCortes(pg11, 'coinciden en «No se ha jugado»'); await p11.cerrar(); await p10.cerrar();
-    // «No se ha jugado» contra un resultado: no coinciden
-    const w12 = await mundo(), p12 = await abrirPagina(b, w12), p13 = await abrirPagina(b, w12);
-    await p12.pg.waitForSelector('#codigo'); await entrar(p12.pg, w12.personas.P1.codigo); await p12.pg.waitForSelector('#form-envio'); await radio(p12.pg, 'No se ha jugado'); await p12.pg.click('#form-envio button[type=submit]'); await p12.pg.waitForSelector('#t-envio');
-    await p13.pg.waitForSelector('#codigo'); await entrar(p13.pg, w12.personas.P2.codigo); await p13.pg.waitForSelector('#form-envio'); await enviar(p13.pg, 'Ganamos 2 a 1', 700, 650); await p13.pg.waitForSelector('#t-envio');
-    assert(/ENVIADO/i.test(await texto(p13.pg)) && !/EN REVISIÓN/i.test(await texto(p13.pg)) && /no coincide/.test(await texto(p13.pg)), await texto(p13.pg));
-    await p12.pg.click('button:has-text("Actualizar")'); await p12.pg.waitForFunction(() => /no coincide/.test(document.body.innerText));
-    assert(/Lo que has enviado\s+No se ha jugado\./.test(await texto(p12.pg)) && !/PROVISIONAL/i.test(await texto(p12.pg)));
-    await sinCortes(p12.pg, 'no coinciden'); await p12.cerrar(); await p13.cerrar();
+    assert.strictEqual(await pg10.locator('label.opcion', { hasText: 'No se ha jugado' }).count(), 0, 'ya no hay opción «No se ha jugado»');
+    assert.deepStrictEqual(await pg10.locator('label.opcion').allInnerTexts(), ['Ganamos 2 a 0', 'Ganamos 2 a 1', 'Perdimos 1 a 2', 'Perdimos 0 a 2']);
+    assert(!/No se ha jugado/.test(await pg10.locator('#form-envio').innerText()), 'ni en el formulario');
+    assert(await pg10.locator('.tantos').isVisible(), 'los tantos se piden siempre');
+    assert.strictEqual(await pg10.locator('#form-envio legend').innerText(), '¿Cómo ha acabado el encuentro?');
+    assert.deepStrictEqual(await pg10.locator('.tantos label').allInnerTexts(), ['Tantos a favor', 'Tantos en contra']);
+    await pg10.click('#form-envio button[type=submit]');   // sin marcar nada
+    assert.strictEqual(await pg10.locator('#form-envio .caja').innerText(), 'Marca cómo ha acabado el encuentro. Escribe los tantos de las dos parejas (solo cifras).');
+    assert.strictEqual(w10.peticiones.length, 1, 'nada sale del navegador');
+    await sinCortes(pg10, 'formulario sin «No se ha jugado»'); await p10.cerrar();
+    // el envío antiguo de «no se ha jugado»: se ve como hoy y se puede sustituir por un resultado
+    const w11 = await mundo(); sembrar(w11, 'P1', 'NO-JUGADA');
+    const p11 = await abrirPagina(b, w11), pg11 = p11.pg; await pg11.waitForSelector('#codigo'); await entrar(pg11, w11.personas.P1.codigo); await pg11.waitForSelector('#form-envio');
+    const t11 = await texto(pg11);
+    assert(/Lo que has enviado\s+No se ha jugado\./.test(t11) && /ENVIADO/i.test(t11) && /Falta que alguien de la otra pareja envíe su resultado/.test(t11) && !/No se puede leer/.test(t11), t11);
+    assert.strictEqual(await pg11.locator('input[name=partidas]:checked').count(), 0, 'ninguna opción marcada');
+    assert(await pg11.locator('.tantos').isVisible(), 'y se pueden escribir los tantos');
+    await enviar(pg11, 'Ganamos 2 a 1', 640, 590); await pg11.waitForFunction(() => /Partidas: tu pareja 2, la otra pareja 1/.test(document.body.innerText)); assert.strictEqual(w11.abrirSobre(w11.de('P1')), 'J|2-1|640-590');
+    await sinCortes(pg11, 'envío antiguo de «no se ha jugado»'); await p11.cerrar();
+    // dos envíos antiguos de «no se ha jugado» siguen coincidiendo (provisional) y uno contra un resultado no coincide
+    const w12 = await mundo(); sembrar(w12, 'P1', 'NO-JUGADA'); sembrar(w12, 'P2', 'NO-JUGADA', { estado: 'provisional', motivo: null }); sembrar(w12, 'P1', 'NO-JUGADA', { estado: 'provisional', motivo: null });
+    const p12 = await abrirPagina(b, w12), pg12 = p12.pg; await pg12.waitForSelector('#codigo'); await entrar(pg12, w12.personas.P1.codigo); await pg12.waitForSelector('#t-envio');
+    assert(/Lo que has enviado\s+No se ha jugado\./.test(await texto(pg12)) && /PROVISIONAL/i.test(await texto(pg12)), await texto(pg12)); await p12.cerrar();
   }
-  // si el árbitro marcó la partida como no jugada, la pantalla lo dice con su texto (y no «ya tiene resultado»)
+  // si la mesa marcó el encuentro como no jugado, la pantalla lo dice con su texto (y no «ya tiene resultado»)
   { const w14 = await mundo(), d14 = datos(); d14.emparejamientos = d14.emparejamientos.map((m) => (m.grupo === 'A' && m.mesa === 1 ? { ...m, estado: 'nd' } : m));
     const p14 = await abrirPagina(b, w14, { datosActual: d14 }); await p14.pg.waitForSelector('#codigo'); await entrar(p14.pg, w14.personas.P1.codigo); await p14.pg.waitForSelector('#app > .acciones');
-    const t14 = await texto(p14.pg); assert(/La mesa de control ha marcado esta partida como no jugada\. Si no es correcto, díselo al árbitro\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
-    await sinCortes(p14.pg, 'partida marcada como no jugada por el árbitro'); await p14.cerrar(); }
-  bien('«No se ha jugado»: opción clara que quita los tantos; se envía (sale cifrado como NO-JUGADA), se ve su estado y se recuerda; coincide con la otra pareja (provisional), no coincide con un resultado (en revisión); si el árbitro la marcó como no jugada, lo dice con su texto; todo a 320 px sin cortes');
-
+    const t14 = await texto(p14.pg); assert(/La mesa de control ha marcado este encuentro como no jugado\. Si no es correcto, díselo a la Mesa de Control Informático\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
+    await sinCortes(p14.pg, 'encuentro marcado como no jugado por la mesa'); await p14.cerrar(); }
+  bien('«No se ha jugado» ya no se ofrece (cuatro opciones, tantos siempre a la vista); un envío antiguo de «no se ha jugado» se sigue viendo, se puede sustituir y coincide con otro igual; si la mesa marcó el encuentro como no jugado, lo dice; todo a 320 px sin cortes');
   // --- E: el jugador se entera, en el acto, de que lo que envía no coincide con lo de otro jugador de su mesa (de su pareja o rival), sin ver nada de ese otro ---
   {
     const entrarComo = async (w_, n) => { const p_ = await abrirPagina(b, w_); await p_.pg.waitForSelector('#codigo'); await entrar(p_.pg, w_.personas[n].codigo); await p_.pg.waitForSelector('#form-envio'); return p_; };
@@ -457,7 +458,7 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
 
   // --- M1: un Worker que devuelve JSON hostil o raro no deja la pantalla en «Comprobando…» ni rompe nada ---
   {
-    const ROJO = /Ahora mismo no se puede enviar desde aquí\. La web sigue funcionando\. Avisa al árbitro y dale el resultado/;
+    const ROJO = /Ahora mismo no se puede enviar desde aquí\. La web sigue funcionando\. Avisa a la Mesa de Control Informático y dale el resultado/;
     const w = await mundo(), p = await abrirPagina(b, w), pg = p.pg;
     // (a) motivo que no es texto y hora imposible: se pinta igual, sin esa hora
     w.tuerce = (r) => ({ ...r, envio: r.envio && { ...r.envio, motivo: { toString: 1 }, hora: 1e20 } });
@@ -481,8 +482,8 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
     // (c) al entrar con el código: nunca se queda en «Comprobando…» con el botón apagado
     for (const [nombre, tuerce] of [['grupo y mesa raros', (r) => ({ ...r, grupo: { toString: 1 }, mesa: { toString: 1 } })], ['lado raro', (r) => ({ ...r, lado: { toString: 1 }, envio: { version: 1, sobre: 7, marca: [], estado: {}, motivo: { toString: 1 }, hora: 1e20, reclamacion: 1 } })], ['no es un objeto', () => 'hola']]) {
       const w2 = await mundo(); w2.tuerce = tuerce; const p2 = await abrirPagina(b, w2); await p2.pg.waitForSelector('#codigo'); await entrar(p2.pg, w2.personas.P1.codigo);
-      await p2.pg.waitForFunction(() => /Ahora mismo no se puede enviar|Tu partida/.test(document.body.innerText)); await p2.pg.waitForTimeout(100);
-      const tt = await texto(p2.pg), pintada = /Tu partida/.test(tt);
+      await p2.pg.waitForFunction(() => /Ahora mismo no se puede enviar|Encuentro/.test(document.body.innerText)); await p2.pg.waitForTimeout(100);
+      const tt = await texto(p2.pg), pintada = /Encuentro/.test(tt);
       if (!pintada) { assert(/Ahora mismo no se puede enviar/.test(tt) && !/Comprobando/.test(tt) && await p2.pg.locator('#form-codigo button[type=submit]').isEnabled(), nombre + ': ' + tt); }
       assert(!/Comprobando…/.test(tt), nombre + ': sigue en «Comprobando…»'); await p2.cerrar();
     }
@@ -494,7 +495,7 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
     const w = await mundo(), d = datos(); d.jornada = jornada === undefined ? undefined : { ...d.jornada, numero: jornada }; if (jornada === undefined) delete d.jornada;
     const p = await abrirPagina(b, w, { datosActual: d }); await p.pg.waitForSelector('#app .aviso');
     const t = await texto(p.pg);
-    assert(/La jornada de este campeonato no está bien publicada\. Dale el resultado al árbitro\./.test(t) && !/Cargando/.test(t) && await p.pg.locator('#codigo, #form-envio').count() === 0, nombre + ': ' + t);
+    assert(/La jornada de este campeonato no está bien publicada\. Dale el resultado a la Mesa de Control Informático\./.test(t) && !/Cargando/.test(t) && await p.pg.locator('#codigo, #form-envio').count() === 0, nombre + ': ' + t);
     assert.deepStrictEqual(w.peticiones, [], nombre + ': ninguna petición con una jornada que no vale'); await sinCortes(p.pg, 'jornada ' + nombre); await p.cerrar();
   }
   { const w = await mundo(), d = datos(); d.jornada = { ...d.jornada, numero: 99 }; const p = await abrirPagina(b, w, { datosActual: d }); await p.pg.waitForSelector('#codigo'); assert(/Jornada 99/.test(await p.pg.locator('#cab-resultado').innerText())); await p.cerrar(); }
@@ -510,23 +511,24 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
   }
   bien('dentro de un marco (iframe) no se pinta ni el formulario del código ni nada que enviar, solo un aviso breve y ninguna petición; abierta directamente sigue igual');
 
-  // --- M6: tantos de 0 a 899 en la pareja que gana y de 0 a 898 en la que pierde ---
+  // --- M6: la pareja que gana, de 300 a 899 tantos; la que pierde, de 0 a 898 (300 es la no comparecencia, 2-0) ---
   {
     const w = await mundo(), p = await abrirPagina(b, w), pg = p.pg;
     await pg.waitForSelector('#codigo'); await entrar(pg, w.personas.P1.codigo); await pg.waitForSelector('#form-envio');
-    const NOVALE = 'Esos números no valen. La pareja que gana puede tener de 0 a 899 tantos y la que pierde, de 0 a 898.', antes = w.peticiones.length;
-    for (const [partidas, mios, otros] of [['Ganamos 2 a 1', 900, 10], ['Ganamos 2 a 1', 899, 899], ['Ganamos 2 a 1', 9999, 0], ['Ganamos 2 a 0', 600, 9999], ['Perdimos 1 a 2', 899, 898], ['Perdimos 1 a 2', 898, 900], ['Perdimos 0 a 2', 899, 0]]) {
+    const NOVALE = TANTOS_MAL, antes = w.peticiones.length;
+    for (const [partidas, mios, otros] of [['Ganamos 2 a 1', 900, 10], ['Ganamos 2 a 1', 899, 899], ['Ganamos 2 a 1', 9999, 0], ['Ganamos 2 a 0', 600, 9999], ['Perdimos 1 a 2', 899, 898], ['Perdimos 1 a 2', 898, 900], ['Perdimos 0 a 2', 899, 0], ['Ganamos 2 a 0', 299, 0], ['Ganamos 2 a 1', 0, 0], ['Ganamos 2 a 1', 100, 50], ['Perdimos 1 a 2', 50, 299], ['Perdimos 0 a 2', 0, 0]]) {
       await enviar(pg, partidas, mios, otros); assert.strictEqual(await pg.locator('#form-envio .caja').textContent(), NOVALE, `${partidas} ${mios}-${otros}`);
     }
     assert.strictEqual(w.peticiones.length, antes, 'lo que no vale no sale del navegador'); await sinCortes(pg, 'aviso de tantos');
-    await enviar(pg, 'Ganamos 2 a 1', 899, 898); await pg.waitForSelector('#t-envio'); assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-1|899-898');
+    await enviar(pg, 'Ganamos 2 a 0', 300, 0); await pg.waitForSelector('#t-envio'); assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-0|300-0'); assert(w.peticiones.length > antes, '300-0 (no comparecencia) pasa y sale');
+    await enviar(pg, 'Ganamos 2 a 1', 899, 898); await pg.waitForFunction(() => /tu pareja 899, la otra pareja 898/.test(document.body.innerText)); assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-1|899-898');
     await enviar(pg, 'Perdimos 1 a 2', 898, 899); await pg.waitForFunction(() => /tu pareja 898, la otra pareja 899/.test(document.body.innerText)); assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|1-2|898-899');
     await p.cerrar();
     const w2 = await mundo(), p2 = await abrirPagina(b, w2); await p2.pg.waitForSelector('#codigo'); await entrar(p2.pg, w2.personas.P2.codigo); await p2.pg.waitForSelector('#form-envio');   // lado derecho: se orienta antes de comprobar
     await enviar(p2.pg, 'Ganamos 2 a 1', 899, 898); await p2.pg.waitForSelector('#t-envio'); assert.strictEqual(w2.abrirSobre(w2.de('P2')), 'J|1-2|898-899');
     await enviar(p2.pg, 'Ganamos 2 a 1', 898, 899); assert.strictEqual(await p2.pg.locator('#form-envio .caja').textContent(), NOVALE); await p2.cerrar();
   }
-  bien('tantos: 899-898 en un 2-1 pasa, 900 o 899 en la pareja que pierde y 9999 no (sin salir del navegador), y vale igual desde el lado derecho');
+  bien('tantos: quien gana de 300 a 899 y quien pierde de 0 a 898 (300-0 y 899-898 pasan; 299 en quien gana, 900, 899 en quien pierde y 9999 no, sin salir del navegador), con el mensaje exacto, y vale igual desde el lado derecho');
 
   // --- escritorio: lo mismo, más ancho ---
   { const w8 = await mundo(), p8 = await abrirPagina(b, w8, { ancho: 1000 }); await p8.pg.waitForSelector('#codigo'); await entrar(p8.pg, w8.personas.P5.codigo); await p8.pg.waitForSelector('#form-envio');
@@ -540,6 +542,22 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
     assert(/Partidas: tu pareja 2, la otra pareja 1\./.test(await texto(p9.pg)) && /Tantos: tu pareja 700, la otra pareja 650\./.test(await texto(p9.pg)));
     await p9.cerrar(); }
   bien('el resultado va orientado por lados (izquierda primero) venga de quien venga: el lado derecho que gana 2-1 con 700-650 manda J|1-2|650-700 y lo ve como «tu pareja 2, la otra 1»');
+
+  // --- los dos recuadros de tantos: alineados arriba y con el mismo alto, con la etiqueta de una o de dos líneas, a cualquier ancho desde 320 px ---
+  for (const ancho of [320, 340, 360, 390, 430, 480, 600, 1000]) {
+    const wa = await mundo(), pa = await abrirPagina(b, wa, { ancho }); await pa.pg.waitForSelector('#codigo'); await entrar(pa.pg, wa.personas.P1.codigo); await pa.pg.waitForSelector('#form-envio');
+    const caja = (id) => pa.pg.locator(id).boundingBox();
+    for (const etiquetaLarga of [false, true]) {
+      if (etiquetaLarga) await pa.pg.evaluate(() => { document.querySelector('label[for=tantos-otros]').textContent += ' que ha jugado contra la tuya hoy'; });   // fuerza una etiqueta que parte en más líneas
+      const [m, o] = [await caja('#tantos-mios'), await caja('#tantos-otros')];
+      assert(Math.abs(m.height - o.height) < 0.5, `ancho ${ancho}: los recuadros miden distinto (${m.height} y ${o.height})`);
+      const enFila = Math.abs(m.y - o.y) < m.height;   // si no están en la misma fila (una columna), no hay nada que alinear
+      if (enFila) assert(Math.abs(m.y - o.y) < 0.5, `ancho ${ancho}${etiquetaLarga ? ' con etiqueta larga' : ''}: el recuadro de la otra pareja queda ${Math.round(o.y - m.y)} px más abajo`);
+      assert(m.x >= 0 && o.x + o.width <= ancho, `ancho ${ancho}: un recuadro se corta`);
+    }
+    await sinCortes(pa.pg, 'recuadros de tantos a ' + ancho); await pa.cerrar();
+  }
+  bien('los dos recuadros de tantos quedan alineados arriba y con el mismo alto a 320, 340, 360, 390, 430, 480, 600 y 1000 px, también con una etiqueta que parte en más líneas');
 
   await b.close();
   console.log(`\n${ok} comprobaciones bien`);

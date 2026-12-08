@@ -93,7 +93,11 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
   await q.click('#jornada-leer'); await q.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
   await tarjeta(q, 'A', '1').locator('button:has-text("Escribir el mío")').click();
   await q.selectOption('#mio-partidas', '2-0'); await q.fill('#mio-izq', '600'); await q.fill('#mio-dcha', '410');
-  await q.fill('#mio-dcha', '900'); await q.click('#mio-guardar'); assert(/no valen|no vale/i.test(await q.textContent('#jornada-mensaje')), 'tantos que no valen no se aceptan');
+  const MAL = 'Resultado incorrecto. La pareja ganadora puede tener de 300 a 899 tantos y la que pierde de 0 a 898 tantos.';
+  await q.fill('#mio-dcha', '900'); await q.click('#mio-guardar'); assert.strictEqual(await q.textContent('#jornada-mensaje'), MAL, 'tantos que no valen no se aceptan');
+  await q.fill('#mio-izq', '299'); await q.fill('#mio-dcha', '10'); await q.click('#mio-guardar'); assert.strictEqual(await q.textContent('#jornada-mensaje'), MAL, 'quien gana, menos de 300: tampoco en el panel');
+  await q.selectOption('#mio-partidas', '1-2'); await q.fill('#mio-izq', '10'); await q.fill('#mio-dcha', '299'); await q.click('#mio-guardar'); assert.strictEqual(await q.textContent('#jornada-mensaje'), MAL, 'ni desde el lado derecho');
+  await q.selectOption('#mio-partidas', '2-0'); await q.fill('#mio-izq', '600');
   assert.strictEqual(estadosPOST(w2).length, 0, 'sin hacer nada en el intermediario');
   await q.fill('#mio-dcha', '410'); await q.click('#mio-guardar'); await q.waitForSelector('#confirmar:not([hidden])'); await q.click('#confirmar-si');
   await q.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
