@@ -29,7 +29,14 @@ const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
     for (const s of ['#envio-enlace-url', '#envio-enlace-copiar']) { const c = await pg.locator(s).boundingBox(); assert(c.x >= 0 && c.x + c.width <= 320, s + ' se corta a 320 px'); }
     assert.strictEqual(await pg.evaluate(() => document.querySelectorAll('#envio-enlace [style]').length), 0);
     bien('panel: a 320 px no se corta ni desborda, sin style en línea');
+    // aviso del retraso, siempre visible junto al selector (con o sin campeonato elegido)
+    const av = pg.locator('#campeonato-aviso'), tx = (await av.innerText()).replace(/\s+/g, ' ');
+    assert(await av.isVisible() && /par de minutos/.test(tx) && /recarga/i.test(tx) && /(publica|abre|cierra)/.test(tx), 'aviso de que los cambios tardan: ' + tx);
+    assert(await pg.evaluate(() => document.querySelector('#campeonato').nextElementSibling === document.querySelector('#campeonato-aviso')), 'el aviso va justo debajo del selector');
+    const ca = await av.boundingBox(); assert(ca.x >= 0 && ca.x + ca.width <= 320 && await pg.evaluate(() => document.querySelectorAll('#campeonato-aviso [style]').length === 0), 'aviso cortado a 320 px');
+    bien('panel: aviso visible junto al selector de que los cambios pueden tardar un par de minutos y qué hacer, sin cortarse a 320 px');
     await pg.selectOption('#campeonato', ''); assert(await pg.isHidden('#envio-enlace'), 'al quitar el campeonato desaparece');
+    assert(await pg.locator('#campeonato-aviso').isVisible(), 'sin campeonato elegido el aviso sigue');
     bien('panel: sin campeonato elegido, el enlace se esconde');
     await r.cerrar();
   }

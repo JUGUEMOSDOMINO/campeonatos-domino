@@ -541,6 +541,22 @@ const AVISO_NO_COINCIDE = 'Tu resultado no coincide con el de otro jugador de es
     await p9.cerrar(); }
   bien('el resultado va orientado por lados (izquierda primero) venga de quien venga: el lado derecho que gana 2-1 con 700-650 manda J|1-2|650-700 y lo ve como «tu pareja 2, la otra 1»');
 
+  // --- los dos recuadros de tantos: alineados arriba y con el mismo alto, con la etiqueta de una o de dos líneas, a cualquier ancho desde 320 px ---
+  for (const ancho of [320, 340, 360, 390, 430, 480, 600, 1000]) {
+    const wa = await mundo(), pa = await abrirPagina(b, wa, { ancho }); await pa.pg.waitForSelector('#codigo'); await entrar(pa.pg, wa.personas.P1.codigo); await pa.pg.waitForSelector('#form-envio');
+    const caja = (id) => pa.pg.locator(id).boundingBox();
+    for (const etiquetaLarga of [false, true]) {
+      if (etiquetaLarga) await pa.pg.evaluate(() => { document.querySelector('label[for=tantos-otros]').textContent += ' que ha jugado contra la tuya hoy'; });   // fuerza una etiqueta que parte en más líneas
+      const [m, o] = [await caja('#tantos-mios'), await caja('#tantos-otros')];
+      assert(Math.abs(m.height - o.height) < 0.5, `ancho ${ancho}: los recuadros miden distinto (${m.height} y ${o.height})`);
+      const enFila = Math.abs(m.y - o.y) < m.height;   // si no están en la misma fila (una columna), no hay nada que alinear
+      if (enFila) assert(Math.abs(m.y - o.y) < 0.5, `ancho ${ancho}${etiquetaLarga ? ' con etiqueta larga' : ''}: el recuadro de la otra pareja queda ${Math.round(o.y - m.y)} px más abajo`);
+      assert(m.x >= 0 && o.x + o.width <= ancho, `ancho ${ancho}: un recuadro se corta`);
+    }
+    await sinCortes(pa.pg, 'recuadros de tantos a ' + ancho); await pa.cerrar();
+  }
+  bien('los dos recuadros de tantos quedan alineados arriba y con el mismo alto a 320, 340, 360, 390, 430, 480, 600 y 1000 px, también con una etiqueta que parte en más líneas');
+
   await b.close();
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.stack.split('\n').slice(0, 40).join('\n')); process.exit(1); });
