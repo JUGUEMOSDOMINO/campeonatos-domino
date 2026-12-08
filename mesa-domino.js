@@ -1684,6 +1684,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             state.scores = s.scores || { us: 0, them: 0 };
+            state.scoreHistory = Array.isArray(s.scoreHistory) ? s.scoreHistory : new Array();
+            state.memory = s.memory || null;
+            if (!state.memory && window.DominoAI) {
+                state.memory = window.DominoAI.rebuildMemoryFromBoard(state.board);
+            }
+ 
             state.hands = s.hands;
             state.board = s.board || [];
             state.leftEnd = s.leftEnd;
