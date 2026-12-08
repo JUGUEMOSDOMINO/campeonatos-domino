@@ -846,7 +846,18 @@ document.addEventListener('DOMContentLoaded', () => {
         updateScoreboard();
         startNewHand();
     }
-function startNewHand() {
+    function startNewMatch() {
+        clearTimers();
+        assignRandomBots();
+        state.scores = { us: 0, them: 0 };
+        state.scoreHistory = new Array();
+        state.isFirstHand = true;
+        state.startingPlayer = null;
+        updateScoreboard();
+        startNewHand();
+    }
+
+    function startNewHand() {
         clearTimers();
         clearAllThoughts();
         hideSideSelector();
@@ -872,6 +883,7 @@ function startNewHand() {
         state.pendingTileIndex = null;
         state.gameActive = true;
         state.revealHands = false;
+        state.memory = window.DominoAI ? window.DominoAI.createEmptyMemory() : null;
 
         let startDelayMs = 0;
         if (state.isFirstHand) {
@@ -937,7 +949,6 @@ function startNewHand() {
     function hasClosingMove(playerIdx) {
         if (state.board.length < 6) return false;
         const hand = state.hands.at(playerIdx);
-        // Si solo queda 1 ficha en la mano, jugarla es DOMINÓ, nunca cierre
         if (hand.length <= 1) return false;
         for (let i = 0; i < hand.length; i++) {
             const tile = hand.at(i);
@@ -958,6 +969,7 @@ function startNewHand() {
         renderHands();
 
         const p = state.currentTurn;
+        state.turnStartTime = Date.now();
         highlightActivePlayer(p);
         const playableIndices = new Array();
         state.hands.at(p).forEach((t, idx) => {
@@ -988,7 +1000,7 @@ function startNewHand() {
                     setLog(`Única jugada posible (${onlyTile.a}|${onlyTile.b})...`);
                     state.botTimeout = setTimeout(() => {
                         if (state.gameActive && state.currentTurn === 0) {
-                            playTile(0, onlyIdx, validSides.at(0));
+                            playTile(0, onlyIdx, validSides.at(0), 'fast');
                         }
                     }, 2900);
                 } else {
