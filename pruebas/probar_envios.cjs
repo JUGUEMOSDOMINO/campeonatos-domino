@@ -40,12 +40,15 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   for (const [p, a, b] of [['3-0', 1, 1], ['2-2', 1, 1], ['2-1', -1, 1], ['2-1', 1.5, 1], ['2-1', 10000, 1], ['2-1', '5', 1], [undefined, 1, 1]]) assert.strictEqual(E.resultado(p, a, b), null, [p, a, b].join());
   for (const t of ['J|3-0|1-1', 'J|2-1|1', 'J|2-1|1-1 ', 'j|2-1|1-1', 'J|2-1|12345-1', '', null]) assert.strictEqual(E.leerResultado(t), null, String(t));
   bien('resultado canónico J|partidas|tantos: solo 2-0, 2-1, 1-2 y 0-2; lo demás, null');
-  // M6: la pareja que gana, de 0 a 899 tantos; la que pierde, de 0 a 898 (lo máximo posible en un 2-1). Vale para resultado() y para leerResultado().
-  for (const [p, a, b, esperado] of [['2-1', 899, 898, 'J|2-1|899-898'], ['2-0', 899, 0, 'J|2-0|899-0'], ['2-0', 0, 898, 'J|2-0|0-898'], ['1-2', 898, 899, 'J|1-2|898-899'], ['0-2', 0, 899, 'J|0-2|0-899'], ['2-1', 0, 0, 'J|2-1|0-0']]) assert.strictEqual(E.resultado(p, a, b), esperado, [p, a, b].join());
-  for (const [p, a, b] of [['2-1', 900, 898], ['2-1', 899, 899], ['2-1', 9999, 0], ['2-1', 0, 9999], ['2-0', 9999, 9999], ['1-2', 899, 898], ['1-2', 898, 900], ['0-2', 899, 0], ['0-2', 0, 900]]) assert.strictEqual(E.resultado(p, a, b), null, 'fuera de la cota: ' + [p, a, b].join());
-  for (const [t, esperado] of [['J|2-1|899-898', { partidas: [2, 1], tantos: [899, 898] }], ['J|1-2|898-899', { partidas: [1, 2], tantos: [898, 899] }], ['J|2-1|0899-0898', { partidas: [2, 1], tantos: [899, 898] }]]) assert.deepStrictEqual(E.leerResultado(t), esperado, t);   // CANONICO sigue admitiendo ceros a la izquierda
+  // M6: la pareja que gana, de 300 a 899 tantos (300 es la no comparecencia, 2-0); la que pierde, de 0 a 898 (lo máximo posible en un 2-1). Lo comprueba resultado(), que es lo que usan la pantalla del jugador y el panel al escribir.
+  // leerResultado() sigue aceptando de 0 a 899 / 0 a 898: lo que ya está en el servidor se sigue leyendo como hasta ahora.
+  for (const [p, a, b, esperado] of [['2-1', 899, 898, 'J|2-1|899-898'], ['2-0', 899, 0, 'J|2-0|899-0'], ['2-0', 300, 898, 'J|2-0|300-898'], ['1-2', 898, 899, 'J|1-2|898-899'], ['0-2', 0, 899, 'J|0-2|0-899'], ['2-0', 300, 0, 'J|2-0|300-0'], ['2-1', 300, 898, 'J|2-1|300-898']]) assert.strictEqual(E.resultado(p, a, b), esperado, [p, a, b].join());
+  for (const [p, a, b] of [['2-1', 900, 898], ['2-1', 899, 899], ['2-1', 9999, 0], ['2-1', 0, 9999], ['2-0', 9999, 9999], ['1-2', 899, 898], ['1-2', 898, 900], ['0-2', 899, 0], ['0-2', 0, 900], ['2-0', 299, 0], ['2-1', 0, 0], ['2-1', 100, 50], ['1-2', 50, 299], ['0-2', 0, 0]]) assert.strictEqual(E.resultado(p, a, b), null, 'fuera de la cota: ' + [p, a, b].join());
+  for (const [t, esperado] of [['J|2-1|899-898', { partidas: [2, 1], tantos: [899, 898] }], ['J|1-2|898-899', { partidas: [1, 2], tantos: [898, 899] }], ['J|2-1|0899-0898', { partidas: [2, 1], tantos: [899, 898] }], ['J|2-1|100-50', { partidas: [2, 1], tantos: [100, 50] }]]) assert.deepStrictEqual(E.leerResultado(t), esperado, t);   // CANONICO sigue admitiendo ceros a la izquierda
   for (const t of ['J|2-1|900-0', 'J|2-1|899-899', 'J|2-1|9999-0', 'J|1-2|0-9999', 'J|1-2|899-898', 'J|0-2|0-900']) assert.strictEqual(E.leerResultado(t), null, 'fuera de la cota: ' + t);
-  bien('tantos con cota: la pareja ganadora de 0 a 899 y la perdedora de 0 a 898 (899-898 en un 2-1 pasa; 900, 899 en la perdedora y 9999 no), en resultado() y en leerResultado()');
+  bien('tantos con cota: la pareja ganadora de 300 a 899 y la perdedora de 0 a 898 en resultado() (300-0 y 899-898 pasan; 299 en la ganadora, 900, 899 en la perdedora y 9999 no); leerResultado() sigue leyendo de 0 a 899 / 0 a 898');
+
+  assert.strictEqual(E.TEXTO_TANTOS, 'Resultado incorrecto. La pareja ganadora puede tener de 300 a 899 tantos y la que pierde de 0 a 898 tantos.', 'el texto exacto sale de un solo sitio, para la pantalla y el panel');
 
   // --- marca y sobre ---
   // K_env es una clave ALEATORIA por campeonato (datos/<id>/envios.json), no sale de la clave de la web: aquí, 32 bytes al azar.

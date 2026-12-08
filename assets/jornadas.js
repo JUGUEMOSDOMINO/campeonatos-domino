@@ -195,7 +195,7 @@
     const guardar = el('button', { type: 'button', id: 'mio-guardar', class: 'boton principal chico' }, 'Guardar mi resultado');
     guardar.addEventListener('click', () => trabajar(async () => {
       const res = sel.value === 'NO-JUGADA' ? 'NO-JUGADA' : raiz.Envios.resultado(sel.value, izq.value === '' ? NaN : +izq.value, dcha.value === '' ? NaN : +dcha.value);
-      if (!res) return mensaje('Esos números no valen. La pareja que gana puede tener de 0 a 899 tantos y la que pierde, de 0 a 898.', true);
+      if (!res) return mensaje(raiz.Envios.TEXTO_TANTOS, true);
       const hay = f.juicio ? f.juicio.envios.filter((e) => !e.anterior && e.lado).length : 0;
       const si = await ctx.confirmar(`Vas a escribir tú el resultado de esta mesa: ${leible(res, f.mesa)}.${hay ? ` Los ${hay} envíos de los jugadores se descartan (verán «Lo ha corregido la mesa de control»).` : ''} El resultado va al bloque para pegar en el Excel.`, '', 'Sí, escribirlo');
       if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res), (plan) => { mioDe(plan.j)[clave(f)] = res; });
