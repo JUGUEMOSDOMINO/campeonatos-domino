@@ -704,3 +704,85 @@ th { color: #ffd966; }
         height: 2.3px;
     }
 }
+/* === HOJA DE ANOTACIÓN CLÁSICA DE DOMINÓ === */
+.scoresheet-paper {
+    background: #fdfbf7;
+    color: #1b2a4a;
+    border-radius: 6px;
+    padding: 12px 14px 10px;
+    margin: 10px auto 12px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    border: 1px solid #d8d2c5;
+    font-family: 'Georgia', 'Times New Roman', serif;
+    max-width: 340px;
+}
+
+.scoresheet-header {
+    display: flex;
+    border-bottom: 2px solid #2b4c7e;
+    padding-bottom: 6px;
+    font-weight: 700;
+    font-size: 1.05rem;
+    font-style: italic;
+    color: #16325c;
+}
+
+.scoresheet-body {
+    min-height: 110px;
+    max-height: 190px;
+    overflow-y: auto;
+    background-image: repeating-linear-gradient(
+        to bottom,
+        transparent,
+        transparent 27px,
+        rgba(43, 76, 126, 0.14) 28px
+    );
+}
+
+.scoresheet-row {
+    display: flex;
+    height: 28px;
+    align-items: center;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.scoresheet-row.latest {
+    color: #0b4f2c;
+    font-weight: 700;
+}
+
+.scoresheet-col {
+    flex: 1;
+    text-align: center;
+    padding: 0 6px;
+}
+
+.scoresheet-col.left {
+    border-right: 2px solid #2b4c7e;
+}
+
+.scoresheet-footer-note {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px dashed #9aa7b8;
+    text-align: center;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: #16325c;
+}
+
+.scoresheet-hands-recap {
+    text-align: left;
+    font-size: 0.82rem;
+    background: rgba(0, 0, 0, 0.22);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-top: 6px;
+    line-height: 1.45;
+}
+
+.scoresheet-hand-line span {
+    opacity: 0.85;
+}
