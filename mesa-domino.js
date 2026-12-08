@@ -1161,28 +1161,42 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // === FIN BLOQUE 3B ===
 // === INICIO BLOQUE 4A ===
-        // === INICIO PLAYTILE (CON CIERRE INMEDIATO) ===
-    function playTile(playerIdx, tileIndex, side) {
+            // === INICIO PLAYTILE (CON MEMORIA TÁCTICA Y CIERRE INMEDIATO) ===
+    function playTile(playerIdx, tileIndex, side, explicitThought = null) {
         clearTimers();
         hideSideSelector();
         dom.btnPass.classList.add('hidden');
+
+        let thoughtType = explicitThought;
+        if (!thoughtType) {
+            const elapsedSec = (Date.now() - (state.turnStartTime || Date.now())) / 1000;
+            if (elapsedSec < 4.5) thoughtType = 'fast';
+            else if (elapsedSec <= 10.5) thoughtType = 'normal';
+            else thoughtType = 'long';
+        }
+
+        const prevLeft = state.leftEnd;
+        const prevRight = state.rightEnd;
 
         const removed = state.hands.at(playerIdx).splice(tileIndex, 1);
         const tile = removed.at(0);
         const dbl = isDouble(tile);
 
+        let cutSuit = null;
+        let openedSuit = null;
+
         if (state.board.length === 0 || side === 'center') {
             const minV = Math.min(tile.a, tile.b);
             const maxV = Math.max(tile.a, tile.b);
-            // Jugador 0 (Abajo) y Rival 3 (Izquierda) -> punta menor en left (Abajo/Izquierda)
-            // Rival 1 (Derecha) y Compañero 2 (Arriba) -> punta menor en right (Derecha/Arriba)
             const minorOnLeft = (playerIdx === 2 || playerIdx === 3);
             const cLeft = minorOnLeft ? minV : maxV;
             const cRight = minorOnLeft ? maxV : minV;
             state.board.push({ left: cLeft, right: cRight, isDouble: dbl, isCenter: true });
             state.leftEnd = cLeft;
             state.rightEnd = cRight;
+            openedSuit = dbl ? tile.a : maxV;
         } else if (side === 'left') {
+            cutSuit = prevLeft;
             if (tile.b === state.leftEnd) {
                 state.board.unshift({ left: tile.a, right: tile.b, isDouble: dbl });
                 state.leftEnd = tile.a;
@@ -1190,7 +1204,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.board.unshift({ left: tile.b, right: tile.a, isDouble: dbl });
                 state.leftEnd = tile.b;
             }
+            openedSuit = state.leftEnd;
         } else if (side === 'right') {
+            cutSuit = prevRight;
             if (tile.a === state.rightEnd) {
                 state.board.push({ left: tile.a, right: tile.b, isDouble: dbl });
                 state.rightEnd = tile.b;
@@ -1198,6 +1214,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.board.push({ left: tile.b, right: tile.a, isDouble: dbl });
                 state.rightEnd = tile.a;
             }
+            openedSuit = state.rightEnd;
+        }
+
+        if (window.DominoAI) {
+            window.DominoAI.recordMove(state, {
+                playerIdx,
+                tile,
+                side,
+                cutSuit,
+                openedSuit,
+                thoughtType
+            });
         }
 
         sound.clack();
@@ -1233,12 +1261,17 @@ document.addEventListener('DOMContentLoaded', () => {
         state.currentTurn = (state.currentTurn + 1) % 4;
         beginTurn();
     }
-    // === FIN PLAYTILE (CON CIERRE INMEDIATO) ===
+   
+     // === FIN PLAYTILE (CON MEMORIA TÁCTICA Y CIERRE INMEDIATO) ===
 
     function passTurn(playerIdx, byTimeout) {
         clearTimers();
         hideSideSelector();
         dom.btnPass.classList.add('hidden');
+
+        if (window.DominoAI) {
+            window.DominoAI.recordPass(state, playerIdx);
+        }
 
         sound.pass();
         state.consecutivePasses++;
@@ -1255,35 +1288,46 @@ document.addEventListener('DOMContentLoaded', () => {
         beginTurn();
     }
 
-       function formatHandRowHtml(label, hand) {
-        const tilesStr = hand.length === 0
-            ? 'Dominó (sin fichas)'
-            : hand.map(t => `${t.a}|${t.b}`).join(' · ');
-        const pts = handPoints(hand);
-        return `
-            <div class="summary-player-row">
-                <div>
-                    <strong>${escapeHtml(label)}</strong>
-                    <div class="summary-tiles-list">${tilesStr}</div>
-                </div>
-                <span class="summary-pts-pill">${pts} pts</span>
-            </div>`;
-    }
+       
+       // === HOJA DE ANOTACIÓN CLÁSICA DE DOMINÓ ===
+    function buildSummaryHtml(footerMessage) {
+        const rowsHtml = state.scoreHistory.map((entry, idx) => {
+            const isLast = idx === state.scoreHistory.length - 1;
+            const rowClass = isLast ? 'scoresheet-row latest' : 'scoresheet-row';
+            const usCell = entry.usGained > 0 ? `${entry.usGained} - ${entry.usTotal}` : '';
+            const themCell = entry.themGained > 0 ? `${entry.themGained} - ${entry.themTotal}` : '';
+            const tieCell = (entry.usGained === 0 && entry.themGained === 0) ? '0 (Empate)' : '';
+            return `
+                <div class="${rowClass}">
+                    <div class="scoresheet-col left">${tieCell || usCell}</div>
+                    <div class="scoresheet-col right">${tieCell ? '' : themCell}</div>
+                </div>`;
+        }).join('');
 
-    function buildSummaryHtml(headline) {
-        const ptsUs = handPoints(state.hands.at(0)) + handPoints(state.hands.at(2));
-        const ptsThem = handPoints(state.hands.at(1)) + handPoints(state.hands.at(3));
+        const formatTiles = (idx) => {
+            const h = state.hands.at(idx);
+            const label = escapeHtml(getPlayerLabel(idx));
+            const pts = handPoints(h);
+            const list = h.length === 0 ? 'Dominó' : h.map(t => `${t.a}|${t.b}`).join(' · ');
+            return `<div class="scoresheet-hand-line"><strong>${label}:</strong> ${list} <span>(${pts})</span></div>`;
+        };
+
         return `
-            <div class="summary-headline">${headline}</div>
-            <div class="summary-pair-card us-card">
-                <div class="summary-pair-title">Nosotros · ${ptsUs} pts en mano</div>
-                ${formatHandRowHtml(state.userName, state.hands.at(0))}
-                ${formatHandRowHtml(PLAYER_NAMES.at(2), state.hands.at(2))}
+            <div class="scoresheet-paper">
+                <div class="scoresheet-header">
+                    <div class="scoresheet-col left">Nosotros</div>
+                    <div class="scoresheet-col right">Ellos</div>
+                </div>
+                <div class="scoresheet-body">
+                    ${rowsHtml}
+                </div>
+                <div class="scoresheet-footer-note">${footerMessage}</div>
             </div>
-            <div class="summary-pair-card them-card">
-                <div class="summary-pair-title">Rivales · ${ptsThem} pts en mano</div>
-                ${formatHandRowHtml(PLAYER_NAMES.at(1), state.hands.at(1))}
-                ${formatHandRowHtml(PLAYER_NAMES.at(3), state.hands.at(3))}
+            <div class="scoresheet-hands-recap">
+                ${formatTiles(0)}
+                ${formatTiles(2)}
+                ${formatTiles(1)}
+                ${formatTiles(3)}
             </div>`;
     }
 
@@ -1297,24 +1341,36 @@ document.addEventListener('DOMContentLoaded', () => {
         const totalGained = pointsUsRemaining + pointsThemRemaining;
 
         let title = '';
-        let summaryHtml = '';
+        let footerMsg = '';
 
         if (usWon) {
             state.scores.us += totalGained;
+            state.scoreHistory.push({
+                usGained: totalGained,
+                usTotal: state.scores.us,
+                themGained: 0,
+                themTotal: state.scores.them
+            });
             if (state.scores.us < TARGET_SCORE) sound.handEnd();
             title = `🎉 ¡DOMINÓ de ${getPlayerLabel(winnerIdx)}!`;
-            summaryHtml = buildSummaryHtml(`Nosotros ganamos la mano y sumamos <strong>+${totalGained} tantos</strong>.`);
+            footerMsg = `¡¡¡Dominada!!! ¡¡¡Ganamos +${totalGained}!!! (${state.scores.us} a ${state.scores.them})`;
             setLog(`¡DOMINÓ de ${getPlayerLabel(winnerIdx)}! Nosotros sumamos +${totalGained} puntos.`);
         } else {
             state.scores.them += totalGained;
+            state.scoreHistory.push({
+                usGained: 0,
+                usTotal: state.scores.us,
+                themGained: totalGained,
+                themTotal: state.scores.them
+            });
             if (state.scores.them < TARGET_SCORE) sound.handEnd();
             title = `😔 ¡DOMINÓ de ${getPlayerLabel(winnerIdx)}!`;
-            summaryHtml = buildSummaryHtml(`Los rivales ganan la mano y suman <strong>+${totalGained} tantos</strong>.`);
+            footerMsg = `Dominada rival (+${totalGained}) · (${state.scores.us} a ${state.scores.them})`;
             setLog(`¡DOMINÓ de ${getPlayerLabel(winnerIdx)}! Rivales suman +${totalGained} puntos.`);
         }
 
         updateScoreboard();
-        showHandSummaryModal(title, summaryHtml);
+        showHandSummaryModal(title, buildSummaryHtml(footerMsg));
     }
 
     function handleHandClosed() {
@@ -1325,26 +1381,44 @@ document.addEventListener('DOMContentLoaded', () => {
         const totalPoints = ptsUs + ptsThem;
 
         let title = '🔒 ¡MANO CERRADA (TRANCA)!';
-        let summaryHtml = '';
+        let footerMsg = '';
 
         if (ptsUs < ptsThem) {
             state.scores.us += totalPoints;
+            state.scoreHistory.push({
+                usGained: totalPoints,
+                usTotal: state.scores.us,
+                themGained: 0,
+                themTotal: state.scores.them
+            });
             if (state.scores.us < TARGET_SCORE) sound.handEnd();
-            summaryHtml = buildSummaryHtml(`¡Ganamos el cierre! Nosotros (<strong>${ptsUs} pts</strong>) tenemos menos puntos que Rivales (${ptsThem} pts) y sumamos <strong>+${totalPoints} tantos</strong>.`);
+            footerMsg = `¡¡¡Trancada (${ptsUs} vs ${ptsThem}) y ganamos +${totalPoints}!!! (${state.scores.us} a ${state.scores.them})`;
             setLog(`¡CIERRE! Nosotros (${ptsUs} pts) ganamos a Rivales (${ptsThem} pts). +${totalPoints} puntos.`);
         } else if (ptsThem < ptsUs) {
             state.scores.them += totalPoints;
+            state.scoreHistory.push({
+                usGained: 0,
+                usTotal: state.scores.us,
+                themGained: totalPoints,
+                themTotal: state.scores.them
+            });
             if (state.scores.them < TARGET_SCORE) sound.handEnd();
-            summaryHtml = buildSummaryHtml(`Rivales ganan el cierre (<strong>${ptsThem} pts</strong> frente a ${ptsUs} pts nuestros) y suman <strong>+${totalPoints} tantos</strong>.`);
+            footerMsg = `Trancada rival (${ptsThem} vs ${ptsUs}) · Suman +${totalPoints} (${state.scores.us} a ${state.scores.them})`;
             setLog(`¡CIERRE! Rivales (${ptsThem} pts) ganan a Nosotros (${ptsUs} pts). +${totalPoints} puntos.`);
         } else {
+            state.scoreHistory.push({
+                usGained: 0,
+                usTotal: state.scores.us,
+                themGained: 0,
+                themTotal: state.scores.them
+            });
             sound.handEnd();
-            summaryHtml = buildSummaryHtml(`¡Cierre empatado a <strong>${ptsUs} puntos</strong>! Nadie suma tantos y corre el turno de salida.`);
+            footerMsg = `Trancada empatada a ${ptsUs} pts · Corre mano (${state.scores.us} a ${state.scores.them})`;
             setLog(`¡CIERRE EMPATADO a ${ptsUs} puntos! Nadie suma y corre mano.`);
         }
 
         updateScoreboard();
-        showHandSummaryModal(title, summaryHtml);
+        showHandSummaryModal(title, buildSummaryHtml(footerMsg));
     }
 
     function showHandSummaryModal(title, summaryHtml) {
