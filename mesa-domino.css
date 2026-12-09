@@ -786,3 +786,14 @@ th { color: #ffd966; }
 .scoresheet-hand-line span {
     opacity: 0.85;
 }
+#btn-exit-to-menu {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    padding: 11px 16px;
+    font-size: 0.95rem;
+}
+
+#btn-exit-to-menu.hidden {
+    display: none;
+}
