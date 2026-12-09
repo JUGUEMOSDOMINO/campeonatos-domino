@@ -1,5 +1,6 @@
-// === MOTOR ESTRATÉGICO EXPERTO DE DOMINÓ POR PAREJAS (NORMATIVA FED) ===
-// Basado en "JUGUEMOS DOMINÓ" (Jesús Eduardo Elián Campos, 2024)
+// === MOTOR ESTRATÉGICO DE CAMPEONATO FED (NIVEL MAESTRO) ===
+// Incluye: Inferencia exacta de manos, Simulación a 2 turnos, Protección contra cierre rival,
+// Detección de Dominó Forzado con Doble de Puerta, Sistema Combinado FED, Martínez y Zaibert.
 window.DominoAI = (function () {
     'use strict';
 
@@ -76,7 +77,6 @@ window.DominoAI = (function () {
             mem.doublesPlayed[tile.a] = true;
         }
 
-        // Sistema Combinado FED: cortar sin pensada previa (fast) indica fallo en cutSuit
         if (cutSuit !== null && thoughtType === 'fast' && !isDouble(tile)) {
             mem.voids[playerIdx][cutSuit] = true;
         }
@@ -103,6 +103,32 @@ window.DominoAI = (function () {
         }
     }
 
+    function getUnknownTiles(state, botIdx, extraPlayedTile = null) {
+        const hand = state.hands.at(botIdx);
+        const playedSet = new Set();
+        state.board.forEach(b => {
+            playedSet.add(`${Math.min(b.left, b.right)}:${Math.max(b.left, b.right)}`);
+        });
+        if (extraPlayedTile) {
+            playedSet.add(`${Math.min(extraPlayedTile.a, extraPlayedTile.b)}:${Math.max(extraPlayedTile.a, extraPlayedTile.b)}`);
+        }
+
+        const mySet = new Set();
+        hand.forEach(t => {
+            mySet.add(`${Math.min(t.a, t.b)}:${Math.max(t.a, t.b)}`);
+        });
+
+        const unknown = [];
+        for (let i = 0; i <= 6; i++) {
+            for (let j = i; j <= 6; j++) {
+                const key = `${i}:${j}`;
+                if (!playedSet.has(key) && !mySet.has(key)) {
+                    unknown.push({ a: i, b: j, pts: i + j });
+                }
+            }
+        }
+        return unknown;
+    }
     // Cálculo matemático exacto de cierre (Juguemos Dominó, págs. 39-40)
     function evaluateExactClose(state, botIdx, tile) {
         const hand = state.hands.at(botIdx);
@@ -111,44 +137,22 @@ window.DominoAI = (function () {
         if (partnerCount === 0) return { shouldClose: true, margin: 99 };
 
         let boardPoints = 0;
-        const playedSet = new Set();
         state.board.forEach(b => {
             boardPoints += (b.left + b.right);
-            const lo = Math.min(b.left, b.right);
-            const hi = Math.max(b.left, b.right);
-            playedSet.add(`${lo}:${hi}`);
         });
-
-        const cLo = Math.min(tile.a, tile.b);
-        const cHi = Math.max(tile.a, tile.b);
-        playedSet.add(`${cLo}:${cHi}`);
 
         const totalTablePoints = boardPoints + tileWeight(tile);
         const unplayedTotal = 168 - totalTablePoints;
         const tieLimit = unplayedTotal / 2;
         const myRemainingPoints = handPoints(hand) - tileWeight(tile);
 
-        const mySet = new Set();
-        hand.forEach(t => {
-            const lo = Math.min(t.a, t.b);
-            const hi = Math.max(t.a, t.b);
-            mySet.add(`${lo}:${hi}`);
-        });
-
         const mem = state.memory || createEmptyMemory();
         const partnerVoids = mem.voids.at(partnerIdx);
+        const unknown = getUnknownTiles(state, botIdx, tile);
 
-        const candidateTilesForPartner = [];
-        for (let i = 0; i <= 6; i++) {
-            for (let j = i; j <= 6; j++) {
-                const key = `${i}:${j}`;
-                if (playedSet.has(key) || mySet.has(key)) continue;
-                if (partnerVoids.at(i) || partnerVoids.at(j)) continue;
-                candidateTilesForPartner.push({ a: i, b: j, pts: i + j });
-            }
-        }
-
-        // Suposición conservadora del libro: asignar al compañero las fichas más altas posibles
+        const candidateTilesForPartner = unknown.filter(
+            t => !partnerVoids.at(t.a) && !partnerVoids.at(t.b)
+        );
         candidateTilesForPartner.sort((x, y) => y.pts - x.pts);
 
         let estimatedPartnerPoints = 0;
@@ -165,6 +169,93 @@ window.DominoAI = (function () {
         const shouldClose = margin > 0 || (margin === 0 && myRemainingPoints >= 18);
 
         return { shouldClose, margin };
+    }
+
+    function simulateAfterMove(state, move) {
+        const { tile, side } = move;
+        let newLeft = state.leftEnd;
+        let newRight = state.rightEnd;
+
+        if (state.board.length === 0 || side === 'center') {
+            newLeft = Math.min(tile.a, tile.b);
+            newRight = Math.max(tile.a, tile.b);
+        } else if (side === 'left') {
+            newLeft = (tile.b === state.leftEnd) ? tile.a : tile.b;
+        } else if (side === 'right') {
+            newRight = (tile.a === state.rightEnd) ? tile.b : tile.a;
+        }
+
+        const suitCountsAfter = new Array(7).fill(0);
+        state.board.forEach(b => {
+            suitCountsAfter[b.left]++;
+            if (b.left !== b.right) suitCountsAfter[b.right]++;
+        });
+        suitCountsAfter[tile.a]++;
+        if (tile.a !== tile.b) suitCountsAfter[tile.b]++;
+
+        return { newLeft, newRight, suitCountsAfter };
+    }
+
+    // Evalúa el peligro real de que un rival cierre la mano tras esta jugada
+    function evaluateRivalCloseDanger(state, botIdx, move) {
+        if (state.board.length < 5) return 0;
+        const sim = simulateAfterMove(state, move);
+        const { newLeft, newRight, suitCountsAfter } = sim;
+
+        const leftRivalIdx = (botIdx + 1) % 4;
+        const rightRivalIdx = (botIdx + 3) % 4;
+        const mem = state.memory || createEmptyMemory();
+        const unknown = getUnknownTiles(state, botIdx, move.tile);
+
+        let maxDanger = 0;
+
+        unknown.forEach(ut => {
+            const canCloseToRight = ((ut.a === newLeft && ut.b === newRight) || (ut.b === newLeft && ut.a === newRight)) &&
+                suitCountsAfter[newRight] >= 6;
+            const canCloseToLeft = ((ut.a === newRight && ut.b === newLeft) || (ut.b === newRight && ut.a === newLeft)) &&
+                suitCountsAfter[newLeft] >= 6;
+
+            if (canCloseToRight || canCloseToLeft) {
+                const pieCanHaveIt = !mem.voids.at(leftRivalIdx).at(ut.a) && !mem.voids.at(leftRivalIdx).at(ut.b);
+                const otherRivalCanHaveIt = !mem.voids.at(rightRivalIdx).at(ut.a) && !mem.voids.at(rightRivalIdx).at(ut.b);
+
+                if (pieCanHaveIt) {
+                    maxDanger = Math.max(maxDanger, 380);
+                } else if (otherRivalCanHaveIt) {
+                    maxDanger = Math.max(maxDanger, 180);
+                }
+            }
+        });
+
+        return maxDanger;
+    }
+
+    // Detecta si con 2 fichas (Doble de puerta + Mixta), jugar la mixta primero fuerza Dominó en la siguiente vuelta
+    function isForcedTwoStepDomino(state, botIdx, move) {
+        const hand = state.hands.at(botIdx);
+        if (hand.length !== 2) return false;
+
+        const chosen = move.tile;
+        const otherTile = hand.at(move.idx === 0 ? 1 : 0);
+
+        if (isDouble(chosen) || !isDouble(otherTile)) return false;
+
+        const doorSuit = otherTile.a;
+        const sim = simulateAfterMove(state, move);
+
+        if (sim.newLeft !== doorSuit || sim.newRight !== doorSuit) return false;
+
+        const totalAccounted = sim.suitCountsAfter[doorSuit] + 1;
+        if (totalAccounted >= 7) {
+            return true;
+        }
+
+        const mem = state.memory || createEmptyMemory();
+        const allOthersVoid = [0, 1, 2, 3]
+            .filter(p => p !== botIdx)
+            .every(p => mem.voids.at(p).at(doorSuit));
+
+        return totalAccounted >= 6 && allOthersVoid;
     }
     function decideBotMove(state, botIdx, validMoves, possibleClose, isClosingPlayFn) {
         const hand = state.hands.at(botIdx);
@@ -204,7 +295,6 @@ window.DominoAI = (function () {
                 if (dbl) {
                     if (countA >= 2) {
                         score += 50 + (suit * 5) + (countA * 12);
-                        // Desempate E. Martínez entre dobles adyacentes según menor riesgo de fallo
                         const adjSuit = suit > 0 ? suit - 1 : suit + 1;
                         const hasAdjDouble = hand.some(t => isDouble(t) && t.a === adjSuit);
                         if (hasAdjDouble) {
@@ -216,7 +306,6 @@ window.DominoAI = (function () {
                             score += companionSupport * 4;
                         }
                     } else {
-                        // Evitar salir en falso con 0:0 o 1:1 si se llevan más de 42 puntos
                         if ((suit === 0 || suit === 1) && totalHandPts > 42) {
                             score -= 60;
                         } else {
@@ -235,7 +324,8 @@ window.DominoAI = (function () {
                 }
                 return;
             }
-            // CASO B: DESARROLLO DE LA MANO (10 Principios de Zaibert)
+
+            // CASO B: DESARROLLO DE LA MANO (Nivel Campeonato FED)
             const cutSuit = (side === 'left') ? state.leftEnd : state.rightEnd;
             const openedSuit = (tile.a === cutSuit) ? tile.b : tile.a;
             const currentEndOwner = (side === 'left') ? mem.leftOwner : mem.rightOwner;
@@ -247,59 +337,102 @@ window.DominoAI = (function () {
             const remainingOpenedInMyHand = suitCounts.at(openedSuit) - (dbl ? 0 : 1);
             const totalUnplayedOfOpened = 7 - mem.playedCount.at(openedSuit) - suitCounts.at(openedSuit);
 
-            // 1. Dominó inmediato
+            // 1. Dominó inmediato (última ficha)
             if (hand.length === 1) {
                 score += 5000;
             }
 
-            // 2. Evaluación exacta de Cierre (Tranca)
+            // 2. Dominó forzado en 2 tiempos con Doble de Puerta (cuadrar primero, acostar doble después)
+            if (hand.length === 2 && isForcedTwoStepDomino(state, botIdx, move)) {
+                score += 2500;
+            }
+
+            // 3. Evaluación exacta de Cierre propio (Tranca)
             if (hand.length > 1 && isClosingPlayFn(tile, side)) {
                 const closeEval = evaluateExactClose(state, botIdx, tile);
                 if (closeEval.shouldClose) {
-                    score += 350 + (closeEval.margin * 8);
+                    score += 400 + (closeEval.margin * 10);
                 } else {
-                    score -= 450;
+                    score -= 550;
                 }
             }
 
-            // 3. Gestión de Dobles
+            // 4. Protección contra cierre rival inmediato ("Simulación a 2 turnos")
+            const rivalCloseDanger = evaluateRivalCloseDanger(state, botIdx, move);
+            if (rivalCloseDanger > 0) {
+                score -= rivalCloseDanger;
+            }
+
+            // 5. Gestión inteligente de Dobles (no acostarse a ciegas si hay peligro o conviene esperar)
             if (dbl) {
-                score += 24 + (tile.a * 3.5);
-                if (remainingCutInMyHand >= 1) {
-                    score += 10;
+                if (hand.length === 2 && totalUnplayedOfOpened === 0) {
+                    score -= 180;
+                } else {
+                    score += 22 + (tile.a * 3.5);
+                    if (remainingCutInMyHand >= 1) {
+                        score += 10;
+                    }
+                    if (tile.a >= 4 && suitCounts.at(tile.a) >= 4) {
+                        score += 24;
+                    }
                 }
-                if (tile.a >= 4 && suitCounts.at(tile.a) >= 4) {
-                    score += 22;
+            }
+            // 5B. Gestión de Puertas / Cabezas Firmes (descargar la mayor cuando ambas son puerta o comparten número)
+            const unplayedLeftEnd = 7 - mem.playedCount.at(state.leftEnd) - suitCounts.at(state.leftEnd);
+            const unplayedRightEnd = 7 - mem.playedCount.at(state.rightEnd) - suitCounts.at(state.rightEnd);
+            const leftLockedByMe = (unplayedLeftEnd === 0 && suitCounts.at(state.leftEnd) >= 1);
+            const rightLockedByMe = (unplayedRightEnd === 0 && suitCounts.at(state.rightEnd) >= 1);
+            const cutEndLockedByMe = (side === 'left') ? leftLockedByMe : rightLockedByMe;
+            const otherEndLockedByMe = (side === 'left') ? rightLockedByMe : leftLockedByMe;
+
+            const siblingMovesSameSuit = validMoves.filter(m =>
+                m.idx !== move.idx &&
+                (m.tile.a === tile.a || m.tile.a === tile.b || m.tile.b === tile.a || m.tile.b === tile.b)
+            );
+
+            if (leftLockedByMe && rightLockedByMe) {
+                score += pts * 15;
+                if (dbl) score += 25;
+            } else if (cutEndLockedByMe) {
+                if (suitCounts.at(cutSuit) >= 2) {
+                    score += pts * 15;
+                } else if (!otherEndLockedByMe && hand.length > 2) {
+                    score -= 22;
+                }
+            } else if (siblingMovesSameSuit.length > 0 && state.leftEnd === state.rightEnd) {
+                const maxSiblingPts = Math.max(...siblingMovesSameSuit.map(m => tileWeight(m.tile)));
+                if (pts > maxSiblingPts && totalUnplayedOfOpened === 0) {
+                    score += (pts - maxSiblingPts) * 10;
                 }
             }
 
-            // 4. Apoyo al compañero vs. Corte al rival
+            // 6. Apoyo al compañero vs. Corte al rival
             if (currentEndOwner === partnerIdx) {
                 if (currentEndThought === 'long') {
                     if (remainingOpenedInMyHand >= 2) {
-                        score += 22;
+                        score += 24;
                     }
                 } else {
                     if (!dbl && remainingCutInMyHand <= 1 && remainingOpenedInMyHand < 3) {
-                        score -= 24;
-                    } else if (dbl) {
+                        score -= 26;
+                    } else if (dbl && rivalCloseDanger === 0) {
                         score += 20;
                     }
                 }
             } else if (currentEndOwner === leftRivalIdx || currentEndOwner === rightRivalIdx) {
-                score += 18;
+                score += 20;
                 if (mem.startingSuit !== null && cutSuit === mem.startingSuit && openedSuit > mem.startingSuit) {
                     score += 14;
                 }
             }
 
-            // 5. Repetir palos iniciados por el compañero o dar palos por debajo de su salida
+            // 7. Repetir palos iniciados por el compañero o dar palos por debajo de su salida
             if (!dbl) {
                 const partnerLikedOpened = mem.moves.some(m =>
                     m.player === partnerIdx && m.openedSuit === openedSuit && m.thought !== 'long'
                 );
                 if (partnerLikedOpened && remainingOpenedInMyHand >= 1) {
-                    score += 26;
+                    score += 28;
                 }
 
                 if (state.startingPlayer === partnerIdx && mem.startingSuit !== null &&
@@ -313,46 +446,46 @@ window.DominoAI = (function () {
                 }
             }
 
-            // 6. Fuerza en el palo que queda abierto y control de "Puerta"
+            // 8. Fuerza en el palo que queda abierto y control de "Puerta"
             score += remainingOpenedInMyHand * 9;
-            if (totalUnplayedOfOpened === 0 && remainingOpenedInMyHand >= 1) {
-                score += 28;
+            if (totalUnplayedOfOpened === 0 && remainingOpenedInMyHand >= 1 && hand.length > 2) {
+                score += 26;
             }
 
-            // 7. Ahorcar (ahogar) dobles altos en manos rivales
+            // 9. Ahorcar (ahogar) dobles altos en manos rivales
             if (!dbl && openedSuit >= 4 && !mem.doublesPlayed.at(openedSuit)) {
                 if (totalUnplayedOfOpened === 1 && mem.voids.at(partnerIdx).at(openedSuit)) {
-                    score += 34;
+                    score += 36;
                 }
             }
 
-            // 8. Bloqueo al "pie" y creación de facilidades al compañero
+            // 10. Bloqueo al "pie" y creación de facilidades al compañero
             if (mem.voids.at(leftRivalIdx).at(openedSuit)) {
-                score += 20;
+                score += 22;
             }
             if (mem.voids.at(partnerIdx).at(openedSuit)) {
-                score -= 22;
+                score -= 24;
             }
             if (otherEndOwner !== partnerIdx && mem.voids.at(partnerIdx).at(otherEndSuit) && !mem.voids.at(partnerIdx).at(openedSuit)) {
-                score += 18;
+                score += 20;
             }
 
-            // 9. Estrategia de Cuadres (Golpes)
+            // 11. Estrategia de Cuadres (Golpes)
             if (openedSuit === otherEndSuit && !isClosingPlayFn(tile, side)) {
                 const lastMove = mem.moves.length > 0 ? mem.moves[mem.moves.length - 1] : null;
                 const partnerOpenedOther = (otherEndOwner === partnerIdx && (!lastMove || lastMove.thought !== 'long'));
                 const leftRivalOpenedOther = (otherEndOwner === leftRivalIdx);
 
                 if (isHighHand && totalHandPts >= 46) {
-                    score -= 26;
+                    score -= 28;
                 } else if (leftRivalOpenedOther && remainingOpenedInMyHand < 2) {
-                    score -= 24;
+                    score -= 26;
                 } else if (partnerOpenedOther || remainingOpenedInMyHand >= 3) {
-                    score += 24;
+                    score += 26;
                 }
             }
 
-            // 10. Protección de fichas viudas y gestión de puntos
+            // 12. Protección de fichas viudas y gestión de puntos
             if (turnNumber <= 8 && !dbl && suitCounts.at(tile.a) === 1 && suitCounts.at(tile.b) === 1) {
                 score -= 10;
             }
