@@ -165,24 +165,41 @@ document.addEventListener('DOMContentLoaded', () => {
         return audioCtx;
     }
 
+     function formatSpeechText(rawText) {
+        return String(rawText)
+            .replace(/\(Izq\.?\)/gi, 'de la izquierda')
+            .replace(/\(Der\.?\)/gi, 'de la derecha')
+            .replace(/\(Compañero\)/gi, ', tu compañero')
+            .replace(/\bIzq\.?\b/g, 'izquierda')
+            .replace(/\bDer\.?\b/g, 'derecha');
+    }
+
     function speakSpanish(text) {
         if (state.isMuted || !('speechSynthesis' in window)) return;
         try {
             if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
                 window.speechSynthesis.cancel();
             }
-            const utter = new SpeechSynthesisUtterance(text);
+            const cleanText = formatSpeechText(text);
+            const utter = new SpeechSynthesisUtterance(cleanText);
             utter.lang = 'es-ES';
-            utter.rate = 1.03;
+            utter.rate = 1.0;
             utter.pitch = 1.0;
+
             const voices = window.speechSynthesis.getVoices();
-            const esVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('es'));
-            if (esVoice) utter.voice = esVoice;
+            const esVoice =
+                voices.find(v => v.lang && v.lang.toLowerCase() === 'es-es') ||
+                voices.find(v => v.lang && v.lang.toLowerCase().startsWith('es'));
+            if (esVoice) {
+                utter.voice = esVoice;
+                utter.lang = esVoice.lang;
+            }
             window.speechSynthesis.speak(utter);
         } catch (e) {}
     }
 
     const sound = {
+    
         announce(text, delayMs = 0) {
             if (state.isMuted || !text) return;
             if (delayMs > 0) {
