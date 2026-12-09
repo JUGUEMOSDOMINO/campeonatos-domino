@@ -100,6 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
         summaryDetail: document.getElementById('summary-detail'),
         summaryScores: document.getElementById('summary-scores'),
         btnNextHand: document.getElementById('btn-next-hand'),
+        btnExitToMenu: document.getElementById('btn-exit-to-menu'),
 
         lblUserName: document.getElementById('lbl-user-name'),
         lblPartnerName: document.getElementById('lbl-partner-name'),
@@ -1288,8 +1289,7 @@ document.addEventListener('DOMContentLoaded', () => {
         beginTurn();
     }
 
-       
-       // === HOJA DE ANOTACIÓN CLÁSICA DE DOMINÓ ===
+           // === HOJA DE ANOTACIÓN CLÁSICA DE DOMINÓ ===
     function buildSummaryHtml(footerMessage) {
         const rowsHtml = state.scoreHistory.map((entry, idx) => {
             const isLast = idx === state.scoreHistory.length - 1;
@@ -1304,14 +1304,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>`;
         }).join('');
 
-        const formatTiles = (idx) => {
-            const h = state.hands.at(idx);
-            const label = escapeHtml(getPlayerLabel(idx));
-            const pts = handPoints(h);
-            const list = h.length === 0 ? 'Dominó' : h.map(t => `${t.a}|${t.b}`).join(' · ');
-            return `<div class="scoresheet-hand-line"><strong>${label}:</strong> ${list} <span>(${pts})</span></div>`;
-        };
-
         return `
             <div class="scoresheet-paper">
                 <div class="scoresheet-header">
@@ -1322,15 +1314,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     ${rowsHtml}
                 </div>
                 <div class="scoresheet-footer-note">${footerMessage}</div>
-            </div>
-            <div class="scoresheet-hands-recap">
-                ${formatTiles(0)}
-                ${formatTiles(2)}
-                ${formatTiles(1)}
-                ${formatTiles(3)}
             </div>`;
     }
-
+      
     function handleHandWinByDomino(winnerIdx) {
         state.gameActive = false;
         highlightActivePlayer(-1);
@@ -1638,6 +1624,17 @@ document.addEventListener('DOMContentLoaded', () => {
             startNewHand();
         }
     });
+    if (dom.btnExitToMenu) {
+        dom.btnExitToMenu.addEventListener('click', () => {
+            clearTimers();
+            clearMatchState();
+            state.gameActive = false;
+            state.revealHands = false;
+            dom.handSummaryModal.classList.add('hidden');
+            dom.btnExitToMenu.classList.add('hidden');
+            dom.loginModal.classList.remove('hidden');
+        });
+    }
 
     dom.btnShowRanking.addEventListener('click', () => {
         renderRankingTable();
