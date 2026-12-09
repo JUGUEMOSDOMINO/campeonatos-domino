@@ -1406,7 +1406,6 @@ document.addEventListener('DOMContentLoaded', () => {
         updateScoreboard();
         showHandSummaryModal(title, buildSummaryHtml(footerMsg));
     }
-
     function showHandSummaryModal(title, summaryHtml) {
         const matchFinished = state.scores.us >= TARGET_SCORE || state.scores.them >= TARGET_SCORE;
 
@@ -1422,9 +1421,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? '🏆 ¡VICTORIA EN LA PARTIDA!'
                 : 'Fin de la Partida';
             dom.btnNextHand.textContent = '🔄 Jugar Nueva Partida';
+            if (dom.btnExitToMenu) dom.btnExitToMenu.classList.remove('hidden');
         } else {
             dom.summaryTitle.textContent = title;
             dom.btnNextHand.textContent = '▶ Jugar Siguiente Mano';
+            if (dom.btnExitToMenu) dom.btnExitToMenu.classList.add('hidden');
         }
 
         dom.summaryDetail.innerHTML = summaryHtml;
