@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const raiz = path.join(__dirname, '..');
 
 // MANTENER IGUAL que tools/ficticios/ficticios.py del repositorio privado JUGUEMOSDOMINO/programas-domino.
-// Ficticio = licencia vacía o de 90001 a 99999; nombre, 1er apellido y 2º apellido con la misma inicial (sin tildes);
+// Ficticio = licencia vacía, de 90001 a 99999 o «46/ 9001» a «46/ 9999» (con o sin espacio tras la barra); nombre, 1er apellido y 2º apellido con la misma inicial (sin tildes);
 // teléfono con la forma ^600000\d{3}$. Los no federados llevan licencia vacía y solo se les exige nombre y teléfono.
 const inicial = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().charAt(0).toLowerCase();
 const vacio = (v) => v === undefined || v === null || String(v).trim() === '';
@@ -18,7 +18,12 @@ function noFicticios(p) {
   if (vacio(p.nombre)) mal.push('nombre');
   const nombres = ['nombre', 'apellido1', 'apellido2'].filter((k) => !vacio(p[k]));
   if (new Set(nombres.map((k) => inicial(p[k]))).size > 1) for (const k of nombres) if (!mal.includes(k)) mal.push(k);
-  if (!vacio(p.licencia)) { const l = String(p.licencia).trim(); if (!(/^\d{5}$/.test(l) && +l >= 90001 && +l <= 99999)) mal.push('licencia'); }
+  if (!vacio(p.licencia)) {
+    const l = String(p.licencia).trim();
+    // 90001-99999, o la forma de la web «46/ 9001»-«46/ 9999» (con o sin espacio tras la barra)
+    const bien = (/^\d{5}$/.test(l) && +l >= 90001 && +l <= 99999) || (/^46\/ ?9\d{3}$/.test(l) && +l.slice(-4) >= 9001);
+    if (!bien) mal.push('licencia');
+  }
   if (!vacio(p.telefono) && !/^600000\d{3}$/.test(String(p.telefono).trim())) mal.push('telefono');
   return mal;
 }
@@ -33,7 +38,8 @@ function personasDeObjeto(o) {
     const p = {}; let hay = false;
     for (const k of CAMPOS) if (pf + k in o) { p[k] = o[pf + k]; p['_c_' + k] = pf + k; hay = true; }
     // Persona solo si hay apellido (distingue de torneo.nombre, grupos, etc.) o licencia/teléfono sueltos
-    if (hay && (('apellido1' in p) || ('licencia' in p) || ('telefono' in p))) r.push({ pf, p });
+    // un hueco (todo vacío, p. ej. el 2.º jugador de un campeonato individual) no es una persona
+    if (hay && CAMPOS.some((k) => !vacio(p[k])) && (('apellido1' in p) || ('licencia' in p) || ('telefono' in p))) r.push({ pf, p });
   }
   return r;
 }
@@ -47,7 +53,7 @@ function recorre(o, ruta, fallo) {
   }
   // «contacto» (cadena con nombre de persona): iniciales de todas las palabras iguales
   if (typeof o.contacto === 'string' && o.contacto.trim()) {
-    const pal = o.contacto.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w));
+    const pal = o.contacto.trim().split(/\s+/).filter((w) => /^\p{Lu}/u.test(w)); // solo palabras con mayúscula: «Mesa de control de ejemplo» no es una persona
     if (pal.length > 1 && new Set(pal.map(inicial)).size > 1) fallo(ruta + '.contacto');
   }
   for (const [k, v] of Object.entries(o)) recorre(v, ruta ? ruta + '.' + k : k, fallo);
@@ -59,9 +65,10 @@ function revisaTexto(txt, fallo) {
   while ((m = lit.exec(txt))) {
     const o = {};
     for (const kv of m[0].matchAll(/["']?(\w+)["']?\s*:\s*(?:"([^"]*)"|'([^']*)'|(\d+))/g)) o[kv[1]] = kv[2] ?? kv[3] ?? kv[4];
+    if (vacio(o.nombre)) continue; // el nombre no es un texto escrito (variable, función…): no se puede juzgar aquí
     recorre(o, 'literal', (c) => fallo('literal de persona, campo ' + c.replace(/^literal\./, '')));
   }
-  if (/\blicencia\w*["']?\s*[:=]\s*["']?(?!9\d{4}\b)\d{4,6}\b/i.test(txt)) fallo('licencia con número que no es 90001-99999');
+  if (/\blicencia\w*["']?\s*[:=]\s*["']?(?!9\d{4}\b)\d{5,6}\b/i.test(txt)) fallo('licencia con número que no es 90001-99999');
   if (/\b(?:tel[eé]fono|tlf|movil|móvil)\w*["']?\s*[:=]\s*["']?(?!600000\d{3}\b)[6-9]\d{8}\b/i.test(txt)) fallo('teléfono con forma que no es 600000xxx');
 }
 
@@ -106,6 +113,7 @@ caso('de forma real falla (iniciales distintas)', !esFicticio({ nombre: 'Mario',
 caso('a medias falla (solo el teléfono con marca)', !esFicticio({ nombre: 'Mario', apellido1: 'Pérez', telefono: '600000001' }));
 caso('a medias falla (teléfono con marca, sin nombre)', !esFicticio({ telefono: '600000001' }));
 caso('licencia real falla', !esFicticio({ licencia: '12345', nombre: 'Berta', apellido1: 'Bosque', apellido2: 'Brisa', telefono: '600000123' }));
+caso('licencia 46/ 9001 y 46/9999 pasan; 46/ 9000 y 46/ 0101 fallan', esFicticio({ licencia: '46/ 9001', nombre: 'Berta', apellido1: 'Bosque' }) && esFicticio({ licencia: '46/9999', nombre: 'Berta', apellido1: 'Bosque' }) && !esFicticio({ licencia: '46/ 9000', nombre: 'Berta', apellido1: 'Bosque' }) && !esFicticio({ licencia: '46/ 0101', nombre: 'Berta', apellido1: 'Bosque' }));
 caso('licencia 90000 y 100000 fallan', !esFicticio({ licencia: '90000', nombre: 'Berta', apellido1: 'Bosque' }) && !esFicticio({ licencia: '100000', nombre: 'Berta', apellido1: 'Bosque' }));
 caso('teléfono real falla', !esFicticio({ nombre: 'Berta', apellido1: 'Bosque', telefono: '612345678' }));
 // El recorrido da archivo+campo y nunca el valor
