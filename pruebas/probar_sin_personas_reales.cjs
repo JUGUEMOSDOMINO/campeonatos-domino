@@ -4,7 +4,19 @@
 // No usa contraseña ni navegador. Uso: node pruebas/probar_sin_personas_reales.cjs
 const fs = require('fs'), path = require('path');
 const { execFileSync } = require('child_process');
+const crypto = require('crypto');
 const raiz = path.join(__dirname, '..');
+
+// Personas de ejemplo anteriores al 08/12, inventadas (confirmado por Jeel). No añadir: las nuevas deben llevar la marca de ficticio.
+// pruebas/personas_ejemplo_heredadas.json solo guarda huellas (sha256 de «nombre|apellido1|apellido2» en minúsculas, sin tildes ni espacios sobrantes).
+// Una persona con huella en la lista queda exenta entera. La lista solo puede encoger: si tiene más huellas que MAX_HEREDADAS, la prueba falla.
+const MAX_HEREDADAS = 177; // número de huellas el día que se congeló la lista
+const norma = (x) => String(x == null ? '' : x).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const huella = (n, a1, a2) => crypto.createHash('sha256').update([n, a1, a2].map(norma).join('|')).digest('hex');
+const leerHeredadas = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'personas_ejemplo_heredadas.json'), 'utf8')).huellas || []; } catch (e) { return []; } };
+const listaCrece = (huellas) => huellas.length > MAX_HEREDADAS;
+let heredadas = new Set(leerHeredadas());
+
 
 // MANTENER IGUAL que tools/ficticios/ficticios.py del repositorio privado JUGUEMOSDOMINO/programas-domino.
 // Ficticio = licencia vacía, de 90001 a 99999 o «46/ 9001» a «46/ 9999» (con o sin espacio tras la barra); nombre, 1er apellido y 2º apellido con la misma inicial (sin tildes);
@@ -48,13 +60,14 @@ function recorre(o, ruta, fallo) {
   if (!o || typeof o !== 'object') return;
   for (const { p } of personasDeObjeto(o)) {
     const q = {}; for (const k of CAMPOS) if (k in p) q[k] = p[k];
+    if (heredadas.has(huella(q.nombre, q.apellido1, q.apellido2))) continue;
     // los campos de nombre (sin apellido1, p. ej. «entra_nombre» solo) no cuentan; el nombre es obligatorio solo si hay apellido o licencia
     for (const c of noFicticios(q)) fallo(ruta + '.' + (p['_c_' + c] || c));
   }
   // «contacto» (cadena con nombre de persona): iniciales de todas las palabras iguales
   if (typeof o.contacto === 'string' && o.contacto.trim()) {
     const pal = o.contacto.trim().split(/\s+/).filter((w) => /^\p{Lu}/u.test(w)); // solo palabras con mayúscula: «Mesa de control de ejemplo» no es una persona
-    if (pal.length > 1 && new Set(pal.map(inicial)).size > 1) fallo(ruta + '.contacto');
+    if (pal.length > 1 && new Set(pal.map(inicial)).size > 1 && !heredadas.has(huella(o.contacto, '', ''))) fallo(ruta + '.contacto');
   }
   for (const [k, v] of Object.entries(o)) recorre(v, ruta ? ruta + '.' + k : k, fallo);
 }
@@ -124,6 +137,19 @@ caso('teléfono real falla', !esFicticio({ nombre: 'Berta', apellido1: 'Bosque',
   caso('el recorrido señala literales de HTML/JS sin dar valores', t.length >= 3 && !/Mario|P[eé]rez|12345/.test(t.join('')));
   const bien = []; revisaTexto('const x = {nombre:"Berta", apellido1:"Bosque", licencia:"90010"};', (c) => bien.push(c));
   caso('un literal ficticio de HTML/JS pasa', bien.length === 0);
+}
+
+// Lista congelada: pasa una persona heredada; falla una nueva sin marca aunque se parezca; falla si la lista crece
+{
+  const mal = (o) => { const out = []; recorre(o, '', (c) => out.push(c)); return out.length; };
+  const antes = heredadas;
+  heredadas = new Set([huella('Berta', 'Bosque', 'Ruiz')]);
+  caso('una persona heredada (en la lista) pasa aunque no lleve la marca', mal({ nombre: 'Berta', apellido1: 'Bosque', apellido2: 'Ruiz' }) === 0);
+  caso('la huella ignora tildes, mayúsculas y espacios sobrantes', mal({ nombre: ' BÉRTA ', apellido1: 'bosque', apellido2: ' Ruiz' }) === 0);
+  caso('una persona nueva sin marca falla aunque se parezca a una heredada', mal({ nombre: 'Berta', apellido1: 'Bosque', apellido2: 'Ruiza' }) > 0 && mal({ nombre: 'Berto', apellido1: 'Bosque', apellido2: 'Ruiz' }) > 0);
+  heredadas = antes;
+  caso('la lista no crece: con una huella de más falla', listaCrece(new Array(MAX_HEREDADAS + 1).fill('x')) && !listaCrece(new Array(MAX_HEREDADAS).fill('x')));
+  caso('la lista real no tiene más de ' + MAX_HEREDADAS + ' huellas (solo huellas, sin repetidas)', !listaCrece(leerHeredadas()) && leerHeredadas().every((x) => /^[0-9a-f]{64}$/.test(x)) && new Set(leerHeredadas()).size === leerHeredadas().length);
 }
 
 // ---- Recorrido real ----
