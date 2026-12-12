@@ -502,6 +502,80 @@ const hora = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madri
     bien('borrador con HTML en el nombre: se pinta como texto');
   }
 
+  /* ============ 3b. Contrato 1.2: licencias de los participantes (inventadas) ============ */
+  // Una hoja WEB 1.2 con j1_licencia y j2_licencia (BF y BG): a la web solo llegan dentro del sobre cifrado; en el borrador (repositorio privado) van como los nombres.
+  {
+    const L = path.join(tmp, 'sp-licencias.xlsx');
+    execFileSync('python3', ['-c', `
+import sys
+sys.argv=['x',r'${path.join(__dirname, 'datos/sp-ejemplo/actual.json')}',r'${L}']
+src=open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read().replace("wb.save(sys.argv[2])","ws['A1']='1.2'\\nws['BF3']='j1_licencia'\\nws['BG3']='j2_licencia'\\nws['BF4']=90001\\nws['BG4']='99/9001'\\nws['BF5']=90002\\nwb.save(sys.argv[2])")
+exec(src)`]);
+    const LICS = ['90001', '99/9001', '90002'];
+    // a la web
+    {
+      const { pg, api, errores } = await escenario({ semilla: (a) => { a.ponerCifrado('datos/indice.json', vacio()); } });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', L);
+      await pg.waitForSelector('.tabla-caja');
+      await pg.click('input[name=destino][value=web]');
+      await pg.waitForFunction(() => document.querySelector('#publicar').textContent === 'Publicar en la web');
+      assert.deepStrictEqual(await pg.$$eval('.vals li.bloquea', (l) => l.map((x) => x.textContent)), []);
+      await pg.click('#publicar'); await pg.waitForSelector('text=Publicado.');
+      // (a) lo que hay en el repositorio: todo sobre cifrado y ninguna licencia legible, ni en el índice, ni en las rutas, ni en los mensajes de commit
+      for (const [ruta, f] of api.repos.web) {
+        if (ruta === 'datos/clave.json') continue;
+        assert(K.esSobre(f.texto), ruta + ': no está cifrado');
+        const legible = f.texto.replace(/"(iv|ct)"\s*:\s*"[A-Za-z0-9+/=]*"/g, '');
+        assert(!/licencia|9001|9002|90001/.test(legible), ruta + ': se ve una licencia');
+        assert(!/9001|9002|90001/.test(ruta), ruta + ': la ruta lleva una licencia');
+      }
+      assert(api.puts.every((x) => !LICS.some((l) => x.mensaje.includes(l) || x.ruta.includes(l)) && !/licencia/i.test(x.mensaje)), api.puts.map((x) => x.mensaje).join(' | '));
+      assert(!/licen|90001|9001|90002/i.test(api.bytes('web', 'datos/indice.json').toString('utf8')), 'el índice lleva una licencia');
+      bien('licencias 1.2, a la web: ningún archivo sin cifrar las lleva (ni contenido, ni rutas, ni índice, ni mensajes de commit)');
+      // (b) y descifrado, el campeonato las trae tal cual vinieron
+      for (const r of ['datos/sp-ejemplo/actual.json', 'datos/sp-ejemplo/jornada_03.json']) {
+        const j = api.json('web', r), p = j.participantes.find((x) => x.id === 1), q = j.participantes.find((x) => x.id === 2);
+        assert.deepStrictEqual([j.version, p.j1_licencia, p.j2_licencia, q.j1_licencia, q.j2_licencia], ['1.2', 90001, '99/9001', 90002, null], r);
+      }
+      bien('licencias 1.2, a la web: descifrado, actual.json y la jornada llevan j1_licencia y j2_licencia tal cual (90001 número, 99/9001 texto, null sin licencia)');
+      assert.deepStrictEqual(errores, []); assert.deepStrictEqual(api.violaciones, []);
+    }
+    // al borrador (privado, en claro como los nombres)
+    {
+      const { pg, api, errores } = await escenario({ semilla: (a) => { a.ponerCifrado('datos/indice.json', vacio()); } });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', L);
+      await pg.waitForSelector('.tabla-caja');
+      assert.strictEqual(await pg.isChecked('input[name=destino][value=borr]'), true);
+      await pg.click('#publicar'); await pg.waitForSelector('text=Guardado como borrador');
+      const j = api.json('borr', 'datos/sp-ejemplo/actual.json');
+      assert.deepStrictEqual([j.participantes[0].j1_licencia, j.participantes[0].j2_licencia], [90001, '99/9001']);
+      assert(api.puts.every((x) => x.clave === 'borr' && !LICS.some((l) => x.mensaje.includes(l) || x.ruta.includes(l))));
+      assert(!/9001|90002/.test(api.bytes('borr', 'datos/indice.json').toString('utf8')), 'el índice del borrador lleva una licencia');
+      bien('licencias 1.2, al borrador: van en el archivo del borrador (repositorio privado) y no en su índice, rutas ni commits; la web no cambia');
+      assert.deepStrictEqual(errores, []);
+    }
+    // una licencia con mala forma bloquea y no se escribe nada
+    {
+      const M = path.join(tmp, 'sp-licencia-mala.xlsx');
+      execFileSync('python3', ['-c', `
+import sys
+sys.argv=['x',r'${path.join(__dirname, 'datos/sp-ejemplo/actual.json')}',r'${M}']
+src=open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read().replace("wb.save(sys.argv[2])","ws['A1']='1.2'\\nws['BF3']='j1_licencia'\\nws['BF4']='99 / 9001'\\nwb.save(sys.argv[2])")
+exec(src)`]);
+      const { pg, api } = await escenario({ semilla: (a) => { a.ponerCifrado('datos/indice.json', vacio()); } });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', M);
+      await pg.waitForSelector('.vals li.bloquea');
+      const t = await pg.textContent('.vals li.bloquea');
+      assert(t.includes('BF4') && !t.includes('9001'), t);
+      assert.strictEqual(await pg.isDisabled('#publicar'), true);
+      assert.deepStrictEqual(api.puts, []);
+      bien('licencias 1.2: una licencia con mala forma (V21) bloquea, dice la celda sin repetir el número y no se escribe nada');
+    }
+  }
+
   /* ============ 4. El flujo de siempre, hacia la web ============ */
   const flujo = await escenario({ semilla: (a) => { a.ponerCifrado('datos/indice.json', vacio()); } });
   {

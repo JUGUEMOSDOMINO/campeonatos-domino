@@ -246,11 +246,11 @@
           el('p', alerta ? { class: 'aviso alerta', role: 'status' } : null, el('span', { class: 'etq' + (e.estado === 'descartado' || alerta ? ' alerta' : '') }, etq), ' ', txt),
           Number.isFinite(e.hora) && e.hora >= 0 && e.hora < 8.64e15 ? el('p', { class: 'nota' }, `Enviado el ${instante(new Date(e.hora).toISOString())}.`) : null));
       } else if (m.estado === 'nd') {
-        return fin(tarjeta, el('p', { class: 'aviso' }, 'La mesa de control ha marcado este encuentro como no jugado. Si no es correcto, díselo a la Mesa de Control Informático.'));
+        return fin(tarjeta, el('p', { class: 'aviso' }, 'La Mesa de Control Informático ha marcado este encuentro como no jugado. Si no es así, díselo.'));
       } else if (m.estado !== 'pendiente') {
         return fin(tarjeta, el('p', { class: 'aviso' }, 'Este encuentro ya tiene resultado en la web. Si no es correcto, díselo a la Mesa de Control Informático.'));
       }
-      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La mesa de control ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo a la Mesa de Control Informático.'));
+      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La Mesa de Control Informático ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo.'));
       bloques.push(formulario(info, e, actual));
       fin(...bloques);
     }

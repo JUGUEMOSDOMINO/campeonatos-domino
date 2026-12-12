@@ -193,7 +193,7 @@ const con11 = (ws, col1 = 'BA', col2 = 'BB') => {
 };
 
 console.log('C1 · contrato 1.0 → 1.1');
-ok('la versión del contrato es 1.1', () => assert.deepStrictEqual(C.VERSION, { mayor: 1, menor: 1 }));
+ok('la versión del contrato de datos es 1.2 (y sigue admitiendo 1.1)', () => assert.deepStrictEqual(C.VERSION, { mayor: 1, menor: 2 }));
 ok('un Excel 1.0, sin columnas nuevas, se lee y se ve igual (sin las claves nuevas)', () => {
   const ws = hoja('parejas-ejemplo-2026-11-14'), r = C.leer(ws), j = C.construir(r, 'x');
   assert.deepStrictEqual(bloqueos(r), []); assert.deepStrictEqual(avisos(r), []);
@@ -214,8 +214,8 @@ ok('un Excel 1.1 con una columna pegada a las de siempre (N): la lee por su cabe
   const p = C.construir(C.leer(ws), 'x').participantes.find((x) => x.id === 1);
   assert.deepStrictEqual([p.j1_apellido2, p.j2_apellido2], ['Soler', 'Mas Gil']);
 });
-ok('un Excel 1.2 avisa («datos nuevos que esta página aún no publica»); uno 2.0 bloquea', () => {
-  const ws = hoja('parejas-ejemplo-2026-11-14'); poner(ws, 'A1', '1.2');
+ok('un Excel 1.3 avisa («datos nuevos que esta página aún no publica»); uno 2.0 bloquea', () => {
+  const ws = hoja('parejas-ejemplo-2026-11-14'); poner(ws, 'A1', '1.3');
   assert.strictEqual(avisos(C.leer(ws)).length, 1);
   const w2 = hoja('parejas-ejemplo-2026-11-14'); poner(w2, 'A1', '2.0');
   assert.ok(C.validar(C.leer(w2), C.construir(C.leer(w2), 'x'), {}).some((x) => x.cod === 'V02' && x.gravedad === 'bloquea'));

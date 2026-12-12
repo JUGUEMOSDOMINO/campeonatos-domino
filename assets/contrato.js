@@ -1,10 +1,13 @@
-/* Contrato de datos 1.1: lee la hoja WEB, valida y construye los JSON.
+/* Contrato de datos 1.2: lee la hoja WEB, valida y construye los JSON.
    Sin dependencias del navegador: lo usa publicar.html y las pruebas en Node. */
 (function (raiz) {
   'use strict';
 
   // 1.1: cada participante puede llevar j1_apellido2 y j2_apellido2 (texto; vacío o ausente si no hay), el segundo apellido tal como se registró en ese campeonato. Son opcionales: los datos 1.0 se siguen aceptando y viéndose igual.
-  const VERSION = { mayor: 1, menor: 1 };
+  // 1.2: cada participante puede llevar j1_licencia y j2_licencia (null si no hay), tal como vienen en la hoja WEB (columnas BF y BG): un entero de 1 a 999999 o la forma de la Federación NN/NNNN. Solo se leen si la hoja es 1.2 o posterior, y solo viajan dentro del JSON cifrado del campeonato (o en el borrador, que es un repositorio privado).
+  const VERSION = { mayor: 1, menor: 2 };
+  const LICENCIA = ['j1_licencia', 'j2_licencia'];       // columnas de PARTICIPANTES a la derecha de las de siempre: se buscan por su cabecera (fila 3)
+  const RE_LICENCIA = /^(?:[1-9]\d{0,5}|\d{2}\/\d{4})$/;  // número entero de 1 a 999999, o NN/NNNN sin espacios
   const APELLIDO2 = ['j1_apellido2', 'j2_apellido2'];   // columnas opcionales de PARTICIPANTES, a la derecha de las de siempre: se buscan por su cabecera (fila 3)
   const MAX_APELLIDO = 60;                              // tope de cada nombre o apellido
   const CLAVES_META = ['id', 'nombre', 'organizador', 'tipo', 'temporada', 'fecha', 'lugar', 'n_jornadas', 'tantos_meta', 'puntos_ausencia', 'n_participantes',
@@ -57,6 +60,8 @@
     const texto = (v) => (v == null ? null : String(v));
     const a1 = valor(0, 1);
     r.version = a1 == null ? null : String(a1);
+    const vl = /^(\d+)\.(\d+)$/.exec(r.version || '');
+    r.conLic = !!vl && +vl[1] === VERSION.mayor && +vl[2] >= 2;   // las licencias solo existen desde la 1.2
     // estructura
     const esp = (c, f, esperado) => { const v = valor(c, f); if (String(v == null ? '' : v) !== esperado) r.estructura.push(`${ref(c, f)} debería decir «${esperado}»`); };
     esp(0, 2, 'META'); esp(0, 3, 'clave'); esp(1, 3, 'valor');
@@ -76,6 +81,11 @@
     const colAp2 = {};
     for (let c = B.participantes.col + B.participantes.cab.length; c < 120; c++) { const h = valor(c, 3); if (APELLIDO2.includes(h) && !(h in colAp2)) colAp2[h] = c; }
     r.colAp2 = colAp2;
+    const colLic = {};
+    if (r.conLic) for (let c = B.participantes.col + B.participantes.cab.length; c < 120; c++) { const h = valor(c, 3); if (LICENCIA.includes(h) && !(h in colLic)) colLic[h] = c; }
+    r.colLic = colLic;
+    // una licencia se guarda tal cual viene (número o texto); un booleano no es una licencia y la validación lo para
+    const licencia = (c, f) => { const x = celda(c, f); return x && x.t === 'b' ? 'booleano' : valor(c, f); };
     const opc = valor(CAL.col, 2) === CAL.titulo ? { calendario: CAL } : {};
     if (opc.calendario) { r.calendario = []; CAL.cab.forEach((k, i) => esp(CAL.col + i, 3, k)); }
     for (const [nombre, b] of Object.entries({ ...B, ...opc })) {
@@ -90,6 +100,7 @@
         });
         if (vacia) continue;
         if (nombre === 'participantes') for (const [k, c] of Object.entries(colAp2)) fila[k] = texto(valor(c, f));
+        if (nombre === 'participantes' && r.conLic) for (const k of LICENCIA) fila[k] = k in colLic ? licencia(colLic[k], f) : null;
         fila._ref = f;
         r[nombre].push(fila);
       }
@@ -112,7 +123,7 @@
     const jornada = { numero: m.jornada, completa: m.jornada_completa === 1, mesas_pendientes: m.mesas_pendientes, sorteo: m.sorteo, sin_sortear: m.sin_sortear === 1,
       emparejamiento: m.emparejamiento, plazo_desde: m.plazo_desde, plazo_hasta: m.plazo_hasta };
     const ap2 = APELLIDO2.filter((k) => k in (r.colAp2 || {}));
-    const participantes = r.participantes.map((f) => ({ ...ordenClaves(f, B.participantes.cab), ret: f.ret === 1, ...Object.fromEntries(ap2.map((k) => [k, f[k] == null ? null : f[k]])) })).sort((x, y) => x.id - y.id);
+    const participantes = r.participantes.map((f) => ({ ...ordenClaves(f, B.participantes.cab), ret: f.ret === 1, ...Object.fromEntries(ap2.map((k) => [k, f[k] == null ? null : f[k]])), ...(r.conLic ? Object.fromEntries(LICENCIA.map((k) => [k, f[k] == null ? null : f[k]])) : {}) })).sort((x, y) => x.id - y.id);
     const sustituciones = r.sustituciones.map((f) => ordenClaves(f, B.sustituciones.cab));
     const clasificacion = r.clasificacion.map((f) => ({ ...ordenClaves(f, B.clasificacion.cab), pendiente: f.pendiente === 1 }));
     const emparejamientos = r.emparejamientos.map((f) => ({
@@ -163,7 +174,10 @@
     const sinTilde = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const palabras = new Set();
     for (const p of [...j.participantes, ...j.sustituciones]) for (const [k, x] of Object.entries(p)) if (/(nombre|apellido[12])$/.test(k)) for (const w of sinTilde(x).split(/[^a-zñ]+/)) if (w.length >= 3) palabras.add(w);
-    const delata = String(t.id || '').split('-').filter((x) => palabras.has(x));
+    // y ninguna licencia: ni entera ni la parte de 4 cifras de NN/NNNN (las de menos cifras chocarían con años y números normales)
+    const numeros = new Set();
+    for (const p of j.participantes) for (const k of LICENCIA) if (p[k] != null) for (const w of [String(p[k]).replace(/\D/g, ''), String(p[k]).split('/').pop()]) if (/^\d{4,}$/.test(w)) numeros.add(w);
+    const delata = String(t.id || '').split('-').filter((x) => palabras.has(x) || numeros.has(x));
     if (delata.length) add('V20', 'bloquea', `El identificador del torneo (${t.id}) lleva «${delata[0]}», que es el nombre o el apellido de un participante. Las carpetas de la web no se cifran: cambia el identificador en la hoja INICIO.`);
     // V05 errores de celda
     if (r.celdasError.length) add('V05', 'bloquea', `Hay un error en la hoja WEB, en la celda ${r.celdasError[0]}${r.celdasError.length > 1 ? ' y otras ' + (r.celdasError.length - 1) : ''}.`);
@@ -183,6 +197,16 @@
     const numMalo = r.tipos.find(([, x]) => typeof x !== 'number' || !Number.isInteger(x) || Math.abs(x) > 99999);
     if (numMalo) add('V06', 'bloquea', `La celda ${numMalo[0]} no tiene un número entero válido (de hasta 5 cifras).`);
 
+    // V21 licencias (1.2): un entero de 1 a 999999 o NN/NNNN; cualquier otra cosa (teléfono, arroba, espacios, decimales…) bloquea. Nunca se repite el valor en el mensaje.
+    const licMalas = [], vistas = new Map();
+    for (const p of j.participantes) for (const k of LICENCIA) {
+      const x = p[k];
+      if (x == null) continue;
+      if (!RE_LICENCIA.test(String(x))) licMalas.push(`${letra((r.colLic || {})[k])}${(r.participantes.find((q) => q.id === p.id) || {})._ref}`);
+      else vistas.set(String(x), (vistas.get(String(x)) || 0) + 1);
+    }
+    if (licMalas.length) add('V21', 'bloquea', `Una licencia no tiene una forma válida en la celda ${licMalas[0]}${licMalas.length > 1 ? ' y otras ' + (licMalas.length - 1) : ''}: tiene que ser un número de 1 a 999999 o la forma 99/9999. No se publica.`);
+    if ([...vistas.values()].some((n) => n > 1)) add('V21b', 'avisa', 'Hay dos participantes con la misma licencia. Revisa las columnas j1_licencia y j2_licencia de la hoja WEB.');
     // V07 ids
     const probs = [];
     const idsP = j.participantes.map((p) => p.id);

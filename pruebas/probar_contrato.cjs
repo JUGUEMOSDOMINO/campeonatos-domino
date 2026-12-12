@@ -98,6 +98,83 @@ ok('V16 normativa sin https', () => assert.deepStrictEqual(cod(con(SP, (w) => po
 ok('V17 fecha mala en parejas', () => assert.deepStrictEqual(cod(con('parejas-ejemplo-2026-11-14', (w) => poner(w, celda('fecha'), '2026-02-30')), 'V17'), ['bloquea']));
 ok('V18 jornada mayor que n_jornadas', () => assert.deepStrictEqual(cod(con(SP, (w) => poner(w, celda('jornada'), 15)), 'V18'), ['bloquea']));
 
+console.log('Licencias (contrato 1.2): j1_licencia y j2_licencia, solo con datos inventados (90001 a 99999)');
+const PAR = 'parejas-ejemplo-2026-11-14';
+// BF y BG con sus cabeceras en la fila 3; las licencias de la primera fila de participantes (BE queda libre)
+const con12 = (ws, l1, l2, ver) => {
+  poner(ws, 'A1', ver || '1.2'); poner(ws, 'BF3', 'j1_licencia'); poner(ws, 'BG3', 'j2_licencia');
+  if (l1 !== undefined) poner(ws, 'BF4', l1); if (l2 !== undefined) poner(ws, 'BG4', l2);
+  return ws;
+};
+const lic = (l1, l2, ver, id) => { const { ws } = hoja(id || PAR); con12(ws, l1, l2, ver); const r = C.leer(ws); const j = C.construir(r, 'x'); return { r, j, v: C.validar(r, j, {}), p: j.participantes.find((x) => x.id === 1) }; };
+ok('la versión del contrato de datos es 1.2', () => assert.deepStrictEqual(C.VERSION, { mayor: 1, menor: 2 }));
+ok('1.2: lee las dos formas tal cual vengan, sin convertir una en otra (número y NN/NNNN)', () => {
+  const a = lic(90001, '99/9001'); assert.deepStrictEqual([a.p.j1_licencia, a.p.j2_licencia], [90001, '99/9001']);
+  const b = lic('99/9002', 99999); assert.deepStrictEqual([b.p.j1_licencia, b.p.j2_licencia], ['99/9002', 99999]);
+  assert.deepStrictEqual(a.v.filter((x) => x.gravedad === 'bloquea' || x.cod === 'V02b'), []);
+  assert.strictEqual(a.j.version, '1.2');
+});
+ok('1.2: sin licencia en la celda sale null; los demás participantes también, con las dos claves', () => {
+  const a = lic(90001, undefined);
+  assert.deepStrictEqual([a.p.j1_licencia, a.p.j2_licencia], [90001, null]);
+  for (const x of a.j.participantes.filter((q) => q.id !== 1)) assert.deepStrictEqual([x.j1_licencia, x.j2_licencia], [null, null]);
+});
+ok('1.2 sin las columnas: las dos claves salen null', () => {
+  const { ws } = hoja(PAR); poner(ws, 'A1', '1.2'); const j = C.construir(C.leer(ws), 'x');
+  for (const x of j.participantes) assert.deepStrictEqual([x.j1_licencia, x.j2_licencia], [null, null]);
+});
+ok('1.0 y 1.1: aunque las columnas estén, no se leen y el JSON no trae las claves (equivale a null)', () => {
+  for (const ver of ['1.0', '1.1']) {
+    const a = lic(90001, '99/9001', ver);
+    assert.ok(a.j.participantes.every((x) => !('j1_licencia' in x) && !('j2_licencia' in x)), ver);
+    assert.deepStrictEqual(a.v.filter((x) => x.gravedad === 'bloquea'), [], ver);
+  }
+});
+ok('1.2 se acepta sin aviso de versión; 1.3 avisa (V02b) y 2.0 bloquea (V02)', () => {
+  assert.deepStrictEqual(lic(90001, null).v.filter((x) => x.cod === 'V02b' || x.cod === 'V02'), []);
+  assert.deepStrictEqual(lic(90001, null, '1.3').v.filter((x) => x.cod === 'V02b').map((x) => x.gravedad), ['avisa']);
+  assert.deepStrictEqual(lic(90001, null, '2.0').v.filter((x) => x.cod === 'V02').map((x) => x.gravedad), ['bloquea']);
+});
+ok('V21 valen: 1, 999999, 90001, «99/9001»', () => { for (const l of [1, 999999, 90001, '99/9001', '12/3456']) assert.deepStrictEqual(lic(l, null).v.filter((x) => x.cod === 'V21'), [], String(l)); });
+ok('V21 bloquea cualquier otra forma (cifras de más o de menos, espacios, decimales, texto, arroba, teléfono, booleano)', () => {
+  const tel = '6' + '12' + '345' + '678';
+  for (const l of [0, -5, 1000000, 90001.5, '99 / 9001', '99/ 9001', '9/9001', '99/900', '99/90011', '9900/9001', 'LIC-9001', 'a@b.es', tel, 612345678, '90001 ']) {
+    // '90001 ' lo recorta la lectura (valor()) y vale: se prueba aparte
+    if (l === '90001 ') continue;
+    assert.deepStrictEqual(lic(l, null).v.filter((x) => x.cod === 'V21').map((x) => x.gravedad), ['bloquea'], JSON.stringify(l));
+  }
+  const { ws } = hoja(PAR); con12(ws); ws.BG5 = { t: 'b', v: true };
+  const r = C.leer(ws); assert.deepStrictEqual(C.validar(r, C.construir(r, 'x'), {}).filter((x) => x.cod === 'V21').map((x) => x.gravedad), ['bloquea']);
+});
+ok('V21 dice la celda (BF4) y no repite el número de licencia', () => {
+  const m = lic('mala', null).v.find((x) => x.cod === 'V21'); assert.ok(m.msg.includes('BF4') && !m.msg.includes('mala'), m.msg);
+});
+ok('V21b avisa si dos participantes comparten licencia (sin bloquear)', () => {
+  const { ws } = hoja(PAR); con12(ws, 90001, 90002); poner(ws, 'BF5', '90001');
+  const r = C.leer(ws), v = C.validar(r, C.construir(r, 'x'), {});
+  assert.deepStrictEqual(v.filter((x) => x.cod === 'V21b').map((x) => x.gravedad), ['avisa']);
+  assert.deepStrictEqual(v.filter((x) => x.gravedad === 'bloquea'), []);
+  assert.deepStrictEqual(lic(90001, 90002).v.filter((x) => x.cod === 'V21b'), []);
+});
+ok('V20 ampliada: el id del torneo no puede llevar una licencia (ni la parte de 4 cifras de NN/NNNN)', () => {
+  const idc = (ws, id) => poner(ws, celda('id'), id);
+  for (const [l, id] of [[90001, 'torneo-90001-2026'], ['99/9001', 'torneo-9001-2026'], ['99/9001', 'torneo-99-9001-2026'], [93456, 'torneo-93456']]) {
+    const { ws } = hoja(PAR); con12(ws, l, null); idc(ws, id); const r = C.leer(ws);
+    assert.deepStrictEqual(C.validar(r, C.construir(r, 'x'), {}).filter((x) => x.cod === 'V20').map((x) => x.gravedad), ['bloquea'], id);
+  }
+  const { ws } = hoja(PAR); con12(ws, 90001, '99/9001'); const r = C.leer(ws);
+  assert.deepStrictEqual(C.validar(r, C.construir(r, 'x'), {}).filter((x) => x.cod === 'V20'), []);
+});
+ok('el índice y el nombre de las rutas no llevan licencias; el JSON del campeonato sí (irá cifrado)', () => {
+  const { j } = lic(90001, '99/9001');
+  const ind = C.aTexto(C.indiceNuevo(null, j));
+  assert.ok(!/90001|9001|licencia/i.test(ind), ind);
+  const act = C.aTexto(C.conJornadas(j, C.jornadasNuevas(j, null)));
+  assert.ok(act.includes('"j1_licencia": 90001') && act.includes('"j2_licencia": "99/9001"'));
+  assert.deepStrictEqual(C.jornadasNuevas(j, null).map((x) => Object.keys(x)), [['numero', 'completa', 'publicado']]);
+  assert.ok(!/licen/i.test(String(j.torneo.id)));
+});
+
 console.log('Archivos a escribir');
 ok('actual.json lleva "jornadas" tras "jornada" y fusiona con lo publicado', () => {
   const { ws } = hoja(SP);

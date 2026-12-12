@@ -13,7 +13,7 @@ Todo eso va cifrado con la contraseña de la web (ver «La contraseña de la web
 Nunca entran en el repositorio:
 
 - teléfonos, direcciones de correo ni cuentas bancarias (el segundo apellido sí puede ir, en los campeonatos y en `otros_nombres` del ranking, como se explica arriba);
-- números de licencia, salvo dentro del JSON cifrado del ranking;
+- números de licencia en claro: desde el 08/12, `j1_licencia` y `j2_licencia` van dentro del JSON cifrado de cada campeonato (y en los borradores del repositorio privado), y las del ranking dentro de su JSON cifrado; nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. El teléfono sigue prohibido en todo;
 - ningún Excel (el `.gitignore` deja fuera `*.xlsx`, `*.xlsm` y `*.xls`);
 - el token de GitHub.
 
