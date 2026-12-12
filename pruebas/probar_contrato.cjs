@@ -164,6 +164,14 @@ ok('V20 ampliada: el id del torneo no puede llevar una licencia (ni la parte de 
   }
   const { ws } = hoja(PAR); con12(ws, 90001, '99/9001'); const r = C.leer(ws);
   assert.deepStrictEqual(C.validar(r, C.construir(r, 'x'), {}).filter((x) => x.cod === 'V20'), []);
+  // el mensaje de una licencia es propio: dice que el id no puede llevarla y no repite el número; el de nombres sigue como estaba
+  for (const [l, id] of [[90001, 'torneo-90001-2026'], ['99/9001', 'torneo-9001-2026'], ['99/9001', 'torneo-99-9001-2026']]) {
+    const w = hoja(PAR).ws; con12(w, l, null); idc(w, id); const rr = C.leer(w);
+    const m = C.validar(rr, C.construir(rr, 'x'), {}).find((x) => x.cod === 'V20').msg;
+    assert.ok(/no puede llevar una licencia/.test(m) && !/90001|9001/.test(m) && !m.includes(id), m);
+  }
+  { const w = hoja(PAR).ws; con12(w, 90001, null); idc(w, 'final-orts-2026'); const rr = C.leer(w); const m = C.validar(rr, C.construir(rr, 'x'), {}).find((x) => x.cod === 'V20').msg;
+    assert.ok(/nombre o el apellido de un participante/.test(m) && !/licencia/.test(m), m); }
 });
 ok('el índice y el nombre de las rutas no llevan licencias; el JSON del campeonato sí (irá cifrado)', () => {
   const { j } = lic(90001, '99/9001');

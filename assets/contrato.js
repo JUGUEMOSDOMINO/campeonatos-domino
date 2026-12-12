@@ -177,8 +177,10 @@
     // y ninguna licencia: ni entera ni la parte de 4 cifras de NN/NNNN (las de menos cifras chocarían con años y números normales)
     const numeros = new Set();
     for (const p of j.participantes) for (const k of LICENCIA) if (p[k] != null) for (const w of [String(p[k]).replace(/\D/g, ''), String(p[k]).split('/').pop()]) if (/^\d{4,}$/.test(w)) numeros.add(w);
-    const delata = String(t.id || '').split('-').filter((x) => palabras.has(x) || numeros.has(x));
+    const partes = String(t.id || '').split('-');
+    const delata = partes.filter((x) => palabras.has(x));
     if (delata.length) add('V20', 'bloquea', `El identificador del torneo (${t.id}) lleva «${delata[0]}», que es el nombre o el apellido de un participante. Las carpetas de la web no se cifran: cambia el identificador en la hoja INICIO.`);
+    else if (partes.some((x) => numeros.has(x))) add('V20', 'bloquea', 'El identificador del torneo lleva una licencia, y el identificador no puede llevar una licencia. Las carpetas de la web no se cifran: cambia el identificador en la hoja INICIO.');
     // V05 errores de celda
     if (r.celdasError.length) add('V05', 'bloquea', `Hay un error en la hoja WEB, en la celda ${r.celdasError[0]}${r.celdasError.length > 1 ? ' y otras ' + (r.celdasError.length - 1) : ''}.`);
     // V19 textos desmesurados
