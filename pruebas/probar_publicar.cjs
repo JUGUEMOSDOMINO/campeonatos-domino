@@ -1572,7 +1572,18 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     {
       const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
       await abrir(pg);
-      await pg.setInputFiles('#archivo', excel({ nombres: 'todos', conResumen: true }, 'detalle-todos'));
+      await pg.setInputFiles('#archivo', excel({ nombres: 'todos', conResumen: true, forma: 'a12n' }, 'detalle-todos'));
+      // los nombres no llevan coma: el panel no sabe cómo partirlos y PREGUNTA, con el paso de siempre, solo por los nombres
+      await pg.waitForSelector('#formato');
+      assert.strictEqual(await pg.locator('#formato fieldset.punto').count(), 1);
+      assert.strictEqual(await pg.locator('#f-miles, #f-fecha, #f-licencias, #f-descanso').count(), 0);
+      assert.deepStrictEqual(await pg.$$eval('input[name="f-orden"]', (l) => l.map((x) => x.value)), ['n12', 'apn', 'a12n', 'otro']);
+      assert.strictEqual(await pg.locator('input[name="f-orden"][value="n12"]').isChecked(), true, 'sale marcada la detectada');
+      assert.strictEqual(await pg.locator('#formato-seguir').isDisabled(), false);
+      assert((await pg.textContent('#formato-crudo')).includes('Aomar Aorda Aino'), 'filas de muestra del propio archivo');
+      await pg.check('input[name="f-orden"][value="a12n"]');
+      assert((await pg.textContent('#formato-leida')).includes('Aino Aomar Aorda'), 'cómo se leerá');
+      await pg.click('#formato-seguir');
       await pg.waitForSelector('#detalle-access');
       const t = await pg.textContent('#detalle-access');
       assert(t.includes('Partidas 1 a 3 de «Torneo de Ejemplo», 12 parejas, con nombres y licencias') && t.includes('se ignora') && t.includes('Se publicará completo') && t.includes('3 como final'), t);
@@ -1590,6 +1601,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       assert.deepStrictEqual(j.jornadas.map((x) => x.numero), [1, 2, 3]);
       assert.deepStrictEqual(j.clasificacion.map((c) => c.id), [11, 7, 2, 9, 5, 3, 6, 12, 4, 1, 10, 8]);
       assert.deepStrictEqual([j.participantes[0].j1_licencia, j.participantes[0].j2_licencia], [9001, 9002]);
+      assert.deepStrictEqual([j.participantes[0].j1_nombre, j.participantes[0].j1_apellido1, j.participantes[0].j1_apellido2, j.participantes[11].j2_nombre], ['Aino', 'Aomar', 'Aorda', 'Xino'], 'la respuesta se aplica a todas las parejas');
       assert.deepStrictEqual(api.enClaro, []);
       assert.strictEqual(api.json('borr', `datos/${ID}/jornada_01.json`).emparejamientos.length, 6);
       assert.strictEqual(api.json('borr', `datos/${ID}/jornada_01.json`).torneo.estado, 'en_juego');
@@ -1597,6 +1609,18 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       await pg.goto(base + `/torneo.html?t=${ID}&borrador=1&ver=clasificacion`); await pg.waitForSelector('table.clasi');
       assert.strictEqual(await pg.locator('#aviso-incompleto').count(), 0);
       assert.deepStrictEqual(errores, []);
+      await ctx.close();
+    }
+    // con coma en todos los nombres: es inequívoco y NO pregunta
+    {
+      const { ctx, pg, errores } = await escenario({ semilla: sembrarWeb });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', excel({ nombres: 'todos', forma: 'coma' }, 'detalle-coma'));
+      await pg.waitForSelector('#detalle-access');
+      assert.strictEqual(await pg.locator('#formato').count(), 0);
+      assert.strictEqual(await pg.locator('#revision li.bloquea').count(), 0);
+      assert.deepStrictEqual(errores, []);
+      bien('detalle: con coma en todos los nombres no pregunta, y sin ellos tampoco');
       await ctx.close();
     }
     // sin nombres ni licencias: «Pareja N», incompleto, sin bloque del ranking y sin paso de nombres

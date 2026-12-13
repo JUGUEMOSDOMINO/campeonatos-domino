@@ -8,15 +8,17 @@ const assert = require('assert');
 const XLSX = require('../assets/xlsx.mini.min.js');
 const R = require('../assets/resumen.js');
 const D = require('../assets/detalleaccess.js');
+const FM = require('../assets/formato.js');
 
 let fallos = 0, hechos = 0;
 const ok = (nombre, fn) => { try { fn(); hechos++; console.log('  ok  ' + nombre); } catch (e) { fallos++; console.log('  FALLA ' + nombre + '\n       ' + String(e.message).split('\n').slice(0, 8).join('\n       ')); } };
 
-const { ALE, SERIE, jug, lic, libro } = require('./detalle_ejemplo.cjs');
+const { ALE, SERIE, jug, jugForma, lic, libro } = require('./detalle_ejemplo.cjs');
 const leer = (opc, cambia) => D.leer(libro(opc, cambia), XLSX, { archivo: 'torneo_ejemplo.xlsx' });
 const ids = (rs) => rs.grupos.A.map((x) => x.num);
 const bloqueos = (v) => v.filter((x) => x.gravedad === 'bloquea');
 const cods = (v) => v.map((x) => x.cod + ':' + x.gravedad);
+const INI0 = 'ABCDEFGHIJKLMNOPQRSTUVWX';
 const todos = (r) => [...r.vals, ...r.partidas.flatMap((p) => p.vals)];
 
 console.log('reconocer');
@@ -150,7 +152,7 @@ ok('una mesa con tres parejas BLOQUEA', () => {
   const r = leer({ nombres: 'todos' }, (f) => { f.find((x) => x.k === 3 && x.n === 12).mesa = 1; });
   assert.ok(bloqueos(todos(r)).some((x) => /mesa 1/.test(x.msg) && /partida 3/.test(x.msg)), JSON.stringify(todos(r).map((x) => x.msg)));
 });
-ok('una mesa con una sola pareja NO bloquea: es un descanso, se cuenta y no se empareja con nadie', () => {
+ok('una mesa con una sola pareja NO bloquea: es un descanso, se cuenta, suma una ganada y no se empareja con nadie', () => {
   const r = leer({ nombres: 'todos' }, (f) => f.filter((x) => !(x.k === 3 && x.n === 8)));
   assert.deepStrictEqual(bloqueos(todos(r)), []);
   assert.deepStrictEqual(r.descansos, [{ k: 3, num: 1 }]);
@@ -158,9 +160,26 @@ ok('una mesa con una sola pareja NO bloquea: es un descanso, se cuenta y no se e
   const rs = r.partidas[2].rs, e = rs.encuentros.find((x) => x.estado === 'descanso');
   assert.deepStrictEqual([e.izq, e.dcha, e.mesa], [1, null, null]);
   assert.strictEqual(rs.encuentros.length, 6);
+  assert.strictEqual(todos(r).filter((x) => x.gravedad === 'avisa').length, 0, 'el archivo trae la ganada del descanso: nada que avisar');
   const j = R.construir(rs, null);
   assert.deepStrictEqual(j.emparejamientos.find((x) => x.estado === 'descanso'), { grupo: 'A', mesa: null, mesa_grupo: null, izq: [1], dcha: [], estado: 'descanso', ausentes: [], p_izq: null, p_dcha: null, t_izq: null, t_dcha: null });
   assert.deepStrictEqual(bloqueos(R.validar(rs, {})), []);       // la que no jugó una partida no hace «saltar» ganadas + perdidas
+});
+ok('el descanso cuenta como GANADA aunque el archivo traiga ganadas 0 (y avisa en esa partida); los tantos son los de esa fila', () => {
+  const r = leer({ nombres: 'todos' }, (f) => { const d = f.find((x) => x.k === 3 && x.n === 1); d.g = 0; return f.filter((x) => !(x.k === 3 && x.n === 8)); });
+  assert.deepStrictEqual(bloqueos(todos(r)), []);
+  const x = r.partidas[2].rs.grupos.A.find((y) => y.num === 1);
+  assert.deepStrictEqual([x.pg, x.pp, x.pf, x.pc, x.dif], [1, 2, 600, 800, -200], JSON.stringify(x));      // 100-300 y 200-300 perdidos, y los 300-200 de la fila del descanso
+  const av = todos(r).filter((v) => v.gravedad === 'avisa');
+  assert.strictEqual(av.length, 1, JSON.stringify(av));
+  assert.ok(/artida 3/.test(av[0].msg) && /pareja 1/.test(av[0].msg) && /descansa/.test(av[0].msg), av[0].msg);
+  assert.deepStrictEqual(bloqueos(R.validar(r.partidas[2].rs, {})), []);
+});
+ok('un descanso sin tantos en el archivo no inventa ninguno', () => {
+  const r = leer({ nombres: 'todos' }, (f) => { const d = f.find((x) => x.k === 3 && x.n === 1); d.pf = 0; d.pc = 0; d.g = 1; return f.filter((x) => !(x.k === 3 && x.n === 8)); });
+  const x = r.partidas[2].rs.grupos.A.find((y) => y.num === 1);
+  assert.deepStrictEqual([x.pg, x.pf, x.pc, x.dif], [1, 300, 600, -300]);      // 100 + 200 + 0 a favor, 300 + 300 + 0 en contra
+  assert.deepStrictEqual(bloqueos(todos(r)), []);
 });
 ok('tantos que no se cruzan, o diferencia o ganadas incoherentes: AVISAN y no bloquean', () => {
   const r = leer({ nombres: 'todos' }, (f) => { f[0].pc += 10; f[2].g = 1 - f[2].g; });
@@ -195,6 +214,80 @@ ok('un número que no es número BLOQUEA y dice la fila', () => {
 ok('una licencia mal escrita BLOQUEA; vacía o de otra provincia es no federado', () => {
   const mal = leer({ nombres: 'todos' }, (f) => { f[0].lic1 = 'xx'; });
   assert.ok(bloqueos(todos(mal)).length > 0);
+});
+
+console.log('cómo se parten los nombres');
+const L = (opc, fmt, cambia) => D.leer(libro(opc, cambia), XLSX, { archivo: 'torneo_ejemplo.xlsx', fmt });
+const nom = (r, n) => { const p = R.construir(r.partidas[2].rs, null).participantes.find((x) => x.id === n); return [p.j1_nombre, p.j1_apellido1, p.j1_apellido2 || null, p.j2_nombre, p.j2_apellido1, p.j2_apellido2 || null]; };
+ok('todos con coma: es inequívoco, NO pregunta y los parte como «Apellido1 Apellido2, Nombre»', () => {
+  const r = L({ nombres: 'todos', forma: 'coma' });
+  assert.strictEqual(r.preguntar, false);
+  assert.deepStrictEqual(bloqueos(todos(r)), []);
+  assert.deepStrictEqual(nom(r, 1), ['Aino', 'Aomar', 'Aorda', 'Bino', 'Bomar', 'Borda']);
+});
+ok('sin coma: PREGUNTA (el orden no es seguro) y propone «Nombre Apellido1 Apellido2»', () => {
+  for (const forma of ['n12', 'a12n', undefined]) assert.strictEqual(L({ nombres: 'todos', forma }).preguntar, true, String(forma));
+  const o = D.origen(libro({ nombres: 'todos', forma: 'n12' }), XLSX, { archivo: 'x.xlsx' });
+  assert.strictEqual(FM.detectar(o).jugadores.orden, 'nap');
+  assert.strictEqual(FM.detectar(D.origen(libro({ nombres: 'todos', forma: 'coma' }), XLSX, { archivo: 'x.xlsx' })).jugadores.orden, 'apn');
+});
+ok('con nombres a medias, pregunta si alguna pareja con nombre no trae coma; sin nombres, nunca', () => {
+  assert.strictEqual(L({ nombres: 'medias', forma: 'n12' }).preguntar, true);
+  assert.strictEqual(L({ nombres: 'medias', forma: 'coma' }).preguntar, false);
+  assert.strictEqual(L({ nombres: 'ninguno' }).preguntar, false);
+});
+ok('la respuesta se aplica a TODAS las parejas: «Apellido1 Apellido2 Nombre»', () => {
+  const r = L({ nombres: 'todos', forma: 'a12n' }, { jugadores: { orden: 'a12n' } });
+  assert.deepStrictEqual(bloqueos(todos(r)), []);
+  const j = R.construir(r.partidas[2].rs, null);
+  assert.strictEqual(j.participantes.length, 12);
+  for (const p of j.participantes) {
+    const q1 = 2 * p.id - 2, q2 = 2 * p.id - 1;
+    assert.deepStrictEqual([p.j1_nombre, p.j1_apellido1, p.j1_apellido2, p.j2_nombre, p.j2_apellido1, p.j2_apellido2], [INI0[q1] + 'ino', INI0[q1] + 'omar', INI0[q1] + 'orda', INI0[q2] + 'ino', INI0[q2] + 'omar', INI0[q2] + 'orda']);
+  }
+});
+ok('la respuesta «Nombre Apellido1 Apellido2» también vale para todas, y una que no encaja bloquea y dice la fila', () => {
+  const bien = L({ nombres: 'todos', forma: 'n12' }, { jugadores: { orden: 'n12' } });
+  assert.deepStrictEqual(nom(bien, 12), ['Wino', 'Womar', 'Worda', 'Xino', 'Xomar', 'Xorda']);
+  const mal = L({ nombres: 'todos', forma: 'n12' }, { jugadores: { orden: 'apn' } });
+  assert.ok(bloqueos(todos(mal)).some((x) => /fila \d+/.test(x.msg)), JSON.stringify(todos(mal).map((x) => x.msg)));
+  assert.ok(mal.partidas[2].rs.lineasMalas.length > 0);
+});
+ok('la pantalla «Comprobar el formato»: con la respuesta buena se puede seguir y con la mala no', () => {
+  const o = D.origen(libro({ nombres: 'todos', forma: 'a12n' }), XLSX, { archivo: 'x.xlsx' });
+  assert.ok(o.filas.length >= 3 && o.filas[0].partes.length === 2);
+  const bien = FM.analizar(o, { jugadores: { orden: 'a12n' } }), mal = FM.analizar(o, { jugadores: { orden: 'apn' } });
+  assert.deepStrictEqual(bien.fallos, []);
+  assert.ok(bien.muestra.length === 3 && bien.muestra.every((m) => !m.malo), JSON.stringify(bien.muestra));
+  assert.ok(mal.fallos.length > 0 || mal.avisos.length > 0);
+});
+ok('partir un nombre: tres órdenes y partículas', () => {
+  const p = (t, orden) => FM.nombreSegun(t, orden);
+  assert.deepStrictEqual(p('Bino Bomar Borda', 'n12'), { nombre: 'Bino', apellidos: 'Bomar Borda', completo: 'Bino Bomar Borda' });
+  assert.deepStrictEqual(p('Bino Maro Bomar Borda', 'n12').nombre, 'Bino Maro');
+  assert.deepStrictEqual(p('Bino de la Bomar Borda', 'n12').apellidos, 'de la Bomar Borda');
+  assert.deepStrictEqual(p('Bino Bomar', 'n12'), { nombre: 'Bino', apellidos: 'Bomar', completo: 'Bino Bomar' });
+  assert.deepStrictEqual(p('Bomar Borda Bino', 'a12n'), { nombre: 'Bino', apellidos: 'Bomar Borda', completo: 'Bino Bomar Borda' });
+  assert.deepStrictEqual(p('de la Bomar Borda Bino Maro', 'a12n').nombre, 'Bino Maro');
+  assert.deepStrictEqual(p('Bomar Bino', 'a12n'), { nombre: 'Bino', apellidos: 'Bomar', completo: 'Bino Bomar' });
+  assert.strictEqual(p('Bino', 'n12'), null);
+  assert.strictEqual(p('Bomar', 'a12n'), null);
+  assert.deepStrictEqual(p('Bomar Borda, Bino', 'apn').nombre, 'Bino');
+});
+
+console.log('licencia ilegible');
+ok('el aviso de una licencia ilegible no repite lo que hay en la celda', () => {
+  const r = leer({ nombres: 'todos' }, (f) => { f[0].lic1 = 'xx-secreto-9999'; });
+  const v = bloqueos(todos(r)).filter((x) => x.cod === 'D01');
+  assert.ok(v.length > 0, JSON.stringify(todos(r)));
+  for (const x of v) assert.ok(/fila 2: licencia ilegible/.test(x.msg) && !/secreto|xx|9999/i.test(x.msg), x.msg);
+});
+ok('las parejas sin nombre no pasan por R09 y dejan las licencias en null', () => {
+  const r = leer({ nombres: 'medias' }), rs = r.partidas[2].rs;
+  assert.deepStrictEqual(bloqueos(R.validar(rs, {})), []);
+  for (const n of [4, 9, 12]) { const x = rs.grupos.A.find((y) => y.num === n); assert.deepStrictEqual([x.lic1, x.lic2, x.sinNombre], ['NO', 'NO', true]); }
+  const j = R.construir(rs, null);
+  for (const n of [4, 9, 12]) { const q = j.participantes.find((y) => y.id === n); assert.deepStrictEqual([q.j1_licencia, q.j2_licencia], [null, null]); }
 });
 
 console.log('el resto de formatos sigue igual');

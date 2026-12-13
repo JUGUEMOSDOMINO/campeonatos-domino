@@ -442,7 +442,7 @@
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
   function reiniciar() {
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
-      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null, unaCopia: false, detalle: null });
+      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null, unaCopia: false, detalle: null, detalleLibro: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
     poner($('#copia')); poner($('#nombres-plan'));
   }
@@ -592,7 +592,7 @@
     ];
     if (!o.porSeparado) P.push({ id: 'sep', t: 'Jugadores: lo que separa a los dos', n: 'jug', ops: [OP('guion', 'Guion « - »'), OP('barra', 'Barra « / »'), OP('y', 'La letra « y »')], leer: (f) => f.jugadores.sep, poner: (f, v) => { f.jugadores.sep = v; },
       otros: [txt('txt', 'Otro separador entre los dos jugadores', (f) => f.jugadores.sepTxt, (f, v) => { f.jugadores.sepTxt = v; })] });
-    P.push({ id: 'orden', t: 'Jugadores: cómo está escrito el nombre', n: 'jug', ops: [OP('nap', 'Nombre Apellidos'), OP('apn', 'Apellidos, Nombre')], leer: (f) => f.jugadores.orden,
+    P.push({ id: 'orden', t: 'Jugadores: cómo está escrito el nombre', n: 'jug', ops: ctx && ctx.detalle ? [OP('n12', 'Nombre Apellido1 Apellido2'), OP('apn', 'Apellido1 Apellido2, Nombre'), OP('a12n', 'Apellido1 Apellido2 Nombre')] : [OP('nap', 'Nombre Apellidos'), OP('apn', 'Apellidos, Nombre')], leer: (f) => f.jugadores.orden,
       poner: (f, v) => { f.jugadores.orden = v; }, ayuda: 'Sirve para buscar al jugador en el ranking.', otros: [txt('txt', 'Un nombre tal como sale en el archivo', (f) => f.jugadores.ordenTxt, (f, v) => { f.jugadores.ordenTxt = v; }, { ph: 'PÉREZ GARCÍA Ana' })] });
     if (o.excel) P.push({ id: 'licencias', t: 'Licencias', ops: [OP('a', '46/0921'), OP('b', '460921'), OP('c', '921'), OP('no', 'No trae')], leer: (f) => f.licencias.v, poner: (f, v) => { f.licencias.v = v; },
       otros: [txt('txt', 'Una licencia tal como sale en el archivo', (f) => f.licencias.txt, (f, v) => { f.licencias.txt = v; }, { ph: '46/0921' })] });
@@ -603,12 +603,13 @@
       ayuda: ctx && ctx.k ? `El archivo llega hasta la partida ${ctx.k}.${ctx.ult > ctx.k ? ` Ya está publicada la partida ${ctx.ult}: esta se publica como intermedia, diga lo que diga esta casilla.` : ''}` : null, otros: null });
     P.push({ id: 'retiradas', t: 'Retiradas y abandonos', ops: [OP('no', 'El archivo no los marca'), OP('asterisco', 'Los marca con «*»'), OP('pr', 'Los marca con «(R)»'), OP('r', 'Los marca con «R»'), OP('ret', 'Los marca con «Ret.»')],
       leer: (f) => f.retiradas.v, poner: (f, v) => { f.retiradas.v = v; }, ayuda: 'Se busca junto al nombre de los jugadores.', otros: [txt('txt', 'Otra marca de retirada', (f) => f.retiradas.txt, (f, v) => { f.retiradas.txt = v; }, { ph: '[baja]' })], conLista: true });
-    return P;
+    return ctx && ctx.detalle ? P.filter((p) => p.id === 'orden') : P;      // el Excel de detalles solo pregunta por los nombres: lo demás no hace falta
   }
   const CASOS_RET = [['10', 'Se retiró la pareja por causa mayor o avisando (caso 10)'], ['9', 'Abandonaron los dos, o se retiró la pareja entera sin avisar (caso 9)'], ['9J1', 'Abandonó o fue expulsado el jugador 1 (caso 9J1)'],
     ['9J2', 'Abandonó o fue expulsado el jugador 2 (caso 9J2)'], ['E', 'Jugó otra persona en su lugar y el titular sigue (caso E)']];
   function pedirFormato(o, ctx) {
     const f = FM.detectar(o);
+    if (ctx && ctx.detalle && f.jugadores.orden === 'nap') f.jugadores.orden = 'n12';      // sin comas, lo más corriente: «Nombre Apellido1 Apellido2» (ya marcado, la mesa lo confirma o lo cambia)
     if (ctx && ctx.ult > ctx.k) f.final = false;      // ya hay publicada una partida posterior: viene marcada «No»
     E.modo = 'formato';
     E.fmt = { o, f, a: null, puntos: [], clave: '' };
@@ -635,7 +636,7 @@
     });
     poner($('#lectura'), el('div', { class: 'formato', id: 'formato' },
       el('h3', { class: 'subtitulo' }, 'Comprobar el formato'),
-      el('p', { class: 'nota' }, (ctx && ctx.lote ? `Así he entendido los ${ctx.n} archivos (me fijo en el de la partida ${ctx.k}, el más completo; el mismo formato vale para todos).` : `Así he entendido ${o.tipo === 'pdf' ? 'el PDF' : 'el Excel'}.`)
+      el('p', { class: 'nota' }, (ctx && ctx.lote ? `Así he entendido los ${ctx.n} archivos (me fijo en el de la partida ${ctx.k}, el más completo; el mismo formato vale para todos).` : (ctx && ctx.detalle ? 'No sé con seguridad cómo están escritos los nombres de los jugadores (no todos llevan coma). Elige cómo, mirando las filas de muestra: se aplica a todas las parejas.' : `Así he entendido ${o.tipo === 'pdf' ? 'el PDF' : 'el Excel'}.`))
         + ' Mira cada punto y cámbialo si no es así. Esto no se guarda: la próxima vez se pregunta otra vez.'),
       campos,
       el('h4', { class: 'subtitulo' }, 'Las tres primeras filas'),
@@ -658,7 +659,7 @@
       if (e) { e.textContent = t || ''; e.className = 'aviso-otro' + (t && /^No encuentro|^Escribe|^No sé|^Falta/.test(t) ? ' mal' : ''); }
       for (const r of document.querySelectorAll(`input[name="f-${p.id}"]`)) r.checked = r.value === p.leer(c.f);
     }
-    $('#f-fecha-letra').textContent = a.fechaLetra ? `La fecha es el ${a.fechaLetra}.` : '';
+    const fl = $('#f-fecha-letra'); if (fl) fl.textContent = a.fechaLetra ? `La fecha es el ${a.fechaLetra}.` : '';
     pintarRetiradas(a);
     // lo que trae el archivo y cómo se leerá
     poner($('#formato-crudo'), el('table', { class: 'cols-tabla', id: 'formato-crudo-tabla' }, el('caption', { class: 'solo-lector' }, 'Las tres primeras filas del archivo, tal como vienen'),
@@ -676,6 +677,7 @@
   }
   // Lo que pasó con cada pareja marcada como retirada: se pregunta una vez por pareja y se repinta solo cuando cambia quiénes son.
   function pintarRetiradas(a) {
+    if (!$('#f-retiradas-lista')) return;
     const c = E.fmt, cont = $('#f-retiradas-lista'), clave = a.marcadas.map((m) => m.num).join(',') + '|' + c.f.retiradas.v;
     if (clave === c.clave) return;
     c.clave = clave;
@@ -704,6 +706,7 @@
     const c = E.fmt, a = c && c.a;
     if (!a || !a.r || a.fallos.length) return;
     if (E.lote) { await aceptarFormatoLote(c); return; }
+    if (c.o.detalle) { E.fmt = null; E.tipo = 'access'; await seguirDetalle(DA.leer(E.detalleLibro, XLSX, { archivo: E.orig.nombre, fmt: c.f })); return; }
     E.tipo = c.o.destino;
     E.fmt = null;
     E.destListo = null;                                           // lo publicado se vuelve a leer al revisar: pasó tiempo desde que se preguntó el formato
@@ -1359,7 +1362,13 @@
   async function revisarDetalle(r) {
     const d = DA.leer(r.libro, XLSX, { archivo: E.orig.nombre });
     if (!d.partidas.length) { await ofrecerGuardar(`No se puede publicar este Excel de Access: ${d.vals.filter(esBloqueo).map((x) => x.msg).join(' ') || 'no trae ninguna partida'}`); return; }
+    E.detalleLibro = r.libro;
+    // Si no todos los nombres llevan coma, el orden no es seguro: se pregunta antes de seguir (el paso «Comprobar el formato», solo con los nombres).
+    if (d.preguntar) { pedirFormato(DA.origen(r.libro, XLSX, { archivo: E.orig.nombre }), { detalle: true }); return; }
     E.tipo = 'access';
+    await seguirDetalle(d);
+  }
+  async function seguirDetalle(d) {
     const items = d.partidas.map((p) => ({ key: String(p.k), k: p.k, nombre: E.orig.nombre, bytes: E.orig.bytes, rs: p.rs, fallos: [], extra: p.vals }));
     await revisarResumen(null, items[items.length - 1].rs, items, { unaCopia: true, detalle: d });
   }

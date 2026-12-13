@@ -16,7 +16,9 @@ const CAB_NOM = ['TOR_NOMBRE', 'JUGADORES.JUG_LICENCIA', 'PT_JUGADOR1', 'JUGADOR
 // Nombres inventados: nombre y apellido con la misma inicial (la regla de ficticios). Licencias de la 46/ 9001 en adelante.
 const INI = 'ABCDEFGHIJKLMNOPQRSTUVWX';
 const jug = (q) => `${INI[q]}ino ${INI[q]}omar`;
-const nombres = (n) => [jug(2 * n - 2), jug(2 * n - 1)];
+// Cómo se escribe cada jugador: por defecto «Nombre Apellido»; 'coma' = «Apellido1 Apellido2, Nombre»; 'a12n' = «Apellido1 Apellido2 Nombre»; 'n12' = «Nombre Apellido1 Apellido2».
+const jugForma = (q, forma) => { const I = INI[q]; return forma === 'coma' ? `${I}omar ${I}orda, ${I}ino` : forma === 'a12n' ? `${I}omar ${I}orda ${I}ino` : forma === 'n12' ? `${I}ino ${I}omar ${I}orda` : jug(q); };
+const nombres = (n, forma) => [jugForma(2 * n - 2, forma), jugForma(2 * n - 1, forma)];
 const lic = (q) => `46/${9001 + q}`;
 
 // Las filas, partida por partida; posiciones de salida calculadas aquí con una función propia y sencilla
@@ -45,7 +47,7 @@ function libro(opc = {}, cambia) {
   const fila = (x) => {
     const base = [SERIE, x.k, x.n, x.mesa, x.pf, x.pc, x.dif === undefined ? x.pf - x.pc : x.dif, x.g, 1 - x.g, ALE[x.n], 'A', x.pos];
     if (!conCol) return base;
-    const sin = modo === 'medias' && [4, 9, 12].includes(x.n), sinLic = modo === 'medias' && x.n === 5, [a, b] = nombres(x.n);
+    const sin = modo === 'medias' && [4, 9, 12].includes(x.n), sinLic = modo === 'medias' && x.n === 5, [a, b] = nombres(x.n, opc.forma);
     const [na, nb] = x.nom || [a, b];
     return [...base, opc.sinTitulo ? null : 'Torneo de Ejemplo', sin || sinLic ? '' : x.lic1 || lic(2 * x.n - 2), sin ? '' : na, sin || sinLic ? '' : lic(2 * x.n - 1), sin ? '' : nb];
   };
@@ -55,4 +57,4 @@ function libro(opc = {}, cambia) {
   return { SheetNames: Object.keys(hojas), Sheets: hojas };
 }
 
-module.exports = { ALE, RES, SERIE, CAB, jug, nombres, lic, filas, libro };
+module.exports = { ALE, RES, SERIE, CAB, jug, jugForma, nombres, lic, filas, libro };

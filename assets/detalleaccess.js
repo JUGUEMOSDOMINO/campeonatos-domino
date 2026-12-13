@@ -12,6 +12,7 @@
   'use strict';
 
   const CA = typeof module !== 'undefined' && module.exports ? require('./clasifaccess.js') : raiz.ClasifAccess;
+  const F = typeof module !== 'undefined' && module.exports ? require('./formato.js') : raiz.Formato;
   const HOJA = 'TORNEO_DETALLES', HOJA_RESUMEN = 'PX_05_Clasificacion_Exportar', MAX_PARTIDAS = 16;
   const OBLIG = { fecha: 'DET_TORNEO', k: 'DET_PARTIDA', num: 'DET_PAREJA', mesa: 'DET_MESA', pf: 'DET_PUNTOSF', pc: 'DET_PUNTOSC', dif: 'DET_DIFERENCIA', g: 'DET_GANADAS',
     p: 'DET_PERDIDAS', ale: 'DET_ALEATORIO', pos: 'DET_POSICION' };
@@ -29,7 +30,7 @@
   function leer(libro, XLSX, opc) {
     opc = opc || {};
     const res = { estructura: [], vals: [], partidas: [], datos: { nombre: null, fecha: null }, nParejas: 0, nNombres: 0, hayLicencias: false, incompleto: false,
-      sinNombre: [], descansos: [], porTiempo: [], repetidos: [], ignoraResumen: !!(libro.SheetNames || []).includes(HOJA_RESUMEN) };
+      sinNombre: [], preguntar: false, malNombre: [], descansos: [], porTiempo: [], repetidos: [], ignoraResumen: !!(libro.SheetNames || []).includes(HOJA_RESUMEN) };
     const bloquea = (cod, msg, desde) => res.vals.push({ cod, gravedad: 'bloquea', msg, desde: desde || 1 });
     const ws = libro.Sheets && libro.Sheets[HOJA];
     if (!ws) { res.estructura.push(`falta la hoja ${HOJA}`); bloquea('D00', `Falta la hoja ${HOJA}.`); return res; }
@@ -55,7 +56,7 @@
       else if (iso !== fecha0 || nom !== nombre0) { malas.push(`fila ${n}: la fecha o el nombre del torneo no es el de las otras filas`); continue; }
       if (col.grupo >= 0 && limpia(v('grupo')) && limpia(v('grupo')).toUpperCase() !== 'A') grupoRaro = true;
       const l1 = CA.licencia(v('lic1')), l2 = CA.licencia(v('lic2'));
-      if (l1 === null || l2 === null) { malas.push(`fila ${n}: la licencia «${limpia(l1 === null ? v('lic1') : v('lic2'))}» no tiene la forma 46/0921`); continue; }
+      if (l1 === null || l2 === null) { malas.push(`fila ${n}: licencia ilegible`); continue; }
       x.n1 = limpia(v('n1')); x.n2 = limpia(v('n2')); x.l1 = l1; x.l2 = l2;
       const clave = x.k + '|' + x.num;
       if (vistos.has(clave)) dups.push(`la pareja ${x.num} sale dos veces en la partida ${x.k} (filas ${vistos.get(clave)} y ${n})`); else vistos.set(clave, n);
@@ -75,12 +76,21 @@
     }
 
     /* ---- parejas: nombres y licencias ---- */
-    const info = new Map();
+    // Cómo se parte cada nombre: si TODOS llevan coma («Apellidos, Nombre») es inequívoco y no se pregunta; si no, hace falta que la mesa elija (res.preguntar) y se lee con su respuesta (opc.fmt).
+    const conNombre = [...parejas.values()].filter((p) => p.n1 && p.n2), textos = conNombre.flatMap((p) => [p.n1, p.n2]);
+    res.preguntar = textos.length > 0 && !textos.every((t) => t.includes(','));
+    const fmt = F.completar(opc.fmt || { jugadores: { orden: res.preguntar ? 'n12' : 'apn' } });
+    res.fmt = fmt;
+    const info = new Map(), malNombre = [];
     for (const p of parejas.values()) {
-      const con = !!p.n1 && !!p.n2;
-      info.set(p.num, { num: p.num, sinNombre: !con, texto: con ? `${p.n1} - ${p.n2}` : `Pareja ${p.num}`, nombres: con ? [p.n1, p.n2] : null,
+      const con = !!p.n1 && !!p.n2, q = con ? F.pareja([p.n1, p.n2], fmt) : null;
+      if (q && q.error) { malNombre.push(`fila ${p.filas[0]}: ${q.error}`); }
+      const nombres = con && q && !q.error ? q.nombres : null;
+      info.set(p.num, { num: p.num, fila: p.filas[0], sinNombre: !con || !nombres, texto: nombres ? nombres.join(' - ') : `Pareja ${p.num}`, nombres, jug: nombres && q.jug ? q.jug : null,
         lic1: con && typeof p.l1 === 'number' ? p.l1 : 'NO', lic2: con && typeof p.l2 === 'number' ? p.l2 : 'NO', licOrig: ['', ''] });
     }
+    if (malNombre.length) bloquea('D05', `No se pueden partir los nombres con ese orden: ${lista(malNombre)}.`);
+    res.malNombre = malNombre;
     res.nParejas = info.size;
     res.nNombres = [...info.values()].filter((p) => !p.sinNombre).length;
     res.sinNombre = [...info.values()].filter((p) => p.sinNombre).map((p) => p.num).sort((a, b) => a - b);
@@ -131,18 +141,21 @@
       // sumar la partida
       for (const x of delK) {
         const s = S.get(x.num) || { num: x.num, g: 0, p: 0, pf: 0, pc: 0, dif: 0, ale: x.ale };
-        s.g += x.g; s.p += x.p; s.pf += x.pf; s.pc += x.pc; s.dif += x.pf - x.pc;
+        const descansa = (mesas.get(x.mesa) || []).length === 1;
+        // En Access el descanso cuenta como GANADA; los tantos son los de la fila (no se inventa ninguno). Si el archivo no se la cuenta, se avisa.
+        s.g += descansa ? 1 : x.g; s.p += descansa ? 0 : x.p; s.pf += x.pf; s.pc += x.pc; s.dif += x.pf - x.pc;
+        if (descansa && (x.g !== 1 || x.p !== 0)) aviso('D13', `Partida ${k}: la pareja ${x.num} descansa y el archivo no le cuenta la ganada (trae ganadas ${x.g} y perdidas ${x.p}). Se cuenta como ganada.`);
         S.set(x.num, s);
         if ((mesas.get(x.mesa) || []).length === 2) jugadas.set(x.num, (jugadas.get(x.num) || 0) + 1);
       }
       const ordenada = ordenar();
       const A = ordenada.map((s, i) => {
         const p = info.get(s.num);
-        return { _donde: `pareja ${s.num}`, _ref: s.num, _hoja: HOJA, puesto: i + 1, num: s.num, pareja: p.texto, nombres: p.nombres || [], ...(p.sinNombre ? { sinNombre: true } : {}), zona: null,
+        return { _donde: `fila ${p.fila}`, _ref: p.fila, _hoja: HOJA, puesto: i + 1, num: s.num, pareja: p.texto, nombres: p.nombres || [], ...(p.jug ? { jug: p.jug } : {}), ...(p.sinNombre ? { sinNombre: true } : {}), zona: null,
           pg: s.g, pp: s.p, dif: s.dif, pf: s.pf, pc: s.pc, lic1: p.lic1, lic2: p.lic2, licOrig: ['', ''], ret: null, caso: null, descansos: k - (jugadas.get(s.num) || 0) };
       });
       const rs = { origen: 'access', estructura: [], celdasError: [], largas: [], datos: { nombre: res.datos.nombre, fecha: res.datos.fecha, lugar: null, organizador: null, partidas: k },
-        grupos: { A, B: [] }, sust: [], lineasMalas: [], rellenos: 0, partidasDeducidas: false, encuentros, incompleto: res.incompleto, conLic: res.hayLicencias, deDetalle: true };
+        grupos: { A, B: [] }, sust: [], lineasMalas: malNombre.map((t) => ({ pag: null, n: Number((/^fila (\d+)/.exec(t) || [])[1]), t: '', motivo: t.replace(/^fila \d+: /, '') })), rellenos: 0, partidasDeducidas: false, encuentros, incompleto: res.incompleto, conLic: res.hayLicencias, deDetalle: true };
       res.partidas.push({ k, rs, vals });
     }
     // lo que bloquea desde una partida bloquea también las siguientes (la clasificación se acumula)
@@ -165,6 +178,22 @@
     return { resumen: `${rango} de «${nombre}», ${n} parejas, ${quien}.`, publicara, hoja: r.ignoraResumen ? `La hoja ${HOJA_RESUMEN} del libro se ignora: se usa solo ${HOJA}.` : '', descansos: notas.filter((t) => /^descansa/.test(t)), notas };
   }
 
-  const API = { HOJA, HOJA_RESUMEN, es, leer, textos };
+  /* Lo que el paso «Comprobar el formato» (assets/formato.js) necesita para preguntar cómo están escritos los nombres: una fila por pareja con nombre (como vienen en el archivo) y
+     cómo se leerá con cada respuesta (la partida más alta, que lleva la clasificación final). Es el mismo paso de los demás archivos de Access; aquí solo pregunta por los nombres. */
+  function origen(libro, XLSX, opc) {
+    const base = leer(libro, XLSX, opc || {});
+    const ws = libro.Sheets && libro.Sheets[HOJA], filas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    const cab = (filas[0] || []).map(limpia), ix = (n) => cab.indexOf(n), vistas = new Set(), vista = [];
+    for (let i = 1; i < filas.length && vista.length < 50; i++) {
+      const f = filas[i], num = f[ix(OBLIG.num)], n1 = limpia(f[ix(OPC.n1)]), n2 = limpia(f[ix(OPC.n2)]);
+      if (!n1 || !n2 || vistas.has(num)) continue;
+      vistas.add(num); vista.push({ ref: `fila ${i + 1}`, partes: [n1, n2], grupo: '', lics: [], numeros: [] });
+    }
+    return { tipo: 'access', destino: 'access', excel: false, porSeparado: true, hayGrupo: false, fechas: [], titulosGrupo: [], filas: vista, titulos: ['Jugador 1', 'Jugador 2'], detalle: true,
+      crudo: (n) => ({ titulos: ['Jugador 1', 'Jugador 2'], filas: vista.slice(0, n).map((x) => x.partes) }),
+      leer: (fmt) => { const d = leer(libro, XLSX, { ...(opc || {}), fmt }); return { r: d.partidas.length ? d.partidas[d.partidas.length - 1].rs : null, fallos: [] }; } };
+  }
+
+  const API = { HOJA, HOJA_RESUMEN, es, leer, textos, origen };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.DetalleAccess = API;
 })(typeof window !== 'undefined' ? window : globalThis);
