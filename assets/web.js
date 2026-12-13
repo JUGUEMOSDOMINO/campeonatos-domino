@@ -465,6 +465,7 @@
       el('div', null, el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado), el('span', { class: 'etiqueta' }, tp.nombre)),
       el('h1', null, t.nombre),
       el('p', { class: 'linea' }, datos.join(' · ')),
+      ...(sinNombres(a) ? [el('p', { class: 'nota', id: 'aviso-incompleto' }, 'Datos incompletos: faltan los nombres de algunas parejas.')] : []),
       el('p', { class: 'sello' }, `Datos publicados el ${instante(a.publicado)}.` + (t.estado === 'en_juego' ? ' Esta página se actualiza sola.' : '')));
   }
 
@@ -493,6 +494,9 @@
   /* ----- resumen: podio y «¿Quién eres?» ----- */
   const ORD = (n) => n + '.º';
   const nombresDe = (p) => [1, 2].filter((n) => p['j' + n + '_nombre']).map((n) => completoDe(p, n));
+  // Una pareja de la que no se conocen los nombres (torneo incompleto) sale como «Pareja N», que es su `corto`.
+  const quienesDe = (p) => (p.j1_nombre ? nombresDe(p) : [p.corto]);
+  const sinNombres = (a) => a.torneo.tipo !== 'sp' && (a.participantes || []).some((p) => !p.j1_nombre);
   // La misma jornada que enseña Clasificación: la que está en juego con algún resultado, o la última cerrada.
   const jornadaClasif = (a) => (conResultado(a) ? a.jornada.numero : ultimaCompleta(a));
   // De la clasificación final de un organizador no consta cuántas partidas jugó cada pareja (jug es null): se dicen las ganadas.
@@ -590,7 +594,7 @@
     return el('li', { class: 'ficha' + (mia ? ' mia' : ''), 'data-id': p.id },
       el('div', { class: 'ficha-cab' },
         el('span', { class: 'ficha-num' }, el('i', null, cap(tp.unidad)), el('b', null, p.id)),
-        el('span', { class: 'ficha-quien' }, nombresDe(p).map((x) => el('span', { class: 'nom' }, x)),
+        el('span', { class: 'ficha-quien' }, quienesDe(p).map((x) => el('span', { class: 'nom' }, x)),
           p.ret ? el('span', { class: 'etq alerta' }, 'Retirada') : null)),
       // si la búsqueda llegó a una persona del ranking: su nombre de licencia y los apartados 1 y 2 de la tarjeta de persona (los campeonatos son esta ficha)
       rk ? el('div', { class: 'persona-rk' }, el('p', { class: 'persona-rk-nombre' }, nombreRk(rk.f)), apartadosRanking(rk)) : null,
@@ -875,7 +879,7 @@
       el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Nº'), el('th', { scope: 'col' }, tp.unidades === 'jugadores' ? 'Jugador' : 'Jugadores'), hayZona ? el('th', { scope: 'col' }, 'Zona') : null)),
       el('tbody', null, ps.map((p) => el('tr', { class: p.ret ? 'ret' : null },
         el('td', { class: 'n' }, p.id),
-        el('td', null, nombresDe(p).map((x) => el('span', { class: 'nom' }, x)),
+        el('td', null, quienesDe(p).map((x) => el('span', { class: 'nom' }, x)),
           p.ret ? el('span', { class: 'etq alerta' }, 'Retirada') : null, hayB ? el('span', { class: 'etq' }, 'Grupo ' + p.grupo) : null),
         hayZona ? el('td', { class: 'zona' }, p.zona) : null))))));
   }
