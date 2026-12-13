@@ -1195,7 +1195,7 @@
   }
 
   /* ---------- el Excel del ranking (contrato 1.3, assets/ranking.js) ---------- */
-  // Solo su hoja WEB. Es el único JSON con licencias: a la web sube cifrado (mesa.js no deja subir nada en claro); en borradores, privado.
+  // Solo su hoja WEB. Las licencias van en el JSON cifrado del ranking y de cada campeonato (contrato 1.2): a la web sube cifrado (mesa.js no deja subir nada en claro); en borradores, privado.
   async function revisarRanking(ws) {
     try {
       E.modo = 'ranking';

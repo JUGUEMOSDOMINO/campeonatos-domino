@@ -300,7 +300,7 @@ function sembrar(w, n, res, extra = {}) {
   assert.strictEqual(JSON.parse(w.peticiones[w.peticiones.length - 2].cuerpo).version, visto, 'se mandó la versión que se había visto');
   assert(/Tantos: tu pareja 500, la otra pareja 600/.test(await texto(pg)), 'se vuelve a leer lo que hay y no se reenvía solo');
   w.jornada = 'cerrada'; await actualizar(pg); t = await texto(pg);
-  assert(/La mesa de control ha cerrado esta jornada y ya no se puede cambiar nada desde aquí/.test(t) && /Lo que has enviado/.test(t) && await pg.locator('#form-envio').count() === 0, t);
+  assert(/La Mesa de Control Informático ha cerrado esta jornada y ya no se puede cambiar nada desde aquí\. Si algo no está bien, díselo\./.test(t) && !/díselo a la Mesa/.test(t) && /Lo que has enviado/.test(t) && await pg.locator('#form-envio').count() === 0, t);
   w.jornada = 'sin_abrir'; await actualizar(pg); t = await texto(pg);
   assert(/La mesa de control todavía no ha abierto los envíos de la jornada 3/.test(t) && await pg.locator('#form-envio').count() === 0, t);
   w.jornada = 'abierta'; await actualizar(pg);
@@ -389,7 +389,7 @@ function sembrar(w, n, res, extra = {}) {
   // si la mesa marcó el encuentro como no jugado, la pantalla lo dice con su texto (y no «ya tiene resultado»)
   { const w14 = await mundo(), d14 = datos(); d14.emparejamientos = d14.emparejamientos.map((m) => (m.grupo === 'A' && m.mesa === 1 ? { ...m, estado: 'nd' } : m));
     const p14 = await abrirPagina(b, w14, { datosActual: d14 }); await p14.pg.waitForSelector('#codigo'); await entrar(p14.pg, w14.personas.P1.codigo); await p14.pg.waitForSelector('#app > .acciones');
-    const t14 = await texto(p14.pg); assert(/La mesa de control ha marcado este encuentro como no jugado\. Si no es correcto, díselo a la Mesa de Control Informático\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
+    const t14 = await texto(p14.pg); assert(/La Mesa de Control Informático ha marcado este encuentro como no jugado\. Si no es así, díselo\./.test(t14) && !/ya tiene resultado/.test(t14) && await p14.pg.locator('#form-envio').count() === 0, t14);
     await sinCortes(p14.pg, 'encuentro marcado como no jugado por la mesa'); await p14.cerrar(); }
   bien('«No se ha jugado» ya no se ofrece (cuatro opciones, tantos siempre a la vista); un envío antiguo de «no se ha jugado» se sigue viendo, se puede sustituir y coincide con otro igual; si la mesa marcó el encuentro como no jugado, lo dice; todo a 320 px sin cortes');
   // --- E: el jugador se entera, en el acto, de que lo que envía no coincide con lo de otro jugador de su mesa (de su pareja o rival), sin ver nada de ese otro ---
