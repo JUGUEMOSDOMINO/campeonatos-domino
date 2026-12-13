@@ -8,7 +8,7 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, NM = window.Nombres;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, NM = window.Nombres;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
@@ -442,7 +442,7 @@
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
   function reiniciar() {
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
-      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null });
+      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null, unaCopia: false, detalle: null, detalleLibro: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
     poner($('#copia')); poner($('#nombres-plan'));
   }
@@ -468,6 +468,7 @@
     try { hojas = XLSX.read(bytes, { type: 'array', bookSheets: true }).SheetNames; } catch (e) { return { tipo: 'otro' }; }
     E.hojas = hojas;
     try {
+      if (DA.es({ SheetNames: hojas })) return { tipo: 'detalle', libro: XLSX.read(bytes, { type: 'array', ...LEER }) };      // una fila por pareja y partida: va antes que la clasificación de Access (el libro puede traer las dos hojas)
       if (CA.es({ SheetNames: hojas })) {
         const libro = XLSX.read(bytes, { type: 'array', ...LEER }), rs = CA.leer(libro, XLSX);
         const tabla = rs.estructura.length ? CC.tablaExcel(libro, XLSX) : null;      // la hoja de Access, pero con otras columnas
@@ -502,6 +503,7 @@
     if (r.tipo === 'campeonato') await revisar(r.ws, r.wb, bytes.buffer);
     else if (r.tipo === 'ranking') await revisarRanking(r.ws);
     else if (r.tipo === 'hoja') await revisarResumen(r.wb);
+    else if (r.tipo === 'detalle') await revisarDetalle(r);
     else if (r.tipo === 'access' || r.tipo === 'pdf') await formatoDeUno(r);
     else if (r.tipo === 'columnas') pedirColumnas(r.tabla);
     else if (r.tipo === 'extra') pedirExtra(r);
@@ -590,7 +592,7 @@
     ];
     if (!o.porSeparado) P.push({ id: 'sep', t: 'Jugadores: lo que separa a los dos', n: 'jug', ops: [OP('guion', 'Guion « - »'), OP('barra', 'Barra « / »'), OP('y', 'La letra « y »')], leer: (f) => f.jugadores.sep, poner: (f, v) => { f.jugadores.sep = v; },
       otros: [txt('txt', 'Otro separador entre los dos jugadores', (f) => f.jugadores.sepTxt, (f, v) => { f.jugadores.sepTxt = v; })] });
-    P.push({ id: 'orden', t: 'Jugadores: cómo está escrito el nombre', n: 'jug', ops: [OP('nap', 'Nombre Apellidos'), OP('apn', 'Apellidos, Nombre')], leer: (f) => f.jugadores.orden,
+    P.push({ id: 'orden', t: 'Jugadores: cómo está escrito el nombre', n: 'jug', ops: ctx && ctx.detalle ? [OP('n12', 'Nombre Apellido1 Apellido2'), OP('apn', 'Apellido1 Apellido2, Nombre'), OP('a12n', 'Apellido1 Apellido2 Nombre')] : [OP('nap', 'Nombre Apellidos'), OP('apn', 'Apellidos, Nombre')], leer: (f) => f.jugadores.orden,
       poner: (f, v) => { f.jugadores.orden = v; }, ayuda: 'Sirve para buscar al jugador en el ranking.', otros: [txt('txt', 'Un nombre tal como sale en el archivo', (f) => f.jugadores.ordenTxt, (f, v) => { f.jugadores.ordenTxt = v; }, { ph: 'PÉREZ GARCÍA Ana' })] });
     if (o.excel) P.push({ id: 'licencias', t: 'Licencias', ops: [OP('a', '46/0921'), OP('b', '460921'), OP('c', '921'), OP('no', 'No trae')], leer: (f) => f.licencias.v, poner: (f, v) => { f.licencias.v = v; },
       otros: [txt('txt', 'Una licencia tal como sale en el archivo', (f) => f.licencias.txt, (f, v) => { f.licencias.txt = v; }, { ph: '46/0921' })] });
@@ -601,12 +603,13 @@
       ayuda: ctx && ctx.k ? `El archivo llega hasta la partida ${ctx.k}.${ctx.ult > ctx.k ? ` Ya está publicada la partida ${ctx.ult}: esta se publica como intermedia, diga lo que diga esta casilla.` : ''}` : null, otros: null });
     P.push({ id: 'retiradas', t: 'Retiradas y abandonos', ops: [OP('no', 'El archivo no los marca'), OP('asterisco', 'Los marca con «*»'), OP('pr', 'Los marca con «(R)»'), OP('r', 'Los marca con «R»'), OP('ret', 'Los marca con «Ret.»')],
       leer: (f) => f.retiradas.v, poner: (f, v) => { f.retiradas.v = v; }, ayuda: 'Se busca junto al nombre de los jugadores.', otros: [txt('txt', 'Otra marca de retirada', (f) => f.retiradas.txt, (f, v) => { f.retiradas.txt = v; }, { ph: '[baja]' })], conLista: true });
-    return P;
+    return ctx && ctx.detalle ? P.filter((p) => p.id === 'orden') : P;      // el Excel de detalles solo pregunta por los nombres: lo demás no hace falta
   }
   const CASOS_RET = [['10', 'Se retiró la pareja por causa mayor o avisando (caso 10)'], ['9', 'Abandonaron los dos, o se retiró la pareja entera sin avisar (caso 9)'], ['9J1', 'Abandonó o fue expulsado el jugador 1 (caso 9J1)'],
     ['9J2', 'Abandonó o fue expulsado el jugador 2 (caso 9J2)'], ['E', 'Jugó otra persona en su lugar y el titular sigue (caso E)']];
   function pedirFormato(o, ctx) {
     const f = FM.detectar(o);
+    if (ctx && ctx.detalle && f.jugadores.orden === 'nap') f.jugadores.orden = 'n12';      // sin comas, lo más corriente: «Nombre Apellido1 Apellido2» (ya marcado, la mesa lo confirma o lo cambia)
     if (ctx && ctx.ult > ctx.k) f.final = false;      // ya hay publicada una partida posterior: viene marcada «No»
     E.modo = 'formato';
     E.fmt = { o, f, a: null, puntos: [], clave: '' };
@@ -633,7 +636,7 @@
     });
     poner($('#lectura'), el('div', { class: 'formato', id: 'formato' },
       el('h3', { class: 'subtitulo' }, 'Comprobar el formato'),
-      el('p', { class: 'nota' }, (ctx && ctx.lote ? `Así he entendido los ${ctx.n} archivos (me fijo en el de la partida ${ctx.k}, el más completo; el mismo formato vale para todos).` : `Así he entendido ${o.tipo === 'pdf' ? 'el PDF' : 'el Excel'}.`)
+      el('p', { class: 'nota' }, (ctx && ctx.lote ? `Así he entendido los ${ctx.n} archivos (me fijo en el de la partida ${ctx.k}, el más completo; el mismo formato vale para todos).` : (ctx && ctx.detalle ? 'No sé con seguridad cómo están escritos los nombres de los jugadores (no todos llevan coma). Elige cómo, mirando las filas de muestra: se aplica a todas las parejas.' : `Así he entendido ${o.tipo === 'pdf' ? 'el PDF' : 'el Excel'}.`))
         + ' Mira cada punto y cámbialo si no es así. Esto no se guarda: la próxima vez se pregunta otra vez.'),
       campos,
       el('h4', { class: 'subtitulo' }, 'Las tres primeras filas'),
@@ -656,7 +659,7 @@
       if (e) { e.textContent = t || ''; e.className = 'aviso-otro' + (t && /^No encuentro|^Escribe|^No sé|^Falta/.test(t) ? ' mal' : ''); }
       for (const r of document.querySelectorAll(`input[name="f-${p.id}"]`)) r.checked = r.value === p.leer(c.f);
     }
-    $('#f-fecha-letra').textContent = a.fechaLetra ? `La fecha es el ${a.fechaLetra}.` : '';
+    const fl = $('#f-fecha-letra'); if (fl) fl.textContent = a.fechaLetra ? `La fecha es el ${a.fechaLetra}.` : '';
     pintarRetiradas(a);
     // lo que trae el archivo y cómo se leerá
     poner($('#formato-crudo'), el('table', { class: 'cols-tabla', id: 'formato-crudo-tabla' }, el('caption', { class: 'solo-lector' }, 'Las tres primeras filas del archivo, tal como vienen'),
@@ -674,6 +677,7 @@
   }
   // Lo que pasó con cada pareja marcada como retirada: se pregunta una vez por pareja y se repinta solo cuando cambia quiénes son.
   function pintarRetiradas(a) {
+    if (!$('#f-retiradas-lista')) return;
     const c = E.fmt, cont = $('#f-retiradas-lista'), clave = a.marcadas.map((m) => m.num).join(',') + '|' + c.f.retiradas.v;
     if (clave === c.clave) return;
     c.clave = clave;
@@ -702,6 +706,7 @@
     const c = E.fmt, a = c && c.a;
     if (!a || !a.r || a.fallos.length) return;
     if (E.lote) { await aceptarFormatoLote(c); return; }
+    if (c.o.detalle) { E.fmt = null; E.tipo = 'access'; await seguirDetalle(DA.leer(E.detalleLibro, XLSX, { archivo: E.orig.nombre, fmt: c.f })); return; }
     E.tipo = c.o.destino;
     E.fmt = null;
     E.destListo = null;                                           // lo publicado se vuelve a leer al revisar: pasó tiempo desde que se preguntó el formato
@@ -740,7 +745,7 @@
     pedirFormato(r.o, ctx);
   }
   const MAX_LOTE = 16;
-  const TXT_TIPO = { campeonato: 'es un Excel de campeonato', ranking: 'es el Excel del ranking', columnas: 'parece una clasificación, pero sus columnas no son las que conozco (súbela sola y di dónde está cada dato)', otro: 'no es un archivo que la mesa publique', error: 'no se ha podido leer' };
+  const TXT_TIPO = { detalle: 'es el Excel de Access con todas las partidas (súbelo solo: ya trae todas)', campeonato: 'es un Excel de campeonato', ranking: 'es el Excel del ranking', columnas: 'parece una clasificación, pero sus columnas no son las que conozco (súbela sola y di dónde está cada dato)', otro: 'no es un archivo que la mesa publique', error: 'no se ha podido leer' };
   const NOMBRE_VARIOS = { access: 'Excel de Access', pdf: 'PDF', hoja: 'Hoja de resumen' };
   function bloquearLote(razones) {
     Object.assign(E, { modo: null, lote: null, items: null, fmt: null });
@@ -865,7 +870,7 @@
     return !c.motivo && !AR.descripcionValida(c.campos.desc.value) ? 'Escribe una descripción para la copia del original.' : '';
   }
   // Con varios archivos del organizador: una copia por cada partida marcada, con la partida en el nombre (así una no sustituye a la de otra aunque se llamen igual).
-  const copiasVarias = () => E.modo === 'resumen' && !!E.items && E.items.length > 1;
+  const copiasVarias = () => E.modo === 'resumen' && !!E.items && E.items.length > 1 && !E.unaCopia;
   const hayCopia = () => !!E.copia && !E.copia.motivo && !!E.copia.categoria;
   function pasosCopia() {
     if (!hayCopia()) return { pasos: [], ruta: '' };
@@ -1352,16 +1357,34 @@
     }
     return pdfjs;
   }
+  /* ---------- el Excel de Access con una fila por pareja y partida (assets/detalleaccess.js): todas las partidas de una vez ---------- */
+  // Cada partida pasa por el mismo modo que varios archivos del organizador: una clasificación acumulada y sus encuentros, la más alta como final. Una sola copia del original.
+  async function revisarDetalle(r) {
+    const d = DA.leer(r.libro, XLSX, { archivo: E.orig.nombre });
+    if (!d.partidas.length) { await ofrecerGuardar(`No se puede publicar este Excel de Access: ${d.vals.filter(esBloqueo).map((x) => x.msg).join(' ') || 'no trae ninguna partida'}`); return; }
+    E.detalleLibro = r.libro;
+    // Si no todos los nombres llevan coma, el orden no es seguro: se pregunta antes de seguir (el paso «Comprobar el formato», solo con los nombres).
+    if (d.preguntar) { pedirFormato(DA.origen(r.libro, XLSX, { archivo: E.orig.nombre }), { detalle: true }); return; }
+    E.tipo = 'access';
+    await seguirDetalle(d);
+  }
+  async function seguirDetalle(d) {
+    const items = d.partidas.map((p) => ({ key: String(p.k), k: p.k, nombre: E.orig.nombre, bytes: E.orig.bytes, rs: p.rs, fallos: [], extra: p.vals }));
+    await revisarResumen(null, items[items.length - 1].rs, items, { unaCopia: true, detalle: d });
+  }
+
   /* ---------- la Hoja de resumen de un organizador (assets/resumen.js) ---------- */
   // Del mismo archivo salen dos cosas. A la web va un campeonato de parejas con solo Clasificación, sin licencias. El bloque para el ranking lleva
   // licencias: se copia al portapapeles en este ordenador y no se sube a ningún sitio.
   // items: las partidas que se ofrecen (un solo archivo, o los de un lote ya ordenados). Cada una: { key, k, nombre, bytes, rs, fallos, finalElegido }.
-  async function revisarResumen(wb, rs, items) {
+  async function revisarResumen(wb, rs, items, opciones) {
     try {
       E.modo = 'resumen';
+      E.unaCopia = !!(opciones && opciones.unaCopia);                                  // el Excel de detalles de Access: un solo archivo para todas las partidas, una sola copia
+      E.detalle = (opciones && opciones.detalle) || null;
       E.rs = rs || RS.leer(wb);
       E.items = items || [{ key: String(numPartida(E.rs) || 'x0'), k: numPartida(E.rs), nombre: E.orig.nombre, bytes: E.orig.bytes, rs: E.rs, fallos: [] }];
-      for (const i of E.items) { i.copia = nombreCopia(i.nombre, i.k); if (i.rs) i.finalElegido = i.rs.final !== false; }
+      for (const i of E.items) { i.copia = E.unaCopia ? i.nombre : nombreCopia(i.nombre, i.k); if (i.rs) i.finalElegido = i.rs.final !== false; }
       E.sel = new Set(E.items.filter((i) => i.rs && i.k).map((i) => i.key)); E.finalLote = null;
       E.confirmadasRs = new Set();
       poner($('#lectura'), el('p', { class: 'nota' }, 'Comprobando lo que ya está publicado…'));
@@ -1385,7 +1408,7 @@
   }
   // Lo que hay que avisar de una partida: lo que no encaja con el formato (F) y la validación de siempre, sabiendo qué partidas hay ya publicadas.
   function valsDe(it) {
-    const f = it.fallos.map((msg) => ({ cod: 'F', gravedad: 'bloquea', msg }));
+    const f = [...it.fallos.map((msg) => ({ cod: 'F', gravedad: 'bloquea', msg })), ...(it.extra || [])];      // extra: lo que dice el lector del Excel de detalles de esa partida
     if (!it.rs) return f;
     const id = RS.identificador(it.rs.datos);
     return [...f, ...RS.validar(it.rs === E.rs ? rsConNombres() : it.rs, { indice: E.dest ? E.indices[E.dest] : E.indices.web, publicadas: [...publicadas(E.pubRs || sinPub0, id).keys(), ...Object.keys((E.pubRs || sinPub0).existentes).map(Number)] })];
@@ -1545,7 +1568,7 @@
   // El plan del paso 7: qué se guarda en el archivo de nombres. { texto, guardar, ops }.
   function planNombres() {
     const n = E.nom;
-    if (!n || (E.modo === 'resumen' && E.rs && E.rs.final === false)) return null;
+    if (!n || (E.modo === 'resumen' && E.rs && (E.rs.final === false || E.rs.incompleto))) return null;      // en juego o incompleto: no se guardan nombres
     if (n.estado !== 'ok') return { texto: [`No se guardan nombres: ${n.msg}`], guardar: false, ops: [] };
     if (!n.puedeGuardar) return { texto: ['No se guardan nombres: el token solo puede leer programas-domino (falta «Contents: Read and write»).'], guardar: false, ops: [] };
     const nuevos = E.modo === 'resumen' && n.vista ? n.vista.ops : E.modo === 'ranking' ? [...(n.opsExcel || []), ...(n.opsCodigos || []), ...opsRankingElegidos()] : [];
@@ -2173,6 +2196,14 @@
           + (ult > alto ? ` Ya está publicada la partida ${ult}: esta tanda se publica como intermedia.` : '')),
         el('div', { class: 'ops-f' }, radio('si', 'Sí, es la final', ult > alto), radio('no', 'No, es intermedia')))];
   }
+  // Lo que se ha entendido de un Excel de Access con todas las partidas, en claro: qué trae, qué se ignora y qué se va a publicar.
+  function detalleUI() {
+    const d = E.detalle;
+    if (!d) return null;
+    const t = DA.textos(d), avisos = d.vals.filter((x) => x.gravedad === 'avisa').map((x) => x.msg);
+    return el('div', { class: 'nota caja sep-12', id: 'detalle-access' }, el('p', { class: 'sin-margen' }, el('b', null, t.resumen)), t.hoja ? el('p', { class: 'sin-margen', id: 'detalle-hoja' }, t.hoja) : null,
+      t.notas.length || avisos.length ? el('ul', { class: 'vals', id: 'detalle-notas' }, [...avisos, ...t.notas.map((x) => x.replace(/^./, (c) => c.toUpperCase()) + '.')].map((x) => el('li', null, x))) : null, el('p', { class: 'sin-margen', id: 'detalle-publicara' }, t.publicara));
+  }
   function pintarResumen() {
     fijarFoco();
     for (const it of E.items) it.vals = valsDe(it);
@@ -2185,7 +2216,7 @@
     let vista = null;
     const pdf = E.rs.origen === 'pdf', deAccess = !!E.rs.origen;    // del informe de Access (PDF o Excel): el nombre sale como viene
     if (!bloquea) {
-      const bl = E.rs.final === false ? null : calcularBloque();
+      const bl = E.rs.final === false || E.rs.incompleto ? null : calcularBloque();      // un torneo incompleto no lleva bloque del ranking ni nombres que preguntar
       if (E.nom) E.nom.vista = vistaNombres(bl);
       const j = RS.construir(rsConNombres(), null), byId = new Map(j.participantes.map((p) => [p.id, p]));
       const textos = new Map([...E.rs.grupos.A, ...E.rs.grupos.B].map((x) => [Number(x.num), x.pareja]));      // del informe de Access, el nombre completo como viene (con «Apellidos, Nombre» ya puesto en «Nombre Apellidos»)
@@ -2195,14 +2226,15 @@
         el('thead', null, el('tr', null, el('th', null, '#'), el('th', { class: 'izq' }, 'Pareja'), el('th', null, 'P.G.'), el('th', null, 'Dif.'))),
         el('tbody', null, j.clasificacion.filter((r) => r.grupo === 'A').slice(0, 8).map((r) => el('tr', null, el('td', null, r.puesto),
           el('td', { class: 'pareja' }, el('span', { class: 'nom' }, deAccess && textos.has(r.id) ? textos.get(r.id) : nombreVista(byId.get(r.id), r.id, deAccess))), el('td', { class: 'gan' }, r.gan), el('td', null, r.dt))))));
-      const intro = el('p', { class: 'nota sep-12' }, 'Así empieza la clasificación que verá la web (sin licencias):');
-      vista = [intro, clas, ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : [...paraElRanking(bl), ...nombresUI(bl)])];
+      const intro = el('p', { class: 'nota sep-12' }, E.rs.conLic ? 'Así empieza la clasificación que verá la web (las licencias van solo dentro del archivo cifrado):' : 'Así empieza la clasificación que verá la web (sin licencias):');
+      vista = [intro, clas, ...(E.rs.incompleto ? [el('p', { class: 'nota caja', id: 'incompleto' }, 'Torneo incompleto: ' + (E.detalle && E.detalle.sinNombre.length ? `${E.detalle.sinNombre.length === 1 ? 'una pareja sale' : `${E.detalle.sinNombre.length} parejas salen`} como «Pareja N», porque el archivo no trae el nombre de todos sus jugadores. ` : '') + 'La web lo avisará. No se prepara el bloque para el ranking ni se guardan nombres.')] : []), ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : E.rs.incompleto ? [] : [...paraElRanking(bl), ...nombresUI(bl)])];
     } else { E.json = null; if (E.nom) E.nom.vista = null; }
     poner($('#revision'),
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
         cuadro(E.rs.grupos.A.length + E.rs.grupos.B.length, 'parejas'), cuadro(E.rs.grupos.B.length ? 'Con grupo B' : 'Sin grupo B', 'grupos')),
-      entendidoUI(), loteUI(), lista.length ? el('ul', { class: 'vals' }, lista) : null,
-      el('p', { class: 'nota sep-12' }, (pdf ? 'Es el PDF de la clasificación de un organizador.' : deAccess ? 'Es el Excel exportado de Access por un organizador.' : 'Es la Hoja de resumen de un organizador.') + ' A la web sube un campeonato de parejas con solo la clasificación, sin licencias. El bloque para el ranking sale abajo.'), vista);
+      detalleUI(), entendidoUI(), loteUI(), lista.length ? el('ul', { class: 'vals' }, lista) : null,
+      el('p', { class: 'nota sep-12' }, E.detalle ? 'Es el Excel de Access con todas las partidas. A la web sube un campeonato de parejas con la clasificación y los encuentros de cada partida.' + (E.rs.conLic ? ' Las licencias van solo dentro del archivo cifrado.' : '') + (E.rs.incompleto ? '' : ' El bloque para el ranking sale abajo.')
+        : (pdf ? 'Es el PDF de la clasificación de un organizador.' : deAccess ? 'Es el Excel exportado de Access por un organizador.' : 'Es la Hoja de resumen de un organizador.') + ' A la web sube un campeonato de parejas con solo la clasificación, sin licencias. El bloque para el ranking sale abajo.'), vista);
     $('#paso-revision').hidden = false;
     $('#paso-publicar').hidden = false;
     pintarPlanNombres();

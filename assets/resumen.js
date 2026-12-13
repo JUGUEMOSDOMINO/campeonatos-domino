@@ -59,7 +59,8 @@
   }
 
   // Los dos jugadores de una fila: si el paso «Comprobar el formato» ya los separó (nombre y primer apellido de verdad), esos; si no, se parte el texto.
-  const parejaDe = (x) => (x.jug && x.jug.length === 2 ? x.jug.map((j) => ({ nombre: j.nombre, apellido1: j.apellido1, ...(j.apellido2 ? { apellido2: j.apellido2 } : {}), completo: j.completo })) : pareja(x.pareja));
+  const SIN_NOMBRE = { nombre: null, apellido1: null, completo: '' };      // una pareja del Excel de detalles de Access sin el nombre de algún jugador: «Pareja N», sin inventar nada
+  const parejaDe = (x) => (x.sinNombre ? [SIN_NOMBRE, SIN_NOMBRE] : x.jug && x.jug.length === 2 ? x.jug.map((j) => ({ nombre: j.nombre, apellido1: j.apellido1, ...(j.apellido2 ? { apellido2: j.apellido2 } : {}), completo: j.completo })) : pareja(x.pareja));
   const CASOS_PAREJA = ['10', '9', '9J1', '9J2'];                  // 9J1 y 9J2: abandona o es expulsado uno solo (decisión del 23/11); la pareja sigue, no hay partida de retirada
   const casoTxt = (c) => (/^(E|9J1|9J2)$/i.test(String(c)) ? String(c).toUpperCase() : entero(c));
 
@@ -139,7 +140,8 @@
     for (const x of todas) {
       const falta = ['puesto', 'num', 'pareja', 'pg', 'pf', 'pc', 'dif'].filter((k) => x[k] == null);
       if (falta.length) { inc.push(`${donde(x)}: falta ${falta.map((k) => ({ puesto: 'el puesto', num: 'el Nº', pareja: 'la pareja', pg: 'P.G.', pf: 'P.F.', pc: 'P.C.', dif: 'Dif.' })[k]).join(', ')}`); continue; }
-      const j = parejaDe(x);
+      const j = x.sinNombre ? null : parejaDe(x);
+      if (x.sinNombre) continue;
       if (!j) inc.push(`${donde(x)}: escribe la pareja como «Nombre Apellido - Nombre Apellido»`);
       else { jug.set(x, j); if (!j[0].apellido1 || !j[1].apellido1) inc.push(`${donde(x)}: falta el primer apellido de algún jugador`); }
     }
@@ -182,7 +184,7 @@
         const comun = g === 'A' ? np : [...cuenta].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
         for (const x of fs) {
           const s = entero(x.pg) + entero(x.pp);
-          if (isNaN(s) || s === comun || (x.ret != null && s === entero(x.ret) - 1)) continue;      // una pareja retirada jugó hasta la partida anterior a su retirada
+          if (isNaN(s) || s === comun || (x.descansos > 0 && s === comun - x.descansos) || (x.ret != null && s === entero(x.ret) - 1)) continue;      // una pareja retirada jugó hasta la partida anterior a su retirada
           cu.push(g === 'A' ? `${donde(x)}: la pareja ${entero(x.num)} tiene ${entero(x.pg)} ganadas y ${entero(x.pp)} perdidas: ${s} partidas, y el campeonato tuvo ${np}`
             : `${donde(x)}: la pareja ${entero(x.num)} tiene ${s} partidas y las demás del grupo ${g}, ${comun}`);
         }
@@ -260,6 +262,10 @@
   }
 
   /* ---------- JSON de la web (contrato 1.0, o 1.1 si algún jugador lleva segundo apellido: parejas, solo Clasificación, sin licencias). «terminado», o «en_juego» si la mesa dijo que no es la clasificación final (r.final === false): sin ganador ---------- */
+  // Contrato 1.2: la licencia de la pareja va dentro del JSON cifrado, como un número de la FVD; no federado o vacía = null.
+  // Un encuentro del Excel de detalles de Access (mesa, pareja de la izquierda y de la derecha, ganadas y tantos); el descanso lleva una sola pareja.
+  const encuentro = (e) => ({ grupo: 'A', mesa: e.mesa, mesa_grupo: e.mesa, izq: [e.izq], dcha: e.dcha == null ? [] : [e.dcha], estado: e.estado, ausentes: [], p_izq: e.p_izq, p_dcha: e.p_dcha, t_izq: e.t_izq, t_dcha: e.t_dcha });
+  const licJson = (l) => (typeof l === 'number' && Number.isInteger(l) && l >= 1 ? l : null);
   function construir(r, publicado) {
     const d = r.datos, np = entero(d.partidas);
     const A = r.grupos.A, B = r.grupos.B;
@@ -269,17 +275,18 @@
         const [j1, j2] = parejaDe(x), ret = x.ret != null;
         participantes.push({ id: entero(x.num), j1_nombre: j1.nombre, j1_apellido1: j1.apellido1, j2_nombre: j2.nombre, j2_apellido1: j2.apellido1,
           ...(j1.apellido2 ? { j1_apellido2: j1.apellido2 } : {}), ...(j2.apellido2 ? { j2_apellido2: j2.apellido2 } : {}),
-          corto: `${j1.apellido1 || j1.nombre}-${j2.apellido1 || j2.nombre}`, zona: x.zona == null ? null : String(x.zona), grupo: g, ret, ret_desde: ret ? entero(x.ret) : null });
+          corto: x.sinNombre ? `Pareja ${entero(x.num)}` : `${j1.apellido1 || j1.nombre}-${j2.apellido1 || j2.nombre}`, zona: x.zona == null ? null : String(x.zona), grupo: g, ret, ret_desde: ret ? entero(x.ret) : null,
+          ...(r.conLic ? { j1_licencia: licJson(x.lic1), j2_licencia: licJson(x.lic2) } : {}) });
         clasificacion.push({ grupo: g, puesto: entero(x.puesto), id: entero(x.num), jug: null, gan: entero(x.pg), pg: null, pp: null, dp: null, tf: entero(x.pf), tc: entero(x.pc), dt: entero(x.dif), pendiente: false, desempate: null });
       }
     }
     participantes.sort((a, b) => a.id - b.id);
     return {
-      version: participantes.some((p) => p.j1_apellido2 || p.j2_apellido2) ? '1.1' : '1.0', publicado,
+      version: r.conLic ? '1.2' : participantes.some((p) => p.j1_apellido2 || p.j2_apellido2) ? '1.1' : '1.0', publicado,
       torneo: { id: identificador(d), nombre: d.nombre, organizador: d.organizador, tipo: 'parejas', temporada: null, fecha: d.fecha, lugar: d.lugar, n_jornadas: np, tantos_meta: null,
         puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: r.final === false ? 'en_juego' : 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
       jornada: { numero: np, completa: true, mesas_pendientes: 0, sorteo: null, sin_sortear: false, emparejamiento: null, plazo_desde: null, plazo_hasta: null },
-      participantes, sustituciones: [], clasificacion, emparejamientos: [],
+      participantes, sustituciones: [], clasificacion, emparejamientos: (r.encuentros || []).map(encuentro),
     };
   }
 

@@ -131,6 +131,21 @@
   function nombreSegun(txt, orden, ordenTxt) {
     const t = limpia(txt);
     if (!t) return null;
+    // «Nombre Apellido1 Apellido2»: los dos últimos apellidos (con sus partículas) y todo lo anterior es el nombre; con una sola palabra tras el nombre, un solo apellido.
+    if (orden === 'n12') {
+      const w = t.split(' ');
+      if (w.length < 2) return null;
+      let fin = w.length;
+      for (let q = 0; q < 2 && fin > 1; q++) { let i = fin - 1; while (i > 1 && PARTICULAS.has(sinTilde(w[i - 1]))) i--; fin = i; }
+      return { nombre: w.slice(0, fin).join(' '), apellidos: w.slice(fin).join(' '), completo: t };
+    }
+    // «Apellido1 Apellido2 Nombre»: los dos primeros apellidos (con sus partículas) y el resto es el nombre; con solo dos palabras, un apellido y el nombre.
+    if (orden === 'a12n') {
+      const a1 = primerApellido(t), r1 = limpia(t.slice(a1.length)), a2 = r1 ? primerApellido(r1) : '', nombre2 = limpia(r1.slice(a2.length));
+      if (!a1 || !r1) return null;
+      const ap = nombre2 ? `${a1} ${a2}` : a1, nombre = nombre2 || r1;
+      return { nombre, apellidos: ap, completo: `${nombre} ${ap}` };
+    }
     let regla = orden === 'apn' ? 'coma' : null;
     if (orden === 'otro') { const o = ordenOtro(ordenTxt); if (!o.ok) return null; regla = o.regla; }
     let ap, nombre;

@@ -1563,6 +1563,96 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     bien('pdf: pdf.js corre con la política de seguridad de la página, sin una sola infracción ni error');
   }
 
+  /* ============ Excel de Access con UNA FILA POR PAREJA Y PARTIDA (hoja TORNEO_DETALLES): todas las partidas de una vez ============ */
+  {
+    const XLSX = require('../assets/xlsx.mini.min.js'), DE = require('./detalle_ejemplo.cjs');
+    const excel = (opc, n) => { const fch = path.join(tmp, n + '.xlsx'); fs.writeFileSync(fch, XLSX.write(DE.libro(opc), { type: 'buffer', bookType: 'xlsx' })); return fch; };
+    const ID = 'torneo-de-ejemplo-2026-10-12';
+    // con nombres y licencias: completo, la partida 3 como final, las tres partidas, una sola copia
+    {
+      const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', excel({ nombres: 'todos', conResumen: true, forma: 'a12n' }, 'detalle-todos'));
+      // los nombres no llevan coma: el panel no sabe cómo partirlos y PREGUNTA, con el paso de siempre, solo por los nombres
+      await pg.waitForSelector('#formato');
+      assert.strictEqual(await pg.locator('#formato fieldset.punto').count(), 1);
+      assert.strictEqual(await pg.locator('#f-miles, #f-fecha, #f-licencias, #f-descanso').count(), 0);
+      assert.deepStrictEqual(await pg.$$eval('input[name="f-orden"]', (l) => l.map((x) => x.value)), ['n12', 'apn', 'a12n', 'otro']);
+      assert.strictEqual(await pg.locator('input[name="f-orden"][value="n12"]').isChecked(), true, 'sale marcada la detectada');
+      assert.strictEqual(await pg.locator('#formato-seguir').isDisabled(), false);
+      assert((await pg.textContent('#formato-crudo')).includes('Aomar Aorda Aino'), 'filas de muestra del propio archivo');
+      await pg.check('input[name="f-orden"][value="a12n"]');
+      assert((await pg.textContent('#formato-leida')).includes('Aino Aomar Aorda'), 'cómo se leerá');
+      await pg.click('#formato-seguir');
+      await pg.waitForSelector('#detalle-access');
+      const t = await pg.textContent('#detalle-access');
+      assert(t.includes('Partidas 1 a 3 de «Torneo de Ejemplo», 12 parejas, con nombres y licencias') && t.includes('se ignora') && t.includes('Se publicará completo') && t.includes('3 como final'), t);
+      assert(/Descansa|acabó por tiempo|rivales que se repite/.test(t), t);
+      assert.strictEqual(await pg.locator('#revision li.bloquea').count(), 0);
+      assert.strictEqual(await pg.locator('#lote li.partida').count(), 3);
+      assert.strictEqual(await pg.locator('#incompleto').count(), 0);
+      assert.strictEqual(await pg.locator('#copiar-bloque').count(), 1, 'completo: sí hay bloque del ranking');
+      bien('detalle: se reconoce el libro con las dos hojas, usa la de detalles, dice que ignora la otra y ofrece las tres partidas');
+      await pg.check('input[name=destino][value=borr]');
+      await pg.click('#publicar');
+      await pg.waitForSelector('#registro:has-text("borrador")');
+      const j = api.json('borr', `datos/${ID}/actual.json`);
+      assert.deepStrictEqual([j.torneo.tipo, j.torneo.estado, j.torneo.n_jornadas, j.jornada.numero, j.jornada.completa, j.torneo.n_participantes, j.emparejamientos.length, j.version], ['parejas', 'terminado', 3, 3, true, 12, 6, '1.2']);
+      assert.deepStrictEqual(j.jornadas.map((x) => x.numero), [1, 2, 3]);
+      assert.deepStrictEqual(j.clasificacion.map((c) => c.id), [11, 7, 2, 9, 5, 3, 6, 12, 4, 1, 10, 8]);
+      assert.deepStrictEqual([j.participantes[0].j1_licencia, j.participantes[0].j2_licencia], [9001, 9002]);
+      assert.deepStrictEqual([j.participantes[0].j1_nombre, j.participantes[0].j1_apellido1, j.participantes[0].j1_apellido2, j.participantes[11].j2_nombre], ['Aino', 'Aomar', 'Aorda', 'Xino'], 'la respuesta se aplica a todas las parejas');
+      assert.deepStrictEqual(api.enClaro, []);
+      assert.strictEqual(api.json('borr', `datos/${ID}/jornada_01.json`).emparejamientos.length, 6);
+      assert.strictEqual(api.json('borr', `datos/${ID}/jornada_01.json`).torneo.estado, 'en_juego');
+      bien('detalle: se guardan las tres partidas, la 3 como final con la clasificación acumulada y los encuentros; las licencias solo dentro del JSON cifrado');
+      await pg.goto(base + `/torneo.html?t=${ID}&borrador=1&ver=clasificacion`); await pg.waitForSelector('table.clasi');
+      assert.strictEqual(await pg.locator('#aviso-incompleto').count(), 0);
+      assert.deepStrictEqual(errores, []);
+      await ctx.close();
+    }
+    // con coma en todos los nombres: es inequívoco y NO pregunta
+    {
+      const { ctx, pg, errores } = await escenario({ semilla: sembrarWeb });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', excel({ nombres: 'todos', forma: 'coma' }, 'detalle-coma'));
+      await pg.waitForSelector('#detalle-access');
+      assert.strictEqual(await pg.locator('#formato').count(), 0);
+      assert.strictEqual(await pg.locator('#revision li.bloquea').count(), 0);
+      assert.deepStrictEqual(errores, []);
+      bien('detalle: con coma en todos los nombres no pregunta, y sin ellos tampoco');
+      await ctx.close();
+    }
+    // sin nombres ni licencias: «Pareja N», incompleto, sin bloque del ranking y sin paso de nombres
+    {
+      const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', excel({ nombres: 'ninguno' }, 'torneo-de-ejemplo'));
+      await pg.waitForSelector('#detalle-access');
+      const t = await pg.textContent('#revision');
+      assert(t.includes('12 parejas, sin nombres ni licencias') && t.includes('INCOMPLETO') && t.includes('Pareja 11'), t);
+      assert.strictEqual(await pg.locator('#incompleto').count(), 1);
+      assert.strictEqual(await pg.locator('#copiar-bloque').count(), 0, 'incompleto: sin bloque del ranking');
+      assert.strictEqual(await pg.locator('#nombres-plan-texto').count(), 0);
+      assert.strictEqual(await pg.locator('#revision li.bloquea').count(), 0);
+      bien('detalle: sin nombres, la vista previa dice INCOMPLETO, no hay bloque del ranking ni nombres que preguntar');
+      await pg.check('input[name=destino][value=borr]');
+      await pg.click('#publicar');
+      await pg.waitForSelector('#registro:has-text("borrador")');
+      const j = api.json('borr', `datos/${ID}/actual.json`);
+      assert(j.participantes.every((p) => p.j1_nombre === null && p.corto === 'Pareja ' + p.id && !('j1_licencia' in p)));
+      assert.deepStrictEqual(api.enClaro, []);
+      await pg.goto(base + `/torneo.html?t=${ID}&borrador=1&ver=clasificacion`); await pg.waitForSelector('table.clasi');
+      assert.strictEqual(await pg.locator('#aviso-incompleto').count(), 1);
+      assert(/Pareja 11/.test(await pg.textContent('table.clasi')));
+      await pg.goto(base + `/torneo.html?t=${ID}&borrador=1&ver=parejas`); await pg.waitForSelector('#aviso-incompleto');
+      assert(/Pareja 4/.test(await pg.textContent('main')));
+      assert.deepStrictEqual(errores, []);
+      bien('detalle: sin nombres se guarda con «Pareja N», sin licencias ni códigos de persona, y la web lo marca como incompleto y las enseña por su número');
+      await ctx.close();
+    }
+  }
+
   /* ============ Excel exportado de Access (hoja PX_05_Clasificacion_Exportar): la entrada principal de los organizadores de Access ============ */
   {
     const XLSX = require('../assets/xlsx.mini.min.js');
