@@ -136,6 +136,17 @@ npx wrangler d1 delete resultados-domino -c wrangler.local.toml
 
   Después puedes eliminar la cuenta desde el panel (Perfil → Eliminar cuenta), y borrar del gestor de contraseñas el token y el PEPPER.
 
+## Un sábado de parejas (7 u 8 partidas)
+
+Cada partida son tres pasos de la Mesa: publicar los emparejamientos de la partida (`publicar.html`), abrir sus envíos en `envios.html` (si está marcado «Abrir los envíos sola», el panel lo hace cuando ve publicada la partida nueva) y, cuando la Mesa lo decida, «Cerrar los envíos de la partida N» (un clic, se puede reabrir). El tiempo no cierra nada. Los envíos de un campeonato de parejas se abren una sola vez con el paso 9 de `publicar.html`.
+
+Si hay más de unos 60 jugadores en la misma wifi, el tope por red `LIMITE_RED` (60 por minuto, `wrangler.toml`) va justo: unas 300 peticiones por partida con 100 jugadores. Para subirlo hay que cambiar `limit` de `LIMITE_RED` (por ejemplo a 600) y desplegar de nuevo; no hace falta tocar nada más:
+
+```
+cd intermediario
+npx wrangler deploy -c wrangler.local.toml
+```
+
 ## Mientras funciona
 
 - Avisos: el panel los lee con `GET /avisos` (pausa por demasiados fallos y tope duro de 120 al día; unas cifras usadas desde más de 3 redes).
