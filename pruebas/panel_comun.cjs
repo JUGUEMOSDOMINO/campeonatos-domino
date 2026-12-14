@@ -27,7 +27,7 @@ const actualChico = () => base_({ participantes: [part(1, 'Ana', 'Berta', 'Inven
 const personasChico = () => P.conTorneo(P.vacio(), T, { 1: [personas[0], personas[1]], 2: [personas[2], null], 3: [personas[3], personas[4]], 4: [null, null], 5: [personas[5]] });
 const actualGrande = () => base_({ participantes: Array.from({ length: 120 }, (_, i) => part(i + 1, 'Jugador' + (2 * i + 1), 'Jugador' + (2 * i + 2), 'Par-' + (i + 1))), emparejamientos: [] });
 const personasGrande = () => P.conTorneo(P.vacio(), T, Object.fromEntries(Array.from({ length: 120 }, (_, i) => [String(i + 1), [personas[2 * i], personas[2 * i + 1]]])));
-const indice = () => ({ version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [{ id: T, nombre: 'SÚPER PRESTIGIO DE PRUEBA', tipo: 'sp', estado: 'en_juego', n_jornadas: 14, jornada_actual: 3 }, { id: OTRO, nombre: 'PAREJAS DE PRUEBA', tipo: 'parejas', estado: 'en_juego', n_jornadas: 7, jornada_actual: 1 }] });
+const indice = () => ({ version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [{ id: T, nombre: 'SÚPER PRESTIGIO DE PRUEBA', tipo: 'sp', estado: 'en_juego', n_jornadas: 14, jornada_actual: 3 }, { id: OTRO, nombre: 'PAREJAS DE PRUEBA', tipo: 'parejas', estado: 'en_juego', n_jornadas: 7, jornada_actual: 1 }, { id: 'parejas-viejo-2026-11-07', nombre: 'PAREJAS VIEJO', tipo: 'parejas', estado: 'terminado', n_jornadas: 7, jornada_actual: 7 }] });
 const selloDe = async (p) => C.sello(await C.claveSellos(new Uint8Array(kEnv)), T, p);
 
 /* marca: la que solo ponen las pruebas (window.__panelDePrueba) para que, con ?d=datos/_prueba, el panel hable con el Worker simulado; sin ella no crea el cliente (B7). sufijo: más dirección. alIniciar: código que corre antes que la página.

@@ -29,26 +29,26 @@
      fila: { mesa, j (la jornada leída), juicio (assets/juicio.js; null si no hay a quién juzgar), estado, resultado (el aceptado o el que coincide, o null), reclamaciones }. envios y reclamaciones: lo que da GET /j/{j}/envios.
    `reclamaciones`: [{ sello, hora, resultado (el reclamado, o null si no se puede leer) }] de esa mesa, solo las que siguen en revisión, por hora: un jugador cambió su envío después de que la mesa de control lo resolviera.
    Son solo para mirar: no cambian el estado de la mesa, ni su resultado, ni el bloque del Excel. */
-  async function leer({ k, t, j, mesas, sellosDe, envios, reclamaciones }) {
+  async function leer({ k, t, j, mesas, sellosDe, envios, reclamaciones, tipo }) {   // tipo: 'parejas' = una partida por encuentro (assets/envios.js); sin él, el SP
     const lado = (ids) => unicos(ids.flatMap((i) => (sellosDe && sellosDe[i]) || []));
     const con = mesas.map((m) => ({ m, i: lado(m.izq), d: lado(m.dcha) }));
     const lista = con.filter((x) => x.i.length && x.d.length).map((x) => ({ grupo: x.m.grupo, mesa: x.m.mesa }));
     const filas = [];
     for (const { m, i, d } of con) {
       if (!i.length || !d.length) { filas.push({ mesa: m, j, juicio: null, estado: 'sin_jugadores', resultado: null, reclamaciones: [] }); continue; }
-      const juicio = await Ju().juzgar({ k, t, j, mesa: { grupo: m.grupo, mesa: m.mesa, i, d }, envios: envios || [], mesas: lista });
+      const juicio = await Ju().juzgar({ k, t, j, mesa: { grupo: m.grupo, mesa: m.mesa, i, d }, envios: envios || [], mesas: lista, tipo });
       versiones(juicio, m, envios || []);
-      filas.push({ mesa: m, j, juicio, ...clasificar(juicio), reclamaciones: await reclamadas({ k, t, j, m, lista: reclamaciones }) });
+      filas.push({ mesa: m, j, juicio, ...clasificar(juicio), reclamaciones: await reclamadas({ k, t, j, m, lista: reclamaciones, tipo }) });
     }
     return { filas };
   }
   // Las reclamaciones pendientes de una mesa, abiertas con la misma clave que los envíos (el resultado solo vale si el sobre abre y la marca cuadra). Una forma rara se ignora.
-  async function reclamadas({ k, t, j, m, lista }) {
+  async function reclamadas({ k, t, j, m, lista, tipo }) {
     const fuera = [];
     for (const x of Array.isArray(lista) ? lista : []) {
       if (!x || typeof x !== 'object' || x.estado !== 'revision' || x.grupo !== m.grupo || x.mesa !== m.mesa || typeof x.sello !== 'string' || typeof x.marca !== 'string' || !x.sobre || typeof x.sobre.iv !== 'string' || typeof x.sobre.ct !== 'string') continue;
       let resultado = null;
-      try { resultado = await E().abrir(k, x.sobre, x.marca, t, j, x.grupo, x.mesa, x.sello); } catch (e) { resultado = null; }
+      try { resultado = await E().abrir(k, x.sobre, x.marca, t, j, x.grupo, x.mesa, x.sello, tipo); } catch (e) { resultado = null; }
       fuera.push({ sello: x.sello, hora: Number.isFinite(x.hora) ? x.hora : null, resultado: resultado || null });
     }
     return fuera.sort((a, c) => (a.hora ?? 0) - (c.hora ?? 0) || (a.sello < c.sello ? -1 : 1));
@@ -101,8 +101,8 @@
   }
   // La mesa de control escribe el resultado ella misma (va al bloque de la hoja P.k): todos los envíos de la mesa se descartan, SIN `visto`. Si el jugador reenviara sin parar, cada descarte con `visto`
   // daría 409 y no se podría apuntar el resultado; lo escrito a mano manda sobre cualquier envío, también sobre uno que la mesa de control no ha visto. Aceptar sí manda siempre `visto`.
-  function planEscribirMio(f, resultado) {
-    if (!E().leerResultado(resultado)) throw new Error('Ese resultado no vale.');
+  function planEscribirMio(f, resultado, tipo) {
+    if (!E().leerResultado(resultado, tipo)) throw new Error('Ese resultado no vale.');
     return { titulo: `Escribir el resultado de ${nombre(f)}`, j: f.j, visto: null, resultado, pasos: contados(f).map((e) => paso(f, e, 'descartado', MOTIVO.corregido, false)) };
   }
   // Una mesa «a medias»: lo que coincide con lo aceptado se acepta y lo demás se descarta.
@@ -132,7 +132,23 @@
      La columna H (NO DISPUTADO) no se toca: las mesas que van como «no se ha jugado» no llevan línea y se listan aparte para marcarlas a mano. Solo entran los resultados que la mesa de control ha aceptado
      (filas «aceptada» y cuyo resultado sigue siendo el que vio: `vistos`, ver `cambiada`) o ha escrito ella (`manuales`, { 'grupo|mesa': resultado }, que pisa lo demás). → { lineas, texto, noDisputados: [{ grupo, mesa, numero }], sinResultado }. */
   const PAREJA = /^\d{1,4}$/;
-  function bloque(filas, manuales, vistos) {
+  /* Parejas (una partida por encuentro): una línea por mesa aceptada, «Mesa | Tantos izq | Tantos dcha», con el número de mesa global (la B sigue la numeración de la A), ordenada por mesa.
+     Sin la «T» de por tiempo (el programa ya lo detecta) ni la pareja. «No se ha jugado» no lleva línea. `sinAceptar`: las mesas sin resultado, para completarlas desde las actas. */
+  function bloquePartida(filas, manuales, vistos) {
+    const lineas = [], noDisputados = [], sinAceptar = [];
+    for (const f of filas) {
+      const mano = manuales && manuales[clave(f.mesa)];
+      const r = mano || (f.estado === 'aceptada' && !cambiada(f, vistos) ? f.resultado : null), lec = r ? E().leerResultado(r, 'parejas') : null;
+      const numero = f.mesa.numero != null ? f.mesa.numero : f.mesa.mesa;
+      if (!lec) { sinAceptar.push({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, numero }); continue; }
+      if (lec.noJugada) { noDisputados.push({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, numero }); continue; }
+      lineas.push([numero, lec.tantos[0], lec.tantos[1]]);
+    }
+    lineas.sort((a, b) => a[0] - b[0]);
+    return { lineas, texto: lineas.map((l) => l.join('\t')).join('\n') + (lineas.length ? '\n' : ''), noDisputados, sinAceptar, sinResultado: sinAceptar.length };
+  }
+  function bloque(filas, manuales, vistos, tipo) {
+    if (tipo === 'parejas') return bloquePartida(filas, manuales, vistos);
     const lineas = [], noDisputados = [];
     let sinResultado = 0;
     for (const f of filas) {

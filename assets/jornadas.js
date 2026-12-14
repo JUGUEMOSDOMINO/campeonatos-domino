@@ -51,11 +51,14 @@
   const jugadorDe = (sello) => (ctx.modelo().jugadores || []).find((x) => x.sello === sello);
   const quienEs = (sello) => { const jg = jugadorDe(sello); return jg ? `${jg.nombre || 'Jugador ' + jg.puesto} (${jg.corto})` : 'Un jugador'; };   // lo mismo que se enseña de cada envío
   const horaDe = (ms) => (Number.isFinite(ms) ? 'el ' + new Date(ms).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'sin hora');
-  function leible(res, mesa) {                     // «Ríos-Lara gana 2-1 en partidas (640-590 en tantos)» o «No se ha jugado»
-    const lec = res ? raiz.Envios.leerResultado(res) : null;
+  // 'parejas' si el campeonato es de parejas (cada encuentro es una sola partida, resultado «P|izq-dcha»); undefined en el SP.
+  const tipoP = () => (ctx && ctx.actual && ctx.actual.torneo && ctx.actual.torneo.tipo === 'parejas' ? 'parejas' : undefined);
+  function leible(res, mesa) {                     // SP: «Ríos-Lara gana 2-1 en partidas (640-590 en tantos)». Parejas: «Pareja 12 gana 300-287» o «… gana 278-260 · por tiempo». Y «No se ha jugado»
+    const lec = res ? raiz.Envios.leerResultado(res, tipoP()) : null;
     if (!lec) return 'ilegible';
     if (lec.noJugada) return 'No se ha jugado';
     const corto = (ids) => ids.map((i) => (((ctx.modelo().parejas || []).find((p) => p.id === i) || {}).corto) || 'Pareja ' + i).join(' / ');
+    if (lec.tantos && lec.gana !== undefined) return `${corto(lec.gana === 0 ? mesa.izq : mesa.dcha)} gana ${Math.max(...lec.tantos)}-${Math.min(...lec.tantos)}${lec.porTiempo ? ' · por tiempo' : ''}`;
     const gana = lec.partidas[0] === 2 ? mesa.izq : mesa.dcha;
     return `${corto(gana)} gana ${lec.partidas[0]}-${lec.partidas[1]} en partidas (${lec.tantos[0]}-${lec.tantos[1]} en tantos)`;
   }
@@ -68,8 +71,8 @@
     let doc;
     try { doc = await ctx.det.leer(`${ctx.det.base}/${ctx.t}/jornada_${pad(j)}.json`, true); } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(`No encuentro la jornada ${j} publicada en la web.`, true); } return; }
     try {
-      const r = await ctx.cliente.envios(j), mm = raiz.Jornada.mesasDeJornada(doc.emparejamientos);
-      const { filas: f } = await raiz.Revision.leer({ k: await raiz.Envios.claves(ctx.kEnv), t: ctx.t, j, mesas: mm, sellosDe: ctx.modelo().alcances.parejas, envios: r.envios, reclamaciones: r.reclamaciones });
+      const r = await ctx.cliente.envios(j), mm = raiz.Jornada.mesasDeJornada(doc.emparejamientos, tipoP());
+      const { filas: f } = await raiz.Revision.leer({ k: await raiz.Envios.claves(ctx.kEnv), t: ctx.t, j, mesas: mm, sellosDe: ctx.modelo().alcances.parejas, envios: r.envios, reclamaciones: r.reclamaciones, tipo: tipoP() });
       if (mia !== ronda) return;
       mesas = mm; filas = f; envioW = r.jornada; sinLeer = false;
     } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(e && e.message ? e.message : 'No he podido leer los envíos.', true); } return; }
@@ -191,31 +194,37 @@
   function formularioMio(f) {
     const hueco = $(`.mesa-card[data-mesa="${clave(f)}"] .mio-hueco`);
     for (const x of raiz.document.querySelectorAll('.mio-form')) x.remove();
-    const sel = el('select', { id: 'mio-partidas', class: 'campo-panel', 'aria-label': 'Partidas' }, PARTIDAS.map((p) => el('option', { value: p }, `${p} en partidas (pareja de la izquierda primero)`)), el('option', { value: 'NO-JUGADA' }, 'No se ha jugado'));
-    const izq = el('input', { type: 'number', id: 'mio-izq', class: 'campo-panel', min: 0, max: 899, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la izquierda' });
-    const dcha = el('input', { type: 'number', id: 'mio-dcha', class: 'campo-panel', min: 0, max: 899, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la derecha' });
+    const parejas = tipoP() === 'parejas', tope = parejas ? 300 : 899;
+    const sel = el('select', { id: 'mio-partidas', class: 'campo-panel', 'aria-label': parejas ? 'Resultado de la partida' : 'Partidas' },
+      parejas ? [el('option', { value: 'P' }, 'Se ha jugado (tantos de la pareja de la izquierda primero)')] : PARTIDAS.map((p) => el('option', { value: p }, `${p} en partidas (pareja de la izquierda primero)`)), el('option', { value: 'NO-JUGADA' }, 'No se ha jugado'));
+    const izq = el('input', { type: 'number', id: 'mio-izq', class: 'campo-panel', min: 0, max: tope, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la izquierda' });
+    const dcha = el('input', { type: 'number', id: 'mio-dcha', class: 'campo-panel', min: 0, max: tope, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la derecha' });
     const tantos = el('div', { class: 'mio-tantos' }, el('label', { for: 'mio-izq' }, 'Tantos de la izquierda'), izq, el('label', { for: 'mio-dcha' }, 'Tantos de la derecha'), dcha);
     sel.addEventListener('change', () => { tantos.hidden = sel.value === 'NO-JUGADA'; });
     const guardar = el('button', { type: 'button', id: 'mio-guardar', class: 'boton principal chico' }, 'Guardar mi resultado');
     guardar.addEventListener('click', () => trabajar(async () => {
-      const res = sel.value === 'NO-JUGADA' ? 'NO-JUGADA' : raiz.Envios.resultado(sel.value, izq.value === '' ? NaN : +izq.value, dcha.value === '' ? NaN : +dcha.value);
-      if (!res) return mensaje(raiz.Envios.TEXTO_TANTOS, true);
+      const a = izq.value === '' ? NaN : +izq.value, b = dcha.value === '' ? NaN : +dcha.value;
+      const res = sel.value === 'NO-JUGADA' ? 'NO-JUGADA' : parejas ? raiz.Envios.resultadoPartida(a, b) : raiz.Envios.resultado(sel.value, a, b);
+      if (!res) return mensaje(parejas ? raiz.Envios.TEXTO_TANTOS_PARTIDA : raiz.Envios.TEXTO_TANTOS, true);
       const hay = f.juicio ? f.juicio.envios.filter((e) => !e.anterior && e.lado).length : 0;
       const si = await ctx.confirmar(`Vas a escribir tú el resultado de esta mesa: ${leible(res, f.mesa)}.${hay ? ` Los ${hay} envíos de los jugadores se descartan (verán «Lo ha corregido la mesa de control»).` : ''} El resultado va al bloque para pegar en el Excel.`, '', 'Sí, escribirlo');
-      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res), (plan) => { mioDe(plan.j)[clave(f)] = res; });
+      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res, tipoP()), (plan) => { mioDe(plan.j)[clave(f)] = res; });
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     hueco.append(el('div', { class: 'mio-form' }, el('label', { for: 'mio-partidas' }, 'Resultado de la mesa'), sel, tantos, el('div', { class: 'acciones' }, guardar, el('button', { type: 'button', class: 'boton sec chico', onclick: () => hueco.replaceChildren() }, 'Cancelar'))));
   }
 
   /* ---------- el bloque para la hoja P.k ---------- */
   function pintarExcel() {
-    const b = raiz.Revision.bloque(filas, mio(), vistosDe(j));
+    const b = raiz.Revision.bloque(filas, mio(), vistosDe(j), tipoP());
     $('#paso-excel').hidden = false;
-    $('#excel-intro').textContent = `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda B de la primera fila libre. Cada línea es una mesa: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
+    const parejas = tipoP() === 'parejas';
+    $('#excel-intro').textContent = parejas
+      ? `Pega estas líneas en la hoja P.${j} del Excel de parejas. Cada línea es un acta, ordenada por mesa: mesa, tantos de la pareja de la izquierda y tantos de la pareja de la derecha. No hace falta marcar «por tiempo»: el programa lo detecta.`
+      : `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda B de la primera fila libre. Cada línea es una mesa: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
     const bloque = $('#excel-bloque'); bloque.textContent = b.texto; bloque.hidden = !b.texto; $('#excel-copiar').hidden = !b.texto;
     $('#excel-vacio').hidden = !!b.texto; $('#excel-vacio').textContent = 'Todavía no hay resultados aceptados ni escritos a mano en esta jornada.';
-    poner($('#excel-notas'), b.noDisputados.map((m) => el('p', { class: 'nota' }, `Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H (grupo ${m.grupo}, mesa ${m.numero}).`)),
-      b.sinResultado ? el('p', { class: 'nota' }, `${b.sinResultado === 1 ? 'Falta 1 mesa' : `Faltan ${b.sinResultado} mesas`} por tener resultado aceptado.`) : null);
+    poner($('#excel-notas'), b.noDisputados.map((m) => el('p', { class: 'nota' }, parejas ? `La mesa ${m.numero} (grupo ${m.grupo}) no se ha jugado: no lleva línea.` : `Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H (grupo ${m.grupo}, mesa ${m.numero}).`)),
+      b.sinResultado ? el('p', { class: 'nota' }, `${b.sinResultado === 1 ? 'Falta 1 mesa' : `Faltan ${b.sinResultado} mesas`} por tener resultado aceptado${parejas && b.sinAceptar.length ? ': ' + b.sinAceptar.map((m) => m.numero).join(', ') + '. Complétala' + (b.sinAceptar.length === 1 ? '' : 's') + ' desde las actas' : ''}.`) : null);
   }
 
   /* ---------- abrir, actualizar, cerrar, reabrir ---------- */

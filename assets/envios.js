@@ -46,8 +46,21 @@
   function resultado(partidas, izq, dcha) {
     return PARTIDAS.includes(partidas) && tantosValen(partidas, izq, dcha, MINIMO_GANA) ? `J|${partidas}|${izq}-${dcha}` : null;
   }
-  function leerResultado(texto) {
+
+  /* Campeonatos de PAREJAS (los sábados): cada encuentro es UNA sola partida. Resultado canónico, por lados:  P|<tantos izq>-<tantos dcha>  (sin ceros delante).
+     De 0 a 300 cada pareja y nunca un empate (si va igualada se juega otra vez y vale la que decide). La ganadora llega a 300, salvo que la partida acabe por tiempo: entonces gana con menos.
+     «Por tiempo» no viaja en el sobre ni en la marca (dos envíos con los mismos tantos nunca discrepan por eso): se deduce, ganadora por debajo de 300.
+     Un P| solo se lee diciendo que el campeonato es de parejas, y un J| solo en el SP: así nunca se mezclan. «No se ha jugado» vale en los dos. */
+  const CANONICO_P = /^P\|(0|[1-9]\d{0,2})-(0|[1-9]\d{0,2})$/, TOPE_PARTIDA = 300;
+  const TEXTO_TANTOS_PARTIDA = 'Resultado incorrecto. Cada pareja puede tener de 0 a 300 tantos y no hay empates: si va igualada se juega otra vez, y vale el resultado de la partida que decide.';   // un solo texto, para la pantalla y para el panel
+  const tantosPartidaValen = (izq, dcha) => Number.isInteger(izq) && Number.isInteger(dcha) && izq >= 0 && dcha >= 0 && izq <= TOPE_PARTIDA && dcha <= TOPE_PARTIDA && izq !== dcha;
+  const resultadoPartida = (izq, dcha) => (tantosPartidaValen(izq, dcha) ? `P|${izq}-${dcha}` : null);
+  function leerResultado(texto, tipo) {
     if (texto === NO_JUGADA) return { noJugada: true };
+    if (tipo === 'parejas') {
+      const p = typeof texto === 'string' ? CANONICO_P.exec(texto) : null, a = p && +p[1], b = p && +p[2];
+      return p && tantosPartidaValen(a, b) ? { tantos: [a, b], gana: a > b ? 0 : 1, porTiempo: Math.max(a, b) < TOPE_PARTIDA } : null;
+    }
     const m = CANONICO.exec(texto || '');
     return m && tantosValen(m[1], +m[2], +m[3]) ? { partidas: m[1].split('-').map(Number), tantos: [+m[2], +m[3]] } : null;
   }
@@ -74,10 +87,10 @@
     return { v: 1, iv: aB64(iv), ct: aB64(ct) };
   }
   // El resultado de un sobre, o null si no es de esta clave o no cuadra con su marca (la web descarta lo que no descifre o cuya marca no recalcule).
-  async function abrir(k, s, marcaDada, t, j, grupo, mesa, sello) {
+  async function abrir(k, s, marcaDada, t, j, grupo, mesa, sello, tipo) {
     try {
       const res = new TextDecoder('utf-8', { fatal: true }).decode(await sutil.decrypt({ name: 'AES-GCM', iv: deB64(s.iv), additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, deB64(s.ct))).replace(/ +$/, '');
-      return leerResultado(res) && (await marca(k, t, j, grupo, mesa, res)) === marcaDada ? res : null;
+      return leerResultado(res, tipo) && (await marca(k, t, j, grupo, mesa, res)) === marcaDada ? res : null;
     } catch (e) { return null; }
   }
 
@@ -87,7 +100,7 @@
     return aB64url(new Uint8Array(await sutil.sign('HMAC', k.hmac, enc.encode(`l|${t}|${cuatro}`))).slice(0, 16));
   }
 
-  const Envios = { NO_JUGADA, TEXTO_TANTOS, normalizar4, cuatroCifras, clave4, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
+  const Envios = { NO_JUGADA, TEXTO_TANTOS, TEXTO_TANTOS_PARTIDA, normalizar4, cuatroCifras, clave4, resultado, resultadoPartida, leerResultado, claves, claveEnvios, marca, sobre, abrir };
   if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
   if (!raiz.document) return;
 
@@ -122,7 +135,7 @@
     try { a = await det.leer(`${det.base}/${t}/actual.json`, true); } catch (e) {
       return aviso(/ 404$/.test(e.message) ? 'Este campeonato no está en la web.' : 'No se ha podido abrir el campeonato. Comprueba la conexión y prueba otra vez dentro de un minuto.');
     }
-    if (!a.torneo || !raiz.TuMesa.TIPOS_CON_ENVIOS.includes(a.torneo.tipo)) return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado a la Mesa de Control Informático.');
+    if (!a.torneo || !raiz.TuMesa.TIPOS_CON_ENVIOS.includes(a.torneo.tipo) || a.torneo.tipo === 'parejas') return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado a la Mesa de Control Informático.');
     const j = a.jornada && a.jornada.numero;   // va a la ruta del intermediario: solo un entero de 1 a 99
     if (!Number.isInteger(j) || j < 1 || j > 99) return aviso(T.jornada);
     const partidas = a.emparejamientos || [], porId = new Map((a.participantes || []).map((p) => [p.id, p]));

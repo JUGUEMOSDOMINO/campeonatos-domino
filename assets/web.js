@@ -52,7 +52,8 @@
   };
   const tipoDe = (t) => TIPOS[t] || TIPOS.parejas;
   // Tipos de campeonato cuyos jugadores envían el resultado desde resultado.html. Para añadir otro, una palabra más aquí.
-  const TIPOS_CON_ENVIOS = ['sp'];
+  // «parejas» también es el tipo de torneos que no usan envíos: el botón de la portada solo sale si el campeonato tiene sus envíos abiertos (existe datos/<id>/envios.json, ver hayEnvios). El SP no pasa por ahí.
+  const TIPOS_CON_ENVIOS = ['sp', 'parejas'];
 
   /* ---------- datos ---------- */
   const qs = new URLSearchParams(location.search);
@@ -188,13 +189,16 @@
     const partes = [sinTotal ? `${tp.jornada} ${t.jornada_actual}` : `${tp.jornada} ${t.jornada_actual} de ${t.n_jornadas}`, `${t.n_participantes} ${tp.unidades}`];
     if (t.estado === 'terminado' && t.ganador) partes.push(`ganó ${t.ganador.corto}`);
     const enviar = t.estado === 'en_juego' && TIPOS_CON_ENVIOS.includes(t.tipo);   // el botón va junto a la tarjeta, no dentro: un enlace dentro de otro no vale
-    return el('li', null, el('a', { class: 'tarjeta', href: url('torneo.html', { t: t.id }) },
+    const boton = () => el('a', { class: 'boton sec boton-enviar', href: url('resultado.html', { t: t.id }) }, 'Enviar resultado');
+    const li = el('li', null, el('a', { class: 'tarjeta', href: url('torneo.html', { t: t.id }) },
       el('div', null,
         el('h3', null, t.nombre),
         el('div', { class: 'linea' },
           el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado),
           tp.nombre + (t.temporada ? ' ' + t.temporada : '') + ' · ' + partes.join(' · ')))),
-      enviar ? el('a', { class: 'boton sec boton-enviar', href: url('resultado.html', { t: t.id }) }, 'Enviar resultado') : null);
+      enviar && t.tipo === 'sp' ? boton() : null);
+    if (enviar && t.tipo !== 'sp') hayEnvios(t.id).then((si) => { if (si) li.append(boton()); });   // parejas: el botón sale cuando la mesa abre los envíos de ese campeonato
+    return li;
   }
   function tarjetaRanking(t) {
     const partes = [t.temporada && 'Temporada ' + t.temporada, `${t.jornada_actual} ${t.jornada_actual === 1 ? 'torneo completado' : 'torneos completados'}`, `${t.n_participantes} jugadores`].filter(Boolean);
@@ -413,6 +417,9 @@
   const soloClasificacion = (a) => Array.isArray(a.emparejamientos) && a.emparejamientos.length === 0;
   // ¿hay normativa? Se pregunta una vez (un 404 es lo normal: el campeonato no tiene)
   const hayNormativa = () => (E.normativa = E.normativa || (BORRADOR ? Promise.resolve(false) : fetch(`${BASE}/${E.id}/normativa.pdf.cifrado`, { method: 'HEAD', cache: 'no-cache' }).then((r) => r.ok, () => false)));
+  // ¿tiene este campeonato los envíos abiertos? Existe datos/<id>/envios.json (lo crea el paso 9 de la mesa de control). Un 404 es lo normal: no los usa.
+  const enviosAbiertos = {};
+  const hayEnvios = (id) => (enviosAbiertos[id] = enviosAbiertos[id] || (BORRADOR ? Promise.resolve(false) : fetch(`${BASE}/${id}/envios.json`, { method: 'HEAD', cache: 'no-cache' }).then((r) => r.ok, () => false)));   // un borrador no pide nada a la web pública
   // Las pestañas con algo que enseñar. Se calcula antes de pintar porque Bases del campeonato necesita preguntar.
   async function pestanasVisibles() {
     if (!soloClasificacion(E.actual)) return PESTANAS;
@@ -700,7 +707,7 @@
       : el('p', { class: 'vacio' }, `El podio aparecerá cuando haya resultados de la ${tp.jornada.toLowerCase()} 1.`);
     const { bloque, buscar } = buscadorQuien(a, jd, n);
     // El enlace a la página de envíos va siempre, haya empezado el torneo o no: es esa página la que dice si los envíos están abiertos.
-    const envios = TIPOS_CON_ENVIOS.includes(a.torneo.tipo)
+    const envios = TIPOS_CON_ENVIOS.includes(a.torneo.tipo) && (a.torneo.tipo === 'sp' || await hayEnvios(a.torneo.id))
       ? el('p', { class: 'enlace-envios-torneo' }, el('a', { class: 'boton sec', href: url('resultado.html', { t: a.torneo.id }) }, 'Enviar el resultado de mi mesa'))
       : null;
     poner(cont, podio, bloque, envios);

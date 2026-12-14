@@ -53,7 +53,7 @@
     /* ---------- elegir campeonato ---------- */
     let indice = null;
     try { indice = await det.leer(`${det.base}/indice.json`, true); } catch (e) { indice = null; }
-    const sp = ((indice && indice.torneos) || []).filter((x) => x && TIPOS_CON_ENVIOS.includes(x.tipo) && ID.test(x.id || ''));
+    const sp = ((indice && indice.torneos) || []).filter((x) => x && TIPOS_CON_ENVIOS.includes(x.tipo) && (x.tipo !== 'parejas' || x.estado === 'en_juego') && ID.test(x.id || ''));   // parejas: solo los que están en juego (los de los sábados); del SP, todos
     const sel = $('#campeonato');
     for (const x of sp) sel.append(el('option', { value: x.id }, x.nombre || x.id));
     if (!sp.length) estado('#campeonato-estado', indice ? T.sinSp : T.noLeer, !indice);
@@ -66,7 +66,7 @@
     }
     async function refrescar() {   // vuelve a mirar qué licencias hay registradas en el intermediario y recalcula quién falta
       const activos = await cliente.licencias();
-      modelo = await R.preparar({ t, actual, personas: await leerPersonas(), kEnv, activos, mesas: J.mesasPendientes(actual.emparejamientos) });
+      modelo = await R.preparar({ t, actual, personas: await leerPersonas(), kEnv, activos, mesas: J.mesasPendientes(actual.emparejamientos, actual.torneo && actual.torneo.tipo === 'parejas' ? 'parejas' : undefined) });
       pintarLicencias();
     }
     async function elegir(id) {
