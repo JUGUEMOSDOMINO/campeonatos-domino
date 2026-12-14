@@ -9,24 +9,24 @@ function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 
   const cab = { 'access-control-allow-origin': origen, 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE', vary: 'Origin' };
   const jor = (j) => { if (!w.jornadas.has(j)) w.jornadas.set(j, { cerrada: false, abierta: false, mesas: new Map() }); return w.jornadas.get(j); };
   const lado = (j, g, m, s) => { const x = jor(j).mesas.get(g + '|' + m); return x ? (x.i.includes(s) ? 'i' : x.d.includes(s) ? 'd' : null) : null; };
-  // Como estados.js del Worker: provisional si exactamente un grupo de marcas tiene dos envíos de sellos distintos con la misma marca y (lados distintos, o los dos delegados);
+  // Como estados.js del Worker: provisional si exactamente un grupo de marcas tiene dos envíos de sellos distintos con la misma marca y de lados distintos (dos delegados del mismo lado: revisión «delegado»);
   // varios grupos así, o un envío fuera del grupo bueno → revisión (discrepancia); una sola marca sin pareja válida → misma_pareja o falta_pareja.
   w.recalcular = (j, g, m) => {
     const fs = [...w.envios.values()].filter((e) => e.jornada === j && e.grupo === g && e.mesa === m && e.estado !== 'descartado');
     const porMarca = new Map(); for (const e of fs) porMarca.set(e.marca, [...(porMarca.get(e.marca) || []), e]);
-    const buenos = [...porMarca.values()].filter((l) => l.some((x) => l.some((y) => x.sello !== y.sello && (x.lado !== y.lado || (x.delegado === 1 && y.delegado === 1)))));
+    const buenos = [...porMarca.values()].filter((l) => l.some((x) => l.some((y) => x.sello !== y.sello && x.lado !== y.lado)));
     for (const e of fs) {
       if (e.estado !== 'revision' && e.estado !== 'provisional') continue;
       const dentro = buenos.length === 1 && buenos[0].includes(e);
       e.estado = dentro ? 'provisional' : 'revision';
-      e.motivo = dentro ? null : buenos.length || porMarca.size > 1 ? 'discrepancia' : new Set(fs.map((x) => x.lado)).size === 1 && fs.length > 1 ? 'misma_pareja' : 'falta_pareja';
+      e.motivo = dentro ? null : buenos.length || porMarca.size > 1 ? 'discrepancia' : fs.some((x) => fs.some((y) => x.sello !== y.sello && x.marca === y.marca && x.lado === y.lado && x.delegado === 1 && y.delegado === 1)) ? 'delegado' : new Set(fs.map((x) => x.lado)).size === 1 && fs.length > 1 ? 'misma_pareja' : 'falta_pareja';
     }
   };
   // Un envío ya hecho por un jugador (lo que habría pasado por POST /envio): { j, grupo, mesa, sello, sobre, marca, delegado?, hora?, estado? }
   // Como el Worker: un reenvío sustituye al anterior y SUBE la versión; si el anterior era oficial (aceptado, o descartado por la mesa de control), el nuevo queda aparte como reclamación.
   w.sembrarEnvio = (e) => {
     const clave = `${e.j}|${e.grupo}|${e.mesa}|${e.sello}`, previo = w.envios.get(clave);
-    if (previo && (previo.estado === 'aceptado' || (previo.estado === 'descartado' && previo.motivo !== 'lista_cambiada'))) {
+    if (previo && (previo.estado === 'aceptado' || (previo.estado === 'descartado' && !['lista_cambiada', 'suplantado'].includes(previo.motivo)))) {
       w.reclamaciones.set(clave, { jornada: e.j, grupo: e.grupo, mesa: e.mesa, sello: e.sello, estado: 'revision', motivo: 'reclamacion', hora: e.hora || ahora(), sobre: e.sobre, marca: e.marca });
       previo.version++;
       return previo;

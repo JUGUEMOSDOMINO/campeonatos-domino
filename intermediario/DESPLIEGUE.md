@@ -103,7 +103,7 @@ Cada comando pide el valor: pega el PEPPER en el primero y la huella (los 64 car
 2. `curl -s https://resultados.mesa-domino.workers.dev/v1/admin/t/prueba-no-existe/avisos` debe contestar `Token no válido`.
 3. Si alguna dice «Error de configuración», falta uno de los dos secretos (paso 8).
 
-Una prueba con un token falso cuenta como fallo de tu red: 4 en una hora y te bloquea una hora (los fallos del panel y los de la licencia comparten los mismos topes). No repitas la segunda más de unas pocas veces.
+Una prueba con un token falso cuenta como fallo de tu red: 4 en una hora y te bloquea el panel una hora (10 al día). Los fallos del panel tienen su propio contador, aparte del de los jugadores: no se mezclan con los de la licencia, así que los fallos de los jugadores nunca te dejan fuera del panel ni los tuyos a ellos. No repitas la segunda más de unas pocas veces.
 
 ## 9 bis. Usarlo desde la web
 

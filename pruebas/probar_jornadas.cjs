@@ -86,6 +86,14 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
   await pg.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
   const d = estadosPOST(w).at(-1); assert.deepStrictEqual([d.estado, d.sello, d.motivo], ['descartado', await s(1, 2), 'Descartado por la mesa de control']);
   bien('descartar un envío: lo descarta con su motivo y la mesa vuelve a estar resuelta');
+  // ---- «suplantado»: alguien envió en nombre de otro; el motivo exacto «suplantado» es el que deja volver a enviar ----
+  Object.assign(w.envios.get(`3|A|1|${await s(1, 2)}`), { estado: 'revision', motivo: 'falta_pareja' });   // como si esa persona hubiera enviado otra vez (o alguien en su nombre)
+  await pg.click('#jornada-leer'); await pg.waitForFunction(() => /A medias/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+  assert.strictEqual(await tarjeta(pg, 'A', '1').locator('button:has-text("Descartar: lo envió otra persona")').count() > 0, true, 'el panel ofrece descartar como suplantado');
+  await tarjeta(pg, 'A', '1').locator('.envio-linea', { hasText: 'Berta' }).locator('button:has-text("Descartar: lo envió otra persona")').click();
+  await pg.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+  const sup = estadosPOST(w).at(-1); assert.deepStrictEqual([sup.estado, sup.sello, sup.motivo], ['descartado', await s(1, 2), 'suplantado']);
+  bien('suplantado: el panel descarta con el motivo exacto «suplantado»');
 
   const w2 = W.crear(), r2 = await abrir(b, { w: w2, ...opciones() }), q = r2.pg;
   await elegir(q); await q.waitForSelector('#jornada-abrir'); await q.click('#jornada-abrir'); await q.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');

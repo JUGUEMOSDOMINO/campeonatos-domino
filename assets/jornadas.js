@@ -114,6 +114,8 @@
       if (!soloLectura && !manual && !dejadas.has(clave(f))) {
         if (f.estado === 'incoherente' && e.resultado) botones.push(boton('Aceptar este envío', () => hacer(() => raiz.Revision.planAceptarUno(f, e.sello)), 'principal'));
         if ((f.estado === 'incoherente' || f.estado === 'a_medias') && e.servidor.estado !== 'aceptado') botones.push(boton('Descartar este envío', () => hacer(() => raiz.Revision.planDescartar(f, e.sello))));
+        // «Suplantado»: este envío no lo hizo esa persona. Se descarta y ella puede enviar el suyo (con otro motivo no podría).
+        if (['coinciden', 'incoherente', 'a_medias'].includes(f.estado) && e.servidor.estado !== 'aceptado') botones.push(boton('Descartar: lo envió otra persona', () => hacer(() => raiz.Revision.planDescartar(f, e.sello, true))));
       }
       return el('div', { class: 'envio-linea' }, el('span', { class: 'envio-quien' }, quien), el('span', { class: 'envio-que' }, que + hecho), botones.length ? el('div', { class: 'acciones' }, botones) : null);
     });

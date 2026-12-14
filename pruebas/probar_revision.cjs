@@ -70,6 +70,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const ilegible = fila((await leer([await env(a1, 'i', X), { ...(await env(b1, 'd', X)), sobre: { v: 1, iv: 'AAAAAAAAAAAAAAAA', ct: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } }])).filas, 'A', '1');
     assert.throws(() => R.planAceptarUno(ilegible, b1), /no se puede leer/, 'un envío que no se lee no se acepta');
     const d = R.planDescartar(inco, b2); assert.deepStrictEqual(d.pasos.map((x) => [x.sello, x.estado]), [[b2, 'descartado']]); assert(d.pasos[0].motivo.length <= 120);
+    assert.strictEqual(d.pasos[0].motivo, 'Descartado por la mesa de control'); const sup = R.planDescartar(inco, b2, true); assert.deepStrictEqual(sup.pasos.map((x) => [x.sello, x.estado, x.motivo]), [[b2, 'descartado', 'suplantado']], 'suplantado: el motivo exacto que deja reenviar'); assert(/suplantado/.test(sup.titulo));
     const mio = R.planEscribirMio(inco, 'J|2-0|600-410'); assert.deepStrictEqual(mio.pasos.map((x) => [x.sello, x.estado]), [[a1, 'descartado'], [b1, 'descartado'], [b2, 'descartado']]);
     assert(mio.pasos.every((x) => x.motivo === 'Lo ha corregido la mesa de control')); assert.strictEqual(mio.resultado, 'J|2-0|600-410');
     assert.throws(() => R.planEscribirMio(inco, 'J|2-0|9000-410'), /resultado/, 'el resultado a mano se valida como el del jugador');

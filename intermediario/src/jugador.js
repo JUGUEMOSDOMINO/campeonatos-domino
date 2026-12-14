@@ -76,9 +76,10 @@ export async function yo(c, torneo, jornada) {
 }
 
 // Cada persona envía UNA vez por mesa y no corrige: su compañero o la otra pareja pueden enviar hasta que se cierre la jornada. Lo único que se sustituye es un envío
-// descartado por «lista_cambiada» (lo hizo el servidor al cambiar la lista de mesas; no es una decisión). Un envío descartado por el árbitro tampoco se repite.
+// descartado por «lista_cambiada» (lo hizo el servidor al cambiar la lista de mesas; no es una decisión) o por «suplantado» (la Mesa descartó un envío hecho en
+// nombre de otro: quien ha sido suplantado tiene que poder enviar el suyo). Con cualquier otro motivo, un envío descartado por el árbitro tampoco se repite.
 // Las reclamaciones que ya había quedan en su tabla para que el panel las resuelva, pero ya no se crean.
-const ES_DEL_SERVIDOR = (e) => e.estado === 'descartado' && e.motivo === 'lista_cambiada';
+const SE_PUEDE_SUSTITUIR = (e) => e.estado === 'descartado' && (e.motivo === 'lista_cambiada' || e.motivo === 'suplantado');
 
 export async function enviar(c, torneo, jornada) {
   await huellaDeRed(c); await limitarRed(c);
@@ -92,7 +93,7 @@ export async function enviar(c, torneo, jornada) {
   if (!j) rechazar(409, 'jornada_no_abierta');
   if (j.cerrada) rechazar(409, 'jornada_cerrada');
   if (!m || m.grupo !== p.grupo || m.mesa !== p.mesa) rechazar(403, 'mesa_ajena');
-  if (e && !ES_DEL_SERVIDOR(e)) rechazar(409, 'ya_enviado');
+  if (e && !SE_PUEDE_SUSTITUIR(e)) rechazar(409, 'ya_enviado');
   const vigente = e ? e.version : 0;
   if (p.version !== vigente) rechazar(409, 'version_vieja', { version_vigente: vigente });
 
@@ -109,7 +110,7 @@ export async function enviar(c, torneo, jornada) {
   const usos = db.prepare('SELECT COUNT(*) AS n FROM usos WHERE torneo = ?1 AND sello = ?2 AND hora > ?3').bind(torneo, sello, ahora - LIMITES.ventanaMs);
   const escribir = e
     ? db.prepare(`UPDATE envios SET sobre = ?7, marca = ?8, version = version + 1, hora = ?9, lado = ?6, delegado = ?11, estado = 'revision', motivo = 'falta_pareja'
-        WHERE ${DONDE} AND version = ?10 AND estado = 'descartado' AND motivo = 'lista_cambiada' AND ${CUPO}`).bind(...args)
+        WHERE ${DONDE} AND version = ?10 AND estado = 'descartado' AND motivo IN ('lista_cambiada', 'suplantado') AND ${CUPO}`).bind(...args)
     : db.prepare(`INSERT INTO envios (torneo, jornada, grupo, mesa, sello, lado, sobre, marca, version, estado, motivo, hora, delegado)
         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'revision', 'falta_pareja', ?9, ?11 WHERE ${CUPO} ON CONFLICT DO NOTHING`).bind(...args);
   const r = await db.batch([escribir, apunta, recalcular(db, torneo, jornada, m.grupo, m.mesa), leer, usos]);

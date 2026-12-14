@@ -140,17 +140,30 @@
     let acceso = null;                                   // { cuatro, clave, sello? }: lo que se manda al intermediario
 
     /* ---- lo único que se guarda en el móvil: las 4 cifras y, si hubo que elegir, el sello de la persona elegida (nunca el nombre ni ningún resultado) ---- */
-    const LS = 'tumesa.licencia.' + t, SELLO = /^[A-Za-z0-9_-]{22}$/;
-    function guardado() {
+    const LS = 'tumesa.licencia.' + t, SELLO = /^[A-Za-z0-9_-]{22}$/, VALE_MS = 24 * 3600 * 1000;
+    // Lo guardado lleva la fecha en que se tecleó («f», en milisegundos): al leerlo, si tiene más de 24 horas (o la fecha no es creíble) se borra solo.
+    function leerGuardado() {
       try {
         const o = JSON.parse(raiz.localStorage.getItem(LS));
         const claves = o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o) : [];
-        if (!claves.length || claves.some((k) => k !== 'c' && k !== 'p') || typeof o.c !== 'string' || !/^\d{4}$/.test(o.c)) return null;
+        if (!claves.length || claves.some((k) => k !== 'c' && k !== 'p' && k !== 'f') || typeof o.c !== 'string' || !/^\d{4}$/.test(o.c)) return null;
         if (o.p !== undefined && !(typeof o.p === 'string' && SELLO.test(o.p))) return null;
+        if (!Number.isInteger(o.f)) return null;
         return o;
       } catch (e) { return null; }
     }
-    function guardar() { try { raiz.localStorage.setItem(LS, JSON.stringify(acceso.sello ? { c: acceso.cuatro, p: acceso.sello } : { c: acceso.cuatro })); } catch (e) { /* sin almacenamiento: se pide cada vez */ } }
+    function guardado() {
+      const o = leerGuardado(), ahora = Date.now();
+      if (!o || o.f > ahora + 60000 || ahora - o.f > VALE_MS) { olvidar(); return null; }
+      return o;
+    }
+    // La fecha es la de cuando se tecleó: entrar con lo guardado no la renueva (a las 24 horas, otra vez a teclear).
+    function guardar() {
+      try {
+        const antes = leerGuardado(), f = antes && antes.c === acceso.cuatro ? antes.f : Date.now();
+        raiz.localStorage.setItem(LS, JSON.stringify(acceso.sello ? { c: acceso.cuatro, p: acceso.sello, f } : { c: acceso.cuatro, f }));
+      } catch (e) { /* sin almacenamiento: se pide cada vez */ }
+    }
     function olvidar() { try { raiz.localStorage.removeItem(LS); } catch (e) { /* nada que borrar */ } }
 
     /* ---- red ---- */
@@ -216,13 +229,15 @@
     const nombres = (ids) => ids.map((id) => { const c = (porId.get(id) || {}).corto; return c ? `Pareja ${id} · ${c}` : 'Pareja ' + id; }).join(' y ');
     const dosPartes = (n, m) => `tu pareja ${n}, la otra pareja ${m}`;
     function textoEstado(e) {
-      const motivo = typeof e.motivo === 'string' && e.motivo && !['falta_pareja', 'misma_pareja', 'discrepancia', 'lista_cambiada'].includes(e.motivo) ? e.motivo : null;
+      const motivo = typeof e.motivo === 'string' && e.motivo && !['falta_pareja', 'misma_pareja', 'delegado', 'discrepancia', 'lista_cambiada', 'suplantado'].includes(e.motivo) ? e.motivo : null;
       const dice = motivo ? ` La Mesa de Control Informático dice: «${motivo}».` : '';
       if (e.estado === 'aceptado') return ['Aceptado', 'La mesa de control ha aceptado este resultado.'];
       if (e.estado === 'provisional') return ['Provisional', 'Coincide con otro envío de esta mesa. La mesa de control todavía tiene que confirmarlo.'];
-      if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.' : 'La mesa de control ha descartado este envío.' + dice];
+      if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.'
+        : e.motivo === 'suplantado' ? 'La mesa de control ha descartado este envío porque alguien lo mandó en tu nombre. Si sigues en esta mesa, envía tú el resultado.' : 'La mesa de control ha descartado este envío.' + dice];
       if (e.estado === 'revision') {
         if (e.motivo === 'discrepancia') return ['Enviado', T.noCoincide, true];
+        if (e.motivo === 'delegado') return ['Enviado', 'Recibido. La mesa de control tiene que comprobarlo antes de darlo por bueno.'];
         if (e.motivo === 'falta_pareja' || e.motivo === 'misma_pareja') return ['Enviado', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
         // «En revisión» solo cuando alguien de la mesa de control lo está mirando de verdad (ha dejado una nota); si no, «Enviado»: el servidor no sabe si lo ha visto alguien.
         return motivo ? ['En revisión', 'La mesa de control lo está revisando.' + dice] : ['Enviado', 'Recibido. La mesa de control todavía no lo ha mirado.'];
@@ -290,7 +305,7 @@
       }
       if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La Mesa de Control Informático ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo.'));
       // Quien ya envió no corrige (salvo si la lista de mesas cambió y el servidor descartó su envío): su compañero o la otra pareja pueden enviar hasta que acabe la jornada.
-      if (e && !(e.estado === 'descartado' && e.motivo === 'lista_cambiada')) return fin(...bloques, el('p', { class: 'aviso', role: 'status' }, T.yaEnviado));
+      if (e && !(e.estado === 'descartado' && (e.motivo === 'lista_cambiada' || e.motivo === 'suplantado'))) return fin(...bloques, el('p', { class: 'aviso', role: 'status' }, T.yaEnviado));
       bloques.push(formulario(info, e, actual));
       fin(...bloques);
     }

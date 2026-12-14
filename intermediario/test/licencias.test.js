@@ -91,6 +91,23 @@ describe('un solo envío por persona', () => {
     expect(d.status).toBe(409); expect(d.json.error).toBe('ya_enviado');
     expect((await w.filas('reclamaciones')).length).toBe(0);
   });
+  it('si la Mesa descarta con el motivo «suplantado», esa persona SÍ puede volver a enviar en esa mesa; con otro motivo, no', async () => {
+    const w = await w0();
+    await w.enviar('P1', resultado(310, 100));                                          // alguien envió en nombre de P1
+    expect((await w.decidir('P1', 'descartado', { motivo: 'suplantado' })).status).toBe(200);
+    const r = await w.enviar('P1', resultado(), { version: await w.versionEnPanel('P1') });
+    expect(r.status).toBe(200);
+    expect(await w.estadoDe('P1')).toEqual({ estado: 'revision', motivo: 'falta_pareja' });
+    const otra = await w.enviar('P1', resultado(320, 100), { version: r.json.version });
+    expect(otra.status).toBe(409); expect(otra.json.error).toBe('ya_enviado');         // ya no: lo que vale es el nuevo
+    // Cualquier otro motivo (también uno parecido) sigue sin dejar reenviar.
+    for (const [n, motivo] of [['P3', 'Suplantado'], ['P4', 'suplantado '], ['P5', 'suplantadoX'], ['P6', 'no cuadra']]) {
+      await w.enviar(n, resultado(), { mesa: n === 'P3' || n === 'P4' ? '1' : '2' });
+      expect((await w.decidir(n, 'descartado', { motivo }, { mesa: n === 'P3' || n === 'P4' ? '1' : '2' })).status).toBe(200);
+      const x = await w.enviar(n, resultado(), { version: await w.versionEnPanel(n, { mesa: n === 'P3' || n === 'P4' ? '1' : '2' }), mesa: n === 'P3' || n === 'P4' ? '1' : '2' });
+      expect(x.status, motivo).toBe(409); expect(x.json.error).toBe('ya_enviado');
+    }
+  });
   it('si la mesa desaparece de la lista, su envío descartado por el servidor sí se puede sustituir', async () => {
     const w = await w0();
     await w.enviar('P1', resultado());
@@ -129,10 +146,23 @@ describe('estado según quién envía', () => {
     const { estado } = await dos('P1', 'P2', { delegado: true });
     expect(await estado('P2')).toEqual({ estado: 'revision', motivo: 'misma_pareja' });
   });
-  it('dos de la misma pareja, los dos delegados: provisional', async () => {
-    const { estado } = await dos('P1', 'P2', { delegado: true }, { delegado: true });
-    expect(await estado('P1')).toEqual({ estado: 'provisional', motivo: null });
-    expect(await estado('P2')).toEqual({ estado: 'provisional', motivo: null });
+  it('dos de la misma pareja, los dos delegados: NO son provisionales, quedan en revisión «delegado» y /publico no los muestra hasta que la Mesa acepta', async () => {
+    const { w, estado } = await dos('P1', 'P2', { delegado: true }, { delegado: true });
+    expect(await estado('P1')).toEqual({ estado: 'revision', motivo: 'delegado' });
+    expect(await estado('P2')).toEqual({ estado: 'revision', motivo: 'delegado' });
+    expect((await w.publico(1)).json.mesas).toHaveLength(0);
+    for (const n of ['P1', 'P2']) expect((await w.decidir(n, 'aceptado')).status).toBe(200);
+    expect((await w.publico(1)).json.mesas).toHaveLength(1);
+  });
+  it('dos delegados del mismo lado y uno del otro lado con la misma marca: los dos lados que coinciden valen, el delegado extra no cambia nada', async () => {
+    const w = await w0();
+    await w.enviar('P1', resultado(), { delegado: true }); await w.enviar('P2', resultado(), { delegado: true }); await w.enviar('P3', resultado());
+    expect((await w.estadoDe('P3')).estado).toBe('provisional');
+    expect((await w.publico(1)).json.mesas).toHaveLength(1);
+  });
+  it('dos delegados del mismo lado con marcas distintas: discrepancia, no «delegado»', async () => {
+    const { estado } = await dos('P1', 'P2', { delegado: true }, { delegado: true }, resultado(), resultado(310, 100));
+    expect(await estado('P1')).toEqual({ estado: 'revision', motivo: 'discrepancia' });
   });
   it('tres envíos: valen los dos que coinciden y el que no, queda en discrepancia', async () => {
     const w = await w0();

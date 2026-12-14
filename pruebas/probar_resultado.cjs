@@ -41,11 +41,11 @@ async function mundo({ comparten = [] } = {}) {
   w.recalcular = (g, m) => {
     const fs_ = [...w.envios.values()].filter((e) => e.grupo === g && e.mesa === m && e.estado !== 'descartado');
     const porMarca = new Map(); for (const e of fs_) porMarca.set(e.marca, [...(porMarca.get(e.marca) || []), e]);
-    const buenos = [...porMarca.values()].filter((l) => l.some((x) => l.some((y) => x.sello !== y.sello && (x.lado !== y.lado || (x.delegado && y.delegado)))));
+    const buenos = [...porMarca.values()].filter((l) => l.some((x) => l.some((y) => x.sello !== y.sello && x.lado !== y.lado)));
     for (const e of fs_) if (e.estado === 'revision' || e.estado === 'provisional') {
       const dentro = buenos.length === 1 && buenos[0].includes(e);
       e.estado = dentro ? 'provisional' : 'revision';
-      e.motivo = dentro ? null : buenos.length || porMarca.size > 1 ? 'discrepancia' : new Set(fs_.map((x) => x.lado)).size === 1 && fs_.length > 1 ? 'misma_pareja' : 'falta_pareja';
+      e.motivo = dentro ? null : buenos.length || porMarca.size > 1 ? 'discrepancia' : fs_.some((x) => fs_.some((y) => x.sello !== y.sello && x.marca === y.marca && x.lado === y.lado && x.delegado && y.delegado)) ? 'delegado' : new Set(fs_.map((x) => x.lado)).size === 1 && fs_.length > 1 ? 'misma_pareja' : 'falta_pareja';
     }
   };
   w.de = (n) => w.envios.get(clave(w.personas[n], ...w.personas[n].mesa.slice(0, 2)));
@@ -99,7 +99,7 @@ async function mundo({ comparten = [] } = {}) {
     if (w.jornada === 'sin_abrir') return err(409, 'jornada_no_abierta');
     if (w.jornada === 'cerrada') return err(409, 'jornada_cerrada');
     if (!p.mesa || b.grupo !== g || b.mesa !== mm) return err(403, 'mesa_ajena');
-    if (e && !(e.estado === 'descartado' && e.motivo === 'lista_cambiada')) return err(409, 'ya_enviado');   // nadie corrige: quien ya envió (también si la mesa de control lo descartó) no reenvía
+    if (e && !(e.estado === 'descartado' && (e.motivo === 'lista_cambiada' || e.motivo === 'suplantado'))) return err(409, 'ya_enviado');   // nadie corrige: quien ya envió (también si la mesa de control lo descartó) no reenvía
     const nuevoEnvio = { grupo: g, mesa: mm, lado, sello: p.sello, sobre: b.sobre, marca: b.marca, hora: Date.UTC(2026, 11, 6, 10, 30), version: e ? e.version + 1 : 1, delegado: b.delegado === true };
     w.abrirSobre(nuevoEnvio);   // tiene que abrirse con la clave de envíos y su marca tiene que recalcular
     w.envios.set(clave(p, g, mm), { ...nuevoEnvio, estado: 'revision', motivo: 'falta_pareja' });
@@ -288,7 +288,18 @@ function sembrar(w, n, res, extra = {}) {
   t = await texto(pg); assert(/La lista de mesas ha cambiado y este envío ya no vale\. Si sigues en esta mesa, envíalo otra vez\./.test(t) && await pg.locator('#form-envio').count() === 1 && !t.includes(YA_ENVIADO), t);
   await enviar(pg, 'Ganamos 2 a 1', 640, 590); await pg.waitForFunction((m) => document.body.innerText.includes(m), YA_ENVIADO);
   assert.strictEqual(w.de('P1').version, 2, 'el envío descartado por el cambio de lista se sustituye (versión 2)');
-  bien('un envío descartado por cambio de la lista de mesas (lista_cambiada) es lo único que se puede volver a enviar');
+  bien('un envío descartado por cambio de la lista de mesas (lista_cambiada) se puede volver a enviar');
+  // --- descartado como «suplantado»: también se puede volver a enviar, y el texto lo dice; con otro motivo no ---
+  { const w3 = await mundo(), p3 = await abrirPagina(b, w3), pg3 = p3.pg; await pg3.waitForSelector('#licencia'); await entrar(pg3, w3.personas.P1.codigo); await pg3.waitForSelector('#form-envio');
+    await enviar(pg3, 'Ganamos 2 a 0', 600, 100); await pg3.waitForSelector('#t-envio');
+    Object.assign(w3.de('P1'), { estado: 'descartado', motivo: 'suplantado' }); await actualizar(pg3); let t3 = await texto(pg3);
+    assert(/La mesa de control ha descartado este envío porque alguien lo mandó en tu nombre\. Si sigues en esta mesa, envía tú el resultado\./.test(t3) && await pg3.locator('#form-envio').count() === 1 && !t3.includes(YA_ENVIADO) && !/dice: «suplantado»/.test(t3), t3);
+    Object.assign(w3.de('P1'), { estado: 'descartado', motivo: 'no cuadra' }); await actualizar(pg3); t3 = await texto(pg3);
+    assert(await pg3.locator('#form-envio').count() === 0 && t3.includes(YA_ENVIADO) && /dice: «no cuadra»/.test(t3), t3);
+    Object.assign(w3.de('P1'), { estado: 'revision', motivo: 'delegado' }); await actualizar(pg3); t3 = await texto(pg3);
+    assert(/Recibido\. La mesa de control tiene que comprobarlo antes de darlo por bueno\./.test(t3) && !/dice:/.test(t3), t3);
+    await p3.cerrar(); }
+  bien('descartado como «suplantado»: se puede volver a enviar y el texto lo explica; con otro motivo no; revisión «delegado»: «tiene que comprobarlo»');
 
   // --- ya enviado (otro móvil o doble clic): el servidor dice «ya_enviado», se vuelve a leer y se avisa; jornada cerrada, sin abrir ---
   { const w2 = await mundo(), p2 = await abrirPagina(b, w2), pg2 = p2.pg; await pg2.waitForSelector('#licencia'); await entrar(pg2, w2.personas.P1.codigo); await pg2.waitForSelector('#form-envio');
@@ -372,7 +383,7 @@ function sembrar(w, n, res, extra = {}) {
   assert(/Tu pareja\s+Pareja 3 · Tormo-Ibáñez/.test(t) && !t.includes('Ferrer-Mas') && !t.includes('Roig-Sanz'), t);
   const despues = await pg.evaluate(() => [Object.keys(localStorage).sort(), Object.keys(sessionStorage), document.cookie, location.href, document.title]);
   assert.deepStrictEqual([despues[0], despues[1], despues[2]], [[...antes[0], 'tumesa.licencia.' + T].sort(), antes[1], antes[2]], 'solo se guarda la clave de la licencia de este campeonato (sin cookies ni sessionStorage)');
-  assert.strictEqual(await pg.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T), JSON.stringify({ c: w.personas.P3.codigo }), 'y solo guarda las 4 cifras de quien entró (ahora P3, no P1)');
+  { const g = JSON.parse(await pg.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T)); assert.deepStrictEqual(Object.keys(g).sort(), ['c', 'f'], 'solo las 4 cifras y la fecha'); assert.strictEqual(g.c, w.personas.P3.codigo, 'las 4 cifras de quien entró (ahora P3, no P1)'); assert(Math.abs(Date.now() - g.f) < 120000, 'la fecha es la de ahora'); }
   assert(await p.ctx.cookies().then((c) => c.length === 0), 'ninguna cookie');
   const todo = JSON.stringify(await pg.evaluate(() => [{ ...localStorage }, { ...sessionStorage }]));
   for (const per of Object.values(w.personas)) assert((per === w.personas.P3 || !todo.includes(per.codigo)) && !despues[3].includes(per.codigo) && !despues[4].includes(per.codigo), 'el código no está ni en el almacenamiento ni en la dirección ni en el título');
@@ -385,34 +396,40 @@ function sembrar(w, n, res, extra = {}) {
     const w2 = await mundo({ comparten: [['P3', 'P7']] }), p2 = await abrirPagina(b, w2), pg2 = p2.pg;
     await pg2.waitForSelector('#licencia'); assert.strictEqual(await leer(pg2), null, 'antes de entrar no hay nada guardado');
     await entrar(pg2, w2.personas.P1.codigo); await pg2.waitForSelector('#t-mesa');
-    assert.strictEqual(await leer(pg2), JSON.stringify({ c: w2.personas.P1.codigo }), 'guarda solo las 4 cifras');
+    const g1 = JSON.parse(await leer(pg2)); assert.deepStrictEqual([Object.keys(g1).sort().join(), g1.c], ['c,f', w2.personas.P1.codigo], 'guarda solo las 4 cifras y la fecha'); assert(Number.isInteger(g1.f) && Math.abs(Date.now() - g1.f) < 120000);
     assert(!(await leer(pg2)).includes(w2.personas.P1.sello), 'el sello no se guarda si no hubo que elegir');
     await pg2.click('button:has-text("No soy yo")'); await pg2.waitForSelector('#licencia'); assert.strictEqual(await leer(pg2), null, '«No soy yo» borra lo guardado');
     // Con elección: se guarda también el sello de la persona elegida (no su nombre).
     await entrar(pg2, w2.personas.P3.codigo); await pg2.waitForSelector('#t-quien'); assert.strictEqual(await leer(pg2), null, 'sin elegir todavía no se guarda nada');
     await pg2.click('button:has-text("Pareja 3")'); await pg2.waitForSelector('#t-mesa');
-    assert.deepStrictEqual(JSON.parse(await leer(pg2)), { c: w2.personas.P3.codigo, p: w2.personas.P3.sello });
+    const g3 = JSON.parse(await leer(pg2)); assert.deepStrictEqual([g3.c, g3.p, Object.keys(g3).sort().join()], [w2.personas.P3.codigo, w2.personas.P3.sello, 'c,f,p']);
     await p2.cerrar(); }
   // Volver otro día: lo que dejó el móvil se usa solo.
-  { const w2 = await mundo(), p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: w2.personas.P1.codigo }) }), pg2 = p2.pg;
+  { const w2 = await mundo(), p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: w2.personas.P1.codigo, f: Date.now() - 3600000 }) }), pg2 = p2.pg;
     await pg2.waitForSelector('#t-mesa'); assert.strictEqual(await pg2.locator('#licencia').count(), 0, 'entra sin teclear nada');
+    assert(Math.abs(JSON.parse(await pg2.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T)).f - (Date.now() - 3600000)) < 120000, 'entrar con lo guardado no renueva la fecha');
     assert.strictEqual(w2.peticiones.length, 1, 'una sola petición, la de /yo'); assert.strictEqual(JSON.parse(w2.peticiones[0].cuerpo).clave, w2.personas.P1.clave); assert.strictEqual(JSON.parse(w2.peticiones[0].cuerpo).sello, undefined);
     await sinCortes(pg2, 'entrada automática'); await p2.cerrar(); }
-  { const w2 = await mundo({ comparten: [['P3', 'P7']] }), p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: w2.personas.P3.codigo, p: w2.personas.P7.sello }) }), pg2 = p2.pg;
+  { const w2 = await mundo({ comparten: [['P3', 'P7']] }), p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: w2.personas.P3.codigo, p: w2.personas.P7.sello, f: Date.now() }) }), pg2 = p2.pg;
     await pg2.waitForSelector('#t-mesa'); assert.strictEqual(await pg2.locator('#t-quien').count(), 0, 'no vuelve a preguntar quién eres');
     assert.strictEqual(JSON.parse(w2.peticiones[0].cuerpo).sello, w2.personas.P7.sello, 'la petición lleva el sello guardado'); await p2.cerrar(); }
   // Cifras que el intermediario ya no conoce: se borran y se pide de nuevo, con el mensaje de siempre.
-  { const w2 = await mundo(), p2 = await abrirPagina(b, w2, { guardado: '{"c":"0007"}' }), pg2 = p2.pg;
+  { const w2 = await mundo(), p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: '0007', f: Date.now() }) }), pg2 = p2.pg;
     await pg2.waitForSelector('#licencia'); assert(/No encuentro esas cuatro cifras/.test(await texto(pg2)));
     assert.strictEqual(await pg2.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T), null, 'las cifras que el intermediario rechaza se borran'); await p2.cerrar(); }
   // Lo guardado se valida al leerlo: basura, otro formato o claves de más → no se usa y no sale nada hacia el intermediario.
-  for (const malo of ['x', '[]', 'null', '{"c":"12"}', '{"c":1234}', '{"c":"1234","n":"Marta"}', '{"c":"1234","p":"corto"}', '{"p":"' + 'a'.repeat(22) + '"}', '{}']) {
+  const f0 = Date.now();
+  for (const malo of ['x', '[]', 'null', '{}', `{"c":"12","f":${f0}}`, `{"c":1234,"f":${f0}}`, `{"c":"1234","n":"Marta","f":${f0}}`, `{"c":"1234","p":"corto","f":${f0}}`, `{"p":"${'a'.repeat(22)}","f":${f0}}`,
+    '{"c":"1234"}', `{"c":"1234","f":"${f0}"}`, `{"c":"1234","f":${f0 + 3600000}}`, `{"c":"1234","f":${f0 - 25 * 3600000}}`, `{"c":"1234","f":${f0 - 24 * 3600000 - 120000}}`]) {
     const w2 = await mundo(), p2 = await abrirPagina(b, w2, { guardado: malo }), pg2 = p2.pg;
-    await pg2.waitForSelector('#licencia'); assert.deepStrictEqual(w2.peticiones, [], 'no sale nada con lo guardado mal: ' + malo); await p2.cerrar();
+    await pg2.waitForSelector('#licencia'); assert.deepStrictEqual(w2.peticiones, [], 'no sale nada con lo guardado mal o caducado: ' + malo);
+    assert.strictEqual(await pg2.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T), null, 'se borra solo: ' + malo); await p2.cerrar();
   }
+  // Con menos de 24 horas todavía vale.
+  { const w2 = await mundo(), p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: w2.personas.P1.codigo, f: Date.now() - 23 * 3600000 }) }); await p2.pg.waitForSelector('#t-mesa'); await p2.cerrar(); }
   // Un fallo de conexión no borra lo guardado: se puede actualizar.
-  { const w2 = await mundo(); w2.caida = true; const p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: w2.personas.P1.codigo }) }), pg2 = p2.pg;
-    await pg2.waitForSelector('.aviso.alerta'); assert.strictEqual(await pg2.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T), JSON.stringify({ c: w2.personas.P1.codigo }), 'el fallo de red no borra las cifras');
+  { const f1 = Date.now() - 1000; const w2 = await mundo(); w2.caida = true; const p2 = await abrirPagina(b, w2, { guardado: JSON.stringify({ c: w2.personas.P1.codigo, f: f1 }) }), pg2 = p2.pg;
+    await pg2.waitForSelector('.aviso.alerta'); assert.strictEqual(await pg2.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T), JSON.stringify({ c: w2.personas.P1.codigo, f: f1 }), 'el fallo de red no borra las cifras');
     w2.caida = false; await pg2.click('button:has-text("Actualizar")'); await pg2.waitForSelector('#t-mesa'); await p2.cerrar(); }
   bien('las 4 cifras se guardan en el móvil (nunca el nombre ni el resultado; con elección, también el sello): al volver entra solo, «No soy yo» y las cifras rechazadas las borran, lo guardado mal se ignora sin tocar la red y un fallo de conexión no lo borra');
 
