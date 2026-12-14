@@ -1,0 +1,481 @@
+{
+ "avisos": [],
+ "bloqueos": [],
+ "faltan": [
+  {
+   "gravedad": "info",
+   "texto": "los nombres de las 12 parejas (saldrán como «Pareja N»)"
+  }
+ ],
+ "forma": "mesa",
+ "hay": "12 parejas, 3 rondas con mesas y tantos, la clasificación tras cada ronda",
+ "json": {
+  "clasificacion": [
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 200,
+    "gan": 3,
+    "grupo": "A",
+    "id": 11,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 1,
+    "tc": 700,
+    "tf": 900
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 190,
+    "gan": 3,
+    "grupo": "A",
+    "id": 7,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 2,
+    "tc": 650,
+    "tf": 840
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 200,
+    "gan": 2,
+    "grupo": "A",
+    "id": 2,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 3,
+    "tc": 600,
+    "tf": 800
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 200,
+    "gan": 2,
+    "grupo": "A",
+    "id": 9,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 4,
+    "tc": 600,
+    "tf": 800
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 100,
+    "gan": 2,
+    "grupo": "A",
+    "id": 5,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 5,
+    "tc": 750,
+    "tf": 850
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 60,
+    "gan": 1,
+    "grupo": "A",
+    "id": 3,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 6,
+    "tc": 640,
+    "tf": 700
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 0,
+    "gan": 1,
+    "grupo": "A",
+    "id": 6,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 7,
+    "tc": 750,
+    "tf": 750
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -100,
+    "gan": 1,
+    "grupo": "A",
+    "id": 12,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 8,
+    "tc": 800,
+    "tf": 700
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -100,
+    "gan": 1,
+    "grupo": "A",
+    "id": 4,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 9,
+    "tc": 700,
+    "tf": 600
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -200,
+    "gan": 1,
+    "grupo": "A",
+    "id": 10,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 10,
+    "tc": 800,
+    "tf": 600
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -200,
+    "gan": 1,
+    "grupo": "A",
+    "id": 1,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 11,
+    "tc": 800,
+    "tf": 600
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -350,
+    "gan": 0,
+    "grupo": "A",
+    "id": 8,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 12,
+    "tc": 900,
+    "tf": 550
+   }
+  ],
+  "emparejamientos": [
+   {
+    "ausentes": [],
+    "dcha": [
+     2
+    ],
+    "estado": "jugada",
+    "grupo": "A",
+    "izq": [
+     11
+    ],
+    "mesa": 1,
+    "mesa_grupo": 1,
+    "p_dcha": 0,
+    "p_izq": 1,
+    "t_dcha": 200,
+    "t_izq": 300
+   },
+   {
+    "ausentes": [],
+    "dcha": [
+     3
+    ],
+    "estado": "jugada",
+    "grupo": "A",
+    "izq": [
+     7
+    ],
+    "mesa": 2,
+    "mesa_grupo": 2,
+    "p_dcha": 0,
+    "p_izq": 1,
+    "t_dcha": 200,
+    "t_izq": 300
+   },
+   {
+    "ausentes": [],
+    "dcha": [
+     6
+    ],
+    "estado": "jugada",
+    "grupo": "A",
+    "izq": [
+     9
+    ],
+    "mesa": 3,
+    "mesa_grupo": 3,
+    "p_dcha": 0,
+    "p_izq": 1,
+    "t_dcha": 200,
+    "t_izq": 300
+   },
+   {
+    "ausentes": [],
+    "dcha": [
+     4
+    ],
+    "estado": "jugada",
+    "grupo": "A",
+    "izq": [
+     5
+    ],
+    "mesa": 4,
+    "mesa_grupo": 4,
+    "p_dcha": 0,
+    "p_izq": 1,
+    "t_dcha": 200,
+    "t_izq": 300
+   },
+   {
+    "ausentes": [],
+    "dcha": [
+     10
+    ],
+    "estado": "jugada",
+    "grupo": "A",
+    "izq": [
+     12
+    ],
+    "mesa": 5,
+    "mesa_grupo": 5,
+    "p_dcha": 0,
+    "p_izq": 1,
+    "t_dcha": 200,
+    "t_izq": 300
+   },
+   {
+    "ausentes": [],
+    "dcha": [
+     8
+    ],
+    "estado": "jugada",
+    "grupo": "A",
+    "izq": [
+     1
+    ],
+    "mesa": 6,
+    "mesa_grupo": 6,
+    "p_dcha": 0,
+    "p_izq": 1,
+    "t_dcha": 200,
+    "t_izq": 300
+   }
+  ],
+  "jornada": {
+   "completa": true,
+   "emparejamiento": null,
+   "mesas_pendientes": 0,
+   "numero": 3,
+   "plazo_desde": null,
+   "plazo_hasta": null,
+   "sin_sortear": false,
+   "sorteo": null
+  },
+  "participantes": [
+   {
+    "corto": "Pareja 1",
+    "grupo": "A",
+    "id": 1,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 2",
+    "grupo": "A",
+    "id": 2,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 3",
+    "grupo": "A",
+    "id": 3,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 4",
+    "grupo": "A",
+    "id": 4,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 5",
+    "grupo": "A",
+    "id": 5,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 6",
+    "grupo": "A",
+    "id": 6,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 7",
+    "grupo": "A",
+    "id": 7,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 8",
+    "grupo": "A",
+    "id": 8,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 9",
+    "grupo": "A",
+    "id": 9,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 10",
+    "grupo": "A",
+    "id": 10,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 11",
+    "grupo": "A",
+    "id": 11,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pareja 12",
+    "grupo": "A",
+    "id": 12,
+    "j1_apellido1": null,
+    "j1_nombre": null,
+    "j2_apellido1": null,
+    "j2_nombre": null,
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   }
+  ],
+  "publicado": "2027-01-01T00:00:00Z",
+  "sustituciones": [],
+  "torneo": {
+   "contacto": "Jesús Eduardo Elián C.",
+   "criterios": [],
+   "estado": "terminado",
+   "fecha": "2026-10-12",
+   "hay_b": false,
+   "id": "torneo-de-ejemplo-2026-10-12",
+   "jornada_b": null,
+   "lugar": null,
+   "n_b": null,
+   "n_jornadas": 3,
+   "n_participantes": 12,
+   "nombre": "Torneo de Ejemplo",
+   "normativa_url": null,
+   "organizador": null,
+   "puntos_ausencia": null,
+   "tantos_meta": null,
+   "temporada": null,
+   "tipo": "parejas"
+  },
+  "version": "1.0"
+ },
+ "publica": "Se publicará INCOMPLETO: 12 parejas saldrán como «Pareja N», sin códigos de persona ni bloque para el ranking, con la ronda 3 como clasificación final (si el torneo sigue, márcalo «en juego»).",
+ "vals": []
+}
