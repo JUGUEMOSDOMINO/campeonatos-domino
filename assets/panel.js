@@ -37,7 +37,7 @@
     let cliente = null, modelo = null, kEnv = null, actual = null, t = null;
     let ocupado = false;
     // Lo que comparte con assets/jornadas.js (la jornada): el campeonato elegido, el cliente del intermediario, la lista de jugadores con sus sellos y el cuadro de confirmación.
-    const ctx = { det, get t() { return t; }, get actual() { return actual; }, get kEnv() { return kEnv; }, get cliente() { return cliente; }, modelo: () => modelo, confirmar };
+    const ctx = { det, get t() { return t; }, get actual() { return actual; }, set actual(v) { actual = v; }, get kEnv() { return kEnv; }, get cliente() { return cliente; }, modelo: () => modelo, confirmar };
     const avisar = (detalle) => raiz.document.dispatchEvent(new CustomEvent('panel-campeonato', { detail: detalle }));
 
     const estado = (id, txt, malo) => { const e = $(id); e.textContent = txt || ''; e.classList.toggle('malo', !!malo); };
