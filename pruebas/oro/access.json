@@ -1,0 +1,222 @@
+{
+ "bloque": "A\t1\t9001\tAna Roig Mas\t9002\tPau Vidal Soler\t\t\t\t\t\t\nA\t2\t9003\tMarta Puig\tNO\tToni Serra Vila\t\t\t\t\t\t\nA\t3\tNO\tRosa Mas Gil\t9005\tVicent Vila Pons\t\t\t\t\t\t\nA\t4\tNO\tXXX XXX\tNO\tZZZ ZZZ\t\t\t\t\t\t\nB\t1\t9006\tNuria Pons\t9007\tAlbert Mora\t\t\t\t\t\t\nB\t2\tNO\tElena Roca\tNO\tHugo Sanz Vila\t\t\t\t\t\t",
+ "json": {
+  "clasificacion": [
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 1500,
+    "gan": 6,
+    "grupo": "A",
+    "id": 5,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 1,
+    "tc": 600,
+    "tf": 2100
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -2100,
+    "gan": 5,
+    "grupo": "A",
+    "id": 3,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 2,
+    "tc": 4094,
+    "tf": 1994
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 12,
+    "gan": 4,
+    "grupo": "A",
+    "id": 7,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 3,
+    "tc": 1188,
+    "tf": 1200
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -2100,
+    "gan": 0,
+    "grupo": "A",
+    "id": 43,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 4,
+    "tc": 2100,
+    "tf": 0
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 480,
+    "gan": 3,
+    "grupo": "B",
+    "id": 12,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 1,
+    "tc": 420,
+    "tf": 900
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -5,
+    "gan": 2,
+    "grupo": "B",
+    "id": 14,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 2,
+    "tc": 705,
+    "tf": 700
+   }
+  ],
+  "emparejamientos": [],
+  "jornada": {
+   "completa": true,
+   "emparejamiento": null,
+   "mesas_pendientes": 0,
+   "numero": 7,
+   "plazo_desde": null,
+   "plazo_hasta": null,
+   "sin_sortear": false,
+   "sorteo": null
+  },
+  "participantes": [
+   {
+    "corto": "Puig-Vila",
+    "grupo": "A",
+    "id": 3,
+    "j1_apellido1": "Puig",
+    "j1_nombre": "Marta",
+    "j2_apellido1": "Vila",
+    "j2_nombre": "Toni Serra",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Mas-Soler",
+    "grupo": "A",
+    "id": 5,
+    "j1_apellido1": "Mas",
+    "j1_nombre": "Ana Roig",
+    "j2_apellido1": "Soler",
+    "j2_nombre": "Pau Vidal",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Gil-Pons",
+    "grupo": "A",
+    "id": 7,
+    "j1_apellido1": "Gil",
+    "j1_nombre": "Rosa Mas",
+    "j2_apellido1": "Pons",
+    "j2_nombre": "Vicent Vila",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Pons-Mora",
+    "grupo": "B",
+    "id": 12,
+    "j1_apellido1": "Pons",
+    "j1_nombre": "Nuria",
+    "j2_apellido1": "Mora",
+    "j2_nombre": "Albert",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Roca-Vila",
+    "grupo": "B",
+    "id": 14,
+    "j1_apellido1": "Roca",
+    "j1_nombre": "Elena",
+    "j2_apellido1": "Vila",
+    "j2_nombre": "Hugo Sanz",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "XXX-ZZZ",
+    "grupo": "A",
+    "id": 43,
+    "j1_apellido1": "XXX",
+    "j1_nombre": "XXX",
+    "j2_apellido1": "ZZZ",
+    "j2_nombre": "ZZZ",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   }
+  ],
+  "publicado": "2027-01-01T00:00:00Z",
+  "sustituciones": [],
+  "torneo": {
+   "contacto": "Jesús Eduardo Elián C.",
+   "criterios": [],
+   "estado": "terminado",
+   "fecha": "2026-10-12",
+   "hay_b": true,
+   "id": "torneo-de-ejemplo-villa-inventada-2026-10-12",
+   "jornada_b": null,
+   "lugar": null,
+   "n_b": 2,
+   "n_jornadas": 7,
+   "n_participantes": 6,
+   "nombre": "Torneo de Ejemplo - Villa Inventada",
+   "normativa_url": null,
+   "organizador": null,
+   "puntos_ausencia": null,
+   "tantos_meta": null,
+   "temporada": null,
+   "tipo": "parejas"
+  },
+  "version": "1.0"
+ },
+ "vals": [
+  [
+   "P05",
+   "avisa",
+   "El archivo no dice cuántas partidas hubo. Se toman 7: las que suman ganadas y perdidas en el grupo A."
+  ],
+  [
+   "P02",
+   "avisa",
+   "Hay una pareja de relleno («XXX XXX - ZZZ ZZZ», el descanso cuando el número de parejas es impar). Cuenta como una pareja más: va la última del grupo A, sin puntos, y el grupo B empieza después."
+  ],
+  [
+   "P03",
+   "avisa",
+   "En el grupo B cada pareja jugó 3 partidas y el campeonato tuvo 7. Si no es lo que esperabas, mira el archivo."
+  ]
+ ]
+}

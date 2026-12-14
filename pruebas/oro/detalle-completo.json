@@ -1,0 +1,1503 @@
+{
+ "partidas": [
+  {
+   "bloque": "A\t1\t9003\tCino Comar\t9004\tDino Domar\t\t\t\t\t\t\nA\t2\t9017\tQino Qomar\t9018\tRino Romar\t\t\t\t\t\t\nA\t3\t9005\tEino Eomar\t9006\tFino Fomar\t\t\t\t\t\t\nA\t4\t9013\tMino Momar\t9014\tNino Nomar\t\t\t\t\t\t\nA\t5\t9021\tUino Uomar\t9022\tVino Vomar\t\t\t\t\t\t\nA\t6\t9009\tIino Iomar\t9010\tJino Jomar\t\t\t\t\t\t\nA\t7\t9011\tKino Komar\t9012\tLino Lomar\t\t\t\t\t\t\nA\t8\t9023\tWino Womar\t9024\tXino Xomar\t\t\t\t\t\t\nA\t9\t9015\tOino Oomar\t9016\tPino Pomar\t\t\t\t\t\t\nA\t10\t9007\tGino Gomar\t9008\tHino Homar\t\t\t\t\t\t\nA\t11\t9001\tAino Aomar\t9002\tBino Bomar\t\t\t\t\t\t\nA\t12\t9019\tSino Somar\t9020\tTino Tomar\t\t\t\t\t\t",
+   "json": {
+    "clasificacion": [
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 200,
+      "gan": 1,
+      "grupo": "A",
+      "id": 2,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 1,
+      "tc": 100,
+      "tf": 300
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 200,
+      "gan": 1,
+      "grupo": "A",
+      "id": 9,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 2,
+      "tc": 100,
+      "tf": 300
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 200,
+      "gan": 1,
+      "grupo": "A",
+      "id": 3,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 3,
+      "tc": 100,
+      "tf": 300
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 50,
+      "gan": 1,
+      "grupo": "A",
+      "id": 7,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 4,
+      "tc": 250,
+      "tf": 300
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 50,
+      "gan": 1,
+      "grupo": "A",
+      "id": 11,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 5,
+      "tc": 250,
+      "tf": 300
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 50,
+      "gan": 1,
+      "grupo": "A",
+      "id": 5,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 6,
+      "tc": 250,
+      "tf": 300
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -50,
+      "gan": 0,
+      "grupo": "A",
+      "id": 6,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 7,
+      "tc": 300,
+      "tf": 250
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -50,
+      "gan": 0,
+      "grupo": "A",
+      "id": 12,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 8,
+      "tc": 300,
+      "tf": 250
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -50,
+      "gan": 0,
+      "grupo": "A",
+      "id": 8,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 9,
+      "tc": 300,
+      "tf": 250
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -200,
+      "gan": 0,
+      "grupo": "A",
+      "id": 4,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 10,
+      "tc": 300,
+      "tf": 100
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -200,
+      "gan": 0,
+      "grupo": "A",
+      "id": 1,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 11,
+      "tc": 300,
+      "tf": 100
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -200,
+      "gan": 0,
+      "grupo": "A",
+      "id": 10,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 12,
+      "tc": 300,
+      "tf": 100
+     }
+    ],
+    "emparejamientos": [
+     {
+      "ausentes": [],
+      "dcha": [
+       2
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       1
+      ],
+      "mesa": 1,
+      "mesa_grupo": 1,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 300,
+      "t_izq": 100
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       4
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       3
+      ],
+      "mesa": 2,
+      "mesa_grupo": 2,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 100,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       6
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       5
+      ],
+      "mesa": 3,
+      "mesa_grupo": 3,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 250,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       8
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       7
+      ],
+      "mesa": 4,
+      "mesa_grupo": 4,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 250,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       10
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       9
+      ],
+      "mesa": 5,
+      "mesa_grupo": 5,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 100,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       12
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       11
+      ],
+      "mesa": 6,
+      "mesa_grupo": 6,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 250,
+      "t_izq": 300
+     }
+    ],
+    "jornada": {
+     "completa": true,
+     "emparejamiento": null,
+     "mesas_pendientes": 0,
+     "numero": 1,
+     "plazo_desde": null,
+     "plazo_hasta": null,
+     "sin_sortear": false,
+     "sorteo": null
+    },
+    "participantes": [
+     {
+      "corto": "Aomar-Bomar",
+      "grupo": "A",
+      "id": 1,
+      "j1_apellido1": "Aomar",
+      "j1_licencia": 9001,
+      "j1_nombre": "Aino",
+      "j2_apellido1": "Bomar",
+      "j2_licencia": 9002,
+      "j2_nombre": "Bino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Comar-Domar",
+      "grupo": "A",
+      "id": 2,
+      "j1_apellido1": "Comar",
+      "j1_licencia": 9003,
+      "j1_nombre": "Cino",
+      "j2_apellido1": "Domar",
+      "j2_licencia": 9004,
+      "j2_nombre": "Dino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Eomar-Fomar",
+      "grupo": "A",
+      "id": 3,
+      "j1_apellido1": "Eomar",
+      "j1_licencia": 9005,
+      "j1_nombre": "Eino",
+      "j2_apellido1": "Fomar",
+      "j2_licencia": 9006,
+      "j2_nombre": "Fino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Gomar-Homar",
+      "grupo": "A",
+      "id": 4,
+      "j1_apellido1": "Gomar",
+      "j1_licencia": 9007,
+      "j1_nombre": "Gino",
+      "j2_apellido1": "Homar",
+      "j2_licencia": 9008,
+      "j2_nombre": "Hino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Iomar-Jomar",
+      "grupo": "A",
+      "id": 5,
+      "j1_apellido1": "Iomar",
+      "j1_licencia": 9009,
+      "j1_nombre": "Iino",
+      "j2_apellido1": "Jomar",
+      "j2_licencia": 9010,
+      "j2_nombre": "Jino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Komar-Lomar",
+      "grupo": "A",
+      "id": 6,
+      "j1_apellido1": "Komar",
+      "j1_licencia": 9011,
+      "j1_nombre": "Kino",
+      "j2_apellido1": "Lomar",
+      "j2_licencia": 9012,
+      "j2_nombre": "Lino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Momar-Nomar",
+      "grupo": "A",
+      "id": 7,
+      "j1_apellido1": "Momar",
+      "j1_licencia": 9013,
+      "j1_nombre": "Mino",
+      "j2_apellido1": "Nomar",
+      "j2_licencia": 9014,
+      "j2_nombre": "Nino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Oomar-Pomar",
+      "grupo": "A",
+      "id": 8,
+      "j1_apellido1": "Oomar",
+      "j1_licencia": 9015,
+      "j1_nombre": "Oino",
+      "j2_apellido1": "Pomar",
+      "j2_licencia": 9016,
+      "j2_nombre": "Pino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Qomar-Romar",
+      "grupo": "A",
+      "id": 9,
+      "j1_apellido1": "Qomar",
+      "j1_licencia": 9017,
+      "j1_nombre": "Qino",
+      "j2_apellido1": "Romar",
+      "j2_licencia": 9018,
+      "j2_nombre": "Rino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Somar-Tomar",
+      "grupo": "A",
+      "id": 10,
+      "j1_apellido1": "Somar",
+      "j1_licencia": 9019,
+      "j1_nombre": "Sino",
+      "j2_apellido1": "Tomar",
+      "j2_licencia": 9020,
+      "j2_nombre": "Tino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Uomar-Vomar",
+      "grupo": "A",
+      "id": 11,
+      "j1_apellido1": "Uomar",
+      "j1_licencia": 9021,
+      "j1_nombre": "Uino",
+      "j2_apellido1": "Vomar",
+      "j2_licencia": 9022,
+      "j2_nombre": "Vino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Womar-Xomar",
+      "grupo": "A",
+      "id": 12,
+      "j1_apellido1": "Womar",
+      "j1_licencia": 9023,
+      "j1_nombre": "Wino",
+      "j2_apellido1": "Xomar",
+      "j2_licencia": 9024,
+      "j2_nombre": "Xino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     }
+    ],
+    "publicado": "2027-01-01T00:00:00Z",
+    "sustituciones": [],
+    "torneo": {
+     "contacto": "Jesús Eduardo Elián C.",
+     "criterios": [],
+     "estado": "terminado",
+     "fecha": "2026-10-12",
+     "hay_b": false,
+     "id": "torneo-de-ejemplo-2026-10-12",
+     "jornada_b": null,
+     "lugar": null,
+     "n_b": null,
+     "n_jornadas": 1,
+     "n_participantes": 12,
+     "nombre": "Torneo de Ejemplo",
+     "normativa_url": null,
+     "organizador": null,
+     "puntos_ausencia": null,
+     "tantos_meta": null,
+     "temporada": null,
+     "tipo": "parejas"
+    },
+    "version": "1.2"
+   },
+   "k": 1,
+   "vals": []
+  },
+  {
+   "bloque": "A\t1\t9003\tCino Comar\t9004\tDino Domar\t\t\t\t\t\t\nA\t2\t9021\tUino Uomar\t9022\tVino Vomar\t\t\t\t\t\t\nA\t3\t9013\tMino Momar\t9014\tNino Nomar\t\t\t\t\t\t\nA\t4\t9005\tEino Eomar\t9006\tFino Fomar\t\t\t\t\t\t\nA\t5\t9011\tKino Komar\t9012\tLino Lomar\t\t\t\t\t\t\nA\t6\t9017\tQino Qomar\t9018\tRino Romar\t\t\t\t\t\t\nA\t7\t9009\tIino Iomar\t9010\tJino Jomar\t\t\t\t\t\t\nA\t8\t9007\tGino Gomar\t9008\tHino Homar\t\t\t\t\t\t\nA\t9\t9019\tSino Somar\t9020\tTino Tomar\t\t\t\t\t\t\nA\t10\t9023\tWino Womar\t9024\tXino Xomar\t\t\t\t\t\t\nA\t11\t9015\tOino Oomar\t9016\tPino Pomar\t\t\t\t\t\t\nA\t12\t9001\tAino Aomar\t9002\tBino Bomar\t\t\t\t\t\t",
+   "json": {
+    "clasificacion": [
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 300,
+      "gan": 2,
+      "grupo": "A",
+      "id": 2,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 1,
+      "tc": 300,
+      "tf": 600
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 100,
+      "gan": 2,
+      "grupo": "A",
+      "id": 11,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 2,
+      "tc": 500,
+      "tf": 600
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 90,
+      "gan": 2,
+      "grupo": "A",
+      "id": 7,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 3,
+      "tc": 450,
+      "tf": 540
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 160,
+      "gan": 1,
+      "grupo": "A",
+      "id": 3,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 4,
+      "tc": 340,
+      "tf": 500
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 100,
+      "gan": 1,
+      "grupo": "A",
+      "id": 6,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 5,
+      "tc": 450,
+      "tf": 550
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 100,
+      "gan": 1,
+      "grupo": "A",
+      "id": 9,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 6,
+      "tc": 400,
+      "tf": 500
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 0,
+      "gan": 1,
+      "grupo": "A",
+      "id": 5,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 7,
+      "tc": 550,
+      "tf": 550
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 0,
+      "gan": 1,
+      "grupo": "A",
+      "id": 4,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 8,
+      "tc": 400,
+      "tf": 400
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -100,
+      "gan": 1,
+      "grupo": "A",
+      "id": 10,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 9,
+      "tc": 500,
+      "tf": 400
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -200,
+      "gan": 0,
+      "grupo": "A",
+      "id": 12,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 10,
+      "tc": 600,
+      "tf": 400
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -250,
+      "gan": 0,
+      "grupo": "A",
+      "id": 8,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 11,
+      "tc": 600,
+      "tf": 350
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -300,
+      "gan": 0,
+      "grupo": "A",
+      "id": 1,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 12,
+      "tc": 600,
+      "tf": 300
+     }
+    ],
+    "emparejamientos": [
+     {
+      "ausentes": [],
+      "dcha": [
+       9
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       2
+      ],
+      "mesa": 1,
+      "mesa_grupo": 1,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 200,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       7
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       3
+      ],
+      "mesa": 2,
+      "mesa_grupo": 2,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 240,
+      "t_izq": 200
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       5
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       11
+      ],
+      "mesa": 3,
+      "mesa_grupo": 3,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 250,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       12
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       6
+      ],
+      "mesa": 4,
+      "mesa_grupo": 4,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 150,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       4
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       8
+      ],
+      "mesa": 5,
+      "mesa_grupo": 5,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 300,
+      "t_izq": 100
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       10
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       1
+      ],
+      "mesa": 6,
+      "mesa_grupo": 6,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 300,
+      "t_izq": 200
+     }
+    ],
+    "jornada": {
+     "completa": true,
+     "emparejamiento": null,
+     "mesas_pendientes": 0,
+     "numero": 2,
+     "plazo_desde": null,
+     "plazo_hasta": null,
+     "sin_sortear": false,
+     "sorteo": null
+    },
+    "participantes": [
+     {
+      "corto": "Aomar-Bomar",
+      "grupo": "A",
+      "id": 1,
+      "j1_apellido1": "Aomar",
+      "j1_licencia": 9001,
+      "j1_nombre": "Aino",
+      "j2_apellido1": "Bomar",
+      "j2_licencia": 9002,
+      "j2_nombre": "Bino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Comar-Domar",
+      "grupo": "A",
+      "id": 2,
+      "j1_apellido1": "Comar",
+      "j1_licencia": 9003,
+      "j1_nombre": "Cino",
+      "j2_apellido1": "Domar",
+      "j2_licencia": 9004,
+      "j2_nombre": "Dino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Eomar-Fomar",
+      "grupo": "A",
+      "id": 3,
+      "j1_apellido1": "Eomar",
+      "j1_licencia": 9005,
+      "j1_nombre": "Eino",
+      "j2_apellido1": "Fomar",
+      "j2_licencia": 9006,
+      "j2_nombre": "Fino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Gomar-Homar",
+      "grupo": "A",
+      "id": 4,
+      "j1_apellido1": "Gomar",
+      "j1_licencia": 9007,
+      "j1_nombre": "Gino",
+      "j2_apellido1": "Homar",
+      "j2_licencia": 9008,
+      "j2_nombre": "Hino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Iomar-Jomar",
+      "grupo": "A",
+      "id": 5,
+      "j1_apellido1": "Iomar",
+      "j1_licencia": 9009,
+      "j1_nombre": "Iino",
+      "j2_apellido1": "Jomar",
+      "j2_licencia": 9010,
+      "j2_nombre": "Jino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Komar-Lomar",
+      "grupo": "A",
+      "id": 6,
+      "j1_apellido1": "Komar",
+      "j1_licencia": 9011,
+      "j1_nombre": "Kino",
+      "j2_apellido1": "Lomar",
+      "j2_licencia": 9012,
+      "j2_nombre": "Lino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Momar-Nomar",
+      "grupo": "A",
+      "id": 7,
+      "j1_apellido1": "Momar",
+      "j1_licencia": 9013,
+      "j1_nombre": "Mino",
+      "j2_apellido1": "Nomar",
+      "j2_licencia": 9014,
+      "j2_nombre": "Nino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Oomar-Pomar",
+      "grupo": "A",
+      "id": 8,
+      "j1_apellido1": "Oomar",
+      "j1_licencia": 9015,
+      "j1_nombre": "Oino",
+      "j2_apellido1": "Pomar",
+      "j2_licencia": 9016,
+      "j2_nombre": "Pino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Qomar-Romar",
+      "grupo": "A",
+      "id": 9,
+      "j1_apellido1": "Qomar",
+      "j1_licencia": 9017,
+      "j1_nombre": "Qino",
+      "j2_apellido1": "Romar",
+      "j2_licencia": 9018,
+      "j2_nombre": "Rino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Somar-Tomar",
+      "grupo": "A",
+      "id": 10,
+      "j1_apellido1": "Somar",
+      "j1_licencia": 9019,
+      "j1_nombre": "Sino",
+      "j2_apellido1": "Tomar",
+      "j2_licencia": 9020,
+      "j2_nombre": "Tino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Uomar-Vomar",
+      "grupo": "A",
+      "id": 11,
+      "j1_apellido1": "Uomar",
+      "j1_licencia": 9021,
+      "j1_nombre": "Uino",
+      "j2_apellido1": "Vomar",
+      "j2_licencia": 9022,
+      "j2_nombre": "Vino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Womar-Xomar",
+      "grupo": "A",
+      "id": 12,
+      "j1_apellido1": "Womar",
+      "j1_licencia": 9023,
+      "j1_nombre": "Wino",
+      "j2_apellido1": "Xomar",
+      "j2_licencia": 9024,
+      "j2_nombre": "Xino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     }
+    ],
+    "publicado": "2027-01-01T00:00:00Z",
+    "sustituciones": [],
+    "torneo": {
+     "contacto": "Jesús Eduardo Elián C.",
+     "criterios": [],
+     "estado": "terminado",
+     "fecha": "2026-10-12",
+     "hay_b": false,
+     "id": "torneo-de-ejemplo-2026-10-12",
+     "jornada_b": null,
+     "lugar": null,
+     "n_b": null,
+     "n_jornadas": 2,
+     "n_participantes": 12,
+     "nombre": "Torneo de Ejemplo",
+     "normativa_url": null,
+     "organizador": null,
+     "puntos_ausencia": null,
+     "tantos_meta": null,
+     "temporada": null,
+     "tipo": "parejas"
+    },
+    "version": "1.2"
+   },
+   "k": 2,
+   "vals": []
+  },
+  {
+   "bloque": "A\t1\t9021\tUino Uomar\t9022\tVino Vomar\t\t\t\t\t\t\nA\t2\t9013\tMino Momar\t9014\tNino Nomar\t\t\t\t\t\t\nA\t3\t9003\tCino Comar\t9004\tDino Domar\t\t\t\t\t\t\nA\t4\t9017\tQino Qomar\t9018\tRino Romar\t\t\t\t\t\t\nA\t5\t9009\tIino Iomar\t9010\tJino Jomar\t\t\t\t\t\t\nA\t6\t9005\tEino Eomar\t9006\tFino Fomar\t\t\t\t\t\t\nA\t7\t9011\tKino Komar\t9012\tLino Lomar\t\t\t\t\t\t\nA\t8\t9023\tWino Womar\t9024\tXino Xomar\t\t\t\t\t\t\nA\t9\t9007\tGino Gomar\t9008\tHino Homar\t\t\t\t\t\t\nA\t10\t9001\tAino Aomar\t9002\tBino Bomar\t\t\t\t\t\t\nA\t11\t9019\tSino Somar\t9020\tTino Tomar\t\t\t\t\t\t\nA\t12\t9015\tOino Oomar\t9016\tPino Pomar\t\t\t\t\t\t",
+   "json": {
+    "clasificacion": [
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 200,
+      "gan": 3,
+      "grupo": "A",
+      "id": 11,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 1,
+      "tc": 700,
+      "tf": 900
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 190,
+      "gan": 3,
+      "grupo": "A",
+      "id": 7,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 2,
+      "tc": 650,
+      "tf": 840
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 200,
+      "gan": 2,
+      "grupo": "A",
+      "id": 2,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 3,
+      "tc": 600,
+      "tf": 800
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 200,
+      "gan": 2,
+      "grupo": "A",
+      "id": 9,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 4,
+      "tc": 600,
+      "tf": 800
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 100,
+      "gan": 2,
+      "grupo": "A",
+      "id": 5,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 5,
+      "tc": 750,
+      "tf": 850
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 60,
+      "gan": 1,
+      "grupo": "A",
+      "id": 3,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 6,
+      "tc": 640,
+      "tf": 700
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": 0,
+      "gan": 1,
+      "grupo": "A",
+      "id": 6,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 7,
+      "tc": 750,
+      "tf": 750
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -100,
+      "gan": 1,
+      "grupo": "A",
+      "id": 12,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 8,
+      "tc": 800,
+      "tf": 700
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -100,
+      "gan": 1,
+      "grupo": "A",
+      "id": 4,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 9,
+      "tc": 700,
+      "tf": 600
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -200,
+      "gan": 1,
+      "grupo": "A",
+      "id": 1,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 10,
+      "tc": 800,
+      "tf": 600
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -200,
+      "gan": 1,
+      "grupo": "A",
+      "id": 10,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 11,
+      "tc": 800,
+      "tf": 600
+     },
+     {
+      "desempate": null,
+      "dp": null,
+      "dt": -350,
+      "gan": 0,
+      "grupo": "A",
+      "id": 8,
+      "jug": null,
+      "pendiente": false,
+      "pg": null,
+      "pp": null,
+      "puesto": 12,
+      "tc": 900,
+      "tf": 550
+     }
+    ],
+    "emparejamientos": [
+     {
+      "ausentes": [],
+      "dcha": [
+       11
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       2
+      ],
+      "mesa": 1,
+      "mesa_grupo": 1,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 300,
+      "t_izq": 200
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       3
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       7
+      ],
+      "mesa": 2,
+      "mesa_grupo": 2,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 200,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       9
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       6
+      ],
+      "mesa": 3,
+      "mesa_grupo": 3,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 300,
+      "t_izq": 200
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       4
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       5
+      ],
+      "mesa": 4,
+      "mesa_grupo": 4,
+      "p_dcha": 0,
+      "p_izq": 1,
+      "t_dcha": 200,
+      "t_izq": 300
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       12
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       10
+      ],
+      "mesa": 5,
+      "mesa_grupo": 5,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 300,
+      "t_izq": 200
+     },
+     {
+      "ausentes": [],
+      "dcha": [
+       1
+      ],
+      "estado": "jugada",
+      "grupo": "A",
+      "izq": [
+       8
+      ],
+      "mesa": 6,
+      "mesa_grupo": 6,
+      "p_dcha": 1,
+      "p_izq": 0,
+      "t_dcha": 300,
+      "t_izq": 200
+     }
+    ],
+    "jornada": {
+     "completa": true,
+     "emparejamiento": null,
+     "mesas_pendientes": 0,
+     "numero": 3,
+     "plazo_desde": null,
+     "plazo_hasta": null,
+     "sin_sortear": false,
+     "sorteo": null
+    },
+    "participantes": [
+     {
+      "corto": "Aomar-Bomar",
+      "grupo": "A",
+      "id": 1,
+      "j1_apellido1": "Aomar",
+      "j1_licencia": 9001,
+      "j1_nombre": "Aino",
+      "j2_apellido1": "Bomar",
+      "j2_licencia": 9002,
+      "j2_nombre": "Bino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Comar-Domar",
+      "grupo": "A",
+      "id": 2,
+      "j1_apellido1": "Comar",
+      "j1_licencia": 9003,
+      "j1_nombre": "Cino",
+      "j2_apellido1": "Domar",
+      "j2_licencia": 9004,
+      "j2_nombre": "Dino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Eomar-Fomar",
+      "grupo": "A",
+      "id": 3,
+      "j1_apellido1": "Eomar",
+      "j1_licencia": 9005,
+      "j1_nombre": "Eino",
+      "j2_apellido1": "Fomar",
+      "j2_licencia": 9006,
+      "j2_nombre": "Fino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Gomar-Homar",
+      "grupo": "A",
+      "id": 4,
+      "j1_apellido1": "Gomar",
+      "j1_licencia": 9007,
+      "j1_nombre": "Gino",
+      "j2_apellido1": "Homar",
+      "j2_licencia": 9008,
+      "j2_nombre": "Hino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Iomar-Jomar",
+      "grupo": "A",
+      "id": 5,
+      "j1_apellido1": "Iomar",
+      "j1_licencia": 9009,
+      "j1_nombre": "Iino",
+      "j2_apellido1": "Jomar",
+      "j2_licencia": 9010,
+      "j2_nombre": "Jino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Komar-Lomar",
+      "grupo": "A",
+      "id": 6,
+      "j1_apellido1": "Komar",
+      "j1_licencia": 9011,
+      "j1_nombre": "Kino",
+      "j2_apellido1": "Lomar",
+      "j2_licencia": 9012,
+      "j2_nombre": "Lino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Momar-Nomar",
+      "grupo": "A",
+      "id": 7,
+      "j1_apellido1": "Momar",
+      "j1_licencia": 9013,
+      "j1_nombre": "Mino",
+      "j2_apellido1": "Nomar",
+      "j2_licencia": 9014,
+      "j2_nombre": "Nino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Oomar-Pomar",
+      "grupo": "A",
+      "id": 8,
+      "j1_apellido1": "Oomar",
+      "j1_licencia": 9015,
+      "j1_nombre": "Oino",
+      "j2_apellido1": "Pomar",
+      "j2_licencia": 9016,
+      "j2_nombre": "Pino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Qomar-Romar",
+      "grupo": "A",
+      "id": 9,
+      "j1_apellido1": "Qomar",
+      "j1_licencia": 9017,
+      "j1_nombre": "Qino",
+      "j2_apellido1": "Romar",
+      "j2_licencia": 9018,
+      "j2_nombre": "Rino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Somar-Tomar",
+      "grupo": "A",
+      "id": 10,
+      "j1_apellido1": "Somar",
+      "j1_licencia": 9019,
+      "j1_nombre": "Sino",
+      "j2_apellido1": "Tomar",
+      "j2_licencia": 9020,
+      "j2_nombre": "Tino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Uomar-Vomar",
+      "grupo": "A",
+      "id": 11,
+      "j1_apellido1": "Uomar",
+      "j1_licencia": 9021,
+      "j1_nombre": "Uino",
+      "j2_apellido1": "Vomar",
+      "j2_licencia": 9022,
+      "j2_nombre": "Vino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     },
+     {
+      "corto": "Womar-Xomar",
+      "grupo": "A",
+      "id": 12,
+      "j1_apellido1": "Womar",
+      "j1_licencia": 9023,
+      "j1_nombre": "Wino",
+      "j2_apellido1": "Xomar",
+      "j2_licencia": 9024,
+      "j2_nombre": "Xino",
+      "ret": false,
+      "ret_desde": null,
+      "zona": null
+     }
+    ],
+    "publicado": "2027-01-01T00:00:00Z",
+    "sustituciones": [],
+    "torneo": {
+     "contacto": "Jesús Eduardo Elián C.",
+     "criterios": [],
+     "estado": "terminado",
+     "fecha": "2026-10-12",
+     "hay_b": false,
+     "id": "torneo-de-ejemplo-2026-10-12",
+     "jornada_b": null,
+     "lugar": null,
+     "n_b": null,
+     "n_jornadas": 3,
+     "n_participantes": 12,
+     "nombre": "Torneo de Ejemplo",
+     "normativa_url": null,
+     "organizador": null,
+     "puntos_ausencia": null,
+     "tantos_meta": null,
+     "temporada": null,
+     "tipo": "parejas"
+    },
+    "version": "1.2"
+   },
+   "k": 3,
+   "vals": []
+  }
+ ],
+ "textos": {
+  "descansos": [],
+  "hoja": "",
+  "notas": [
+   "1 encuentro acabó por tiempo (la ganadora no llega a 300)",
+   "Hay una pareja de rivales que se repite, y es correcto"
+  ],
+  "publicara": "Se publicará completo, con la partida 3 como final (si el torneo sigue, marca «sigue en juego»).",
+  "resumen": "Partidas 1 a 3 de «Torneo de Ejemplo», 12 parejas, con nombres y licencias."
+ },
+ "vals": []
+}

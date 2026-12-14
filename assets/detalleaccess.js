@@ -13,6 +13,7 @@
 
   const CA = typeof module !== 'undefined' && module.exports ? require('./clasifaccess.js') : raiz.ClasifAccess;
   const F = typeof module !== 'undefined' && module.exports ? require('./formato.js') : raiz.Formato;
+  const MO = typeof module !== 'undefined' && module.exports ? require('./modelo.js') : raiz.Modelo;
   const HOJA = 'TORNEO_DETALLES', HOJA_RESUMEN = 'PX_05_Clasificacion_Exportar', MAX_PARTIDAS = 16;
   const OBLIG = { fecha: 'DET_TORNEO', k: 'DET_PARTIDA', num: 'DET_PAREJA', mesa: 'DET_MESA', pf: 'DET_PUNTOSF', pc: 'DET_PUNTOSC', dif: 'DET_DIFERENCIA', g: 'DET_GANADAS',
     p: 'DET_PERDIDAS', ale: 'DET_ALEATORIO', pos: 'DET_POSICION' };
@@ -107,7 +108,7 @@
     const S = new Map();      // acumulado por pareja
     const jugadas = new Map();
     const enfrentadas = new Set();
-    const ordenar = () => [...S.values()].sort((a, b) => b.g - a.g || b.dif - a.dif || b.pf - a.pf || a.ale - b.ale || a.num - b.num);
+    const ordenar = () => [...S.values()].sort(MO.ordenar);
     for (const k of ks) {
       if (k > ultima) break;
       const vals = [], aviso = (cod, msg) => vals.push({ cod, gravedad: 'avisa', msg }), bloqueo = (cod, msg) => vals.push({ cod, gravedad: 'bloquea', msg });

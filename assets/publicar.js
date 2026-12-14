@@ -8,7 +8,7 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, NM = window.Nombres;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, MO = window.Modelo, NM = window.Nombres;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
@@ -1369,8 +1369,9 @@
     await seguirDetalle(d);
   }
   async function seguirDetalle(d) {
-    const items = d.partidas.map((p) => ({ key: String(p.k), k: p.k, nombre: E.orig.nombre, bytes: E.orig.bytes, rs: p.rs, fallos: [], extra: p.vals }));
-    await revisarResumen(null, items[items.length - 1].rs, items, { unaCopia: true, detalle: d });
+    const modelo = MO.desdeDetalle(d);      // el modelo común: de aquí sale el rs de cada partida
+    const items = d.partidas.map((p) => ({ key: String(p.k), k: p.k, nombre: E.orig.nombre, bytes: E.orig.bytes, rs: MO.aRs(modelo, p.k), fallos: [], extra: p.vals }));
+    await revisarResumen(null, items[items.length - 1].rs, items, { unaCopia: true, detalle: d, enModelo: true });
   }
 
   /* ---------- la Hoja de resumen de un organizador (assets/resumen.js) ---------- */
@@ -1382,8 +1383,12 @@
       E.modo = 'resumen';
       E.unaCopia = !!(opciones && opciones.unaCopia);                                  // el Excel de detalles de Access: un solo archivo para todas las partidas, una sola copia
       E.detalle = (opciones && opciones.detalle) || null;
-      E.rs = rs || RS.leer(wb);
+      // Todo lo que entra aquí pasa por el modelo común (assets/modelo.js): el mismo rs de antes, pero saliendo de él. Cada rs se traduce una sola vez, para que E.rs y el de su partida sigan siendo el mismo objeto.
+      const pasado = new Map(), alModelo = (r) => (!r || (opciones && opciones.enModelo) ? r : pasado.get(r) || (pasado.set(r, MO.aRs(MO.desdeRs(r))), pasado.get(r)));
+      E.rs = alModelo(rs || RS.leer(wb));
+      pasado.set(E.rs, E.rs);
       E.items = items || [{ key: String(numPartida(E.rs) || 'x0'), k: numPartida(E.rs), nombre: E.orig.nombre, bytes: E.orig.bytes, rs: E.rs, fallos: [] }];
+      for (const i of E.items) i.rs = alModelo(i.rs);
       for (const i of E.items) { i.copia = E.unaCopia ? i.nombre : nombreCopia(i.nombre, i.k); if (i.rs) i.finalElegido = i.rs.final !== false; }
       E.sel = new Set(E.items.filter((i) => i.rs && i.k).map((i) => i.key)); E.finalLote = null;
       E.confirmadasRs = new Set();
