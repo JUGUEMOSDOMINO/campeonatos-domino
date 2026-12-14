@@ -8,7 +8,7 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, MO = window.Modelo, DT = window.Detector, NM = window.Nombres;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, MO = window.Modelo, DT = window.Detector, LB = window.Libro, NM = window.Nombres;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
@@ -476,7 +476,9 @@
       }
       if (RS.es({ SheetNames: hojas })) return { tipo: 'hoja', wb: XLSX.read(bytes, { type: 'array', ...LEER }) };
       if (!hojas.includes('WEB')) {
-        const libro = XLSX.read(bytes, { type: 'array', ...LEER }), dt = DT.reconocer(libro, XLSX);      // una fila por mesa o por pareja y partida, con las columnas que sean (assets/detector.js)
+        const libro = XLSX.read(bytes, { type: 'array', ...LEER }), lb = LB.reconocer(libro, XLSX);      // varias hojas: la plantilla oficial o un libro con el detalle y las parejas por separado (assets/libro.js)
+        if (lb) return lb;
+        const dt = DT.reconocer(libro, XLSX);      // una fila por mesa o por pareja y partida, con las columnas que sean (assets/detector.js)
         if (dt) return { tipo: 'tabla', ...dt };
         const tabla = CC.tablaExcel(libro, XLSX); return tabla ? { tipo: 'columnas', tabla } : { tipo: 'otro' };
       }
@@ -511,6 +513,7 @@
     else if (r.tipo === 'access' || r.tipo === 'pdf') await formatoDeUno(r);
     else if (r.tipo === 'columnas') pedirColumnas(r.tabla);
     else if (r.tipo === 'tabla') pedirTabla(r);
+    else if (r.tipo === 'libro') pedirLibro(r);
     else if (r.tipo === 'extra') pedirExtra(r);
     else await ofrecerGuardar(r.tipo === 'error' ? `No he podido reconocerlo: ${r.motivo}` : r.motivo ? `No es un archivo que la mesa publique. ${r.motivo}` : 'No es un archivo que la mesa publique: no es un Excel de campeonato ni del ranking, ni una Hoja de resumen, ni lo que sale de Access, ni el PDF «Clasificación Partida».');
   }
@@ -647,6 +650,75 @@
     if (!x || !x.d || !x.d.partidas.length || x.d.lista.bloqueos.length) return;
     E.tipo = 'access';      // desde aquí, igual que el Excel de Access con todas las rondas
     E.tab = null;
+    await seguirDetalle(x.d);
+  }
+
+  /* ---------- Un libro de varias hojas (assets/libro.js): la plantilla oficial para torneos externos o un libro de otra mesa ---------- */
+  // La plantilla oficial se lee sin preguntar columnas. Solo se pregunta lo que de verdad es dudoso: un nombre de 4 palabras o más sin partículas (¿cuál es el nombre y cuáles los apellidos?)
+  // y lo que dos hojas dicen distinto. Nada de esto se guarda.
+  const textoPartes = (o) => `Nombre: ${o.nombre} · Apellido 1: ${o.apellido1}${o.apellido2 ? ' · Apellido 2: ' + o.apellido2 : ''}`;
+  function pedirLibro(r) {
+    E.modo = 'libro';
+    const x = E.lib = { an: r.an, datos: { nombre: '', fecha: '', lugar: '', organizador: '' }, partes: {}, decisiones: {}, d: null };
+    const pre = LB.leer(x.an, { archivo: E.orig.nombre });
+    if (pre.error) { poner($('#lectura'), el('div', { class: 'columnas', id: 'libro' }, el('h3', { class: 'subtitulo' }, 'Así he entendido el libro'), el('p', { class: 'nota caja bloquea', id: 'libro-error' }, pre.error), el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', id: 'libro-cancelar' }, 'Cancelar')))); $('#libro-cancelar').addEventListener('click', cancelarSubida); return; }
+    const dd = pre.modelo.datos;
+    Object.assign(x.datos, { nombre: dd.nombre || '', fecha: aFechaEs(dd.fecha), lugar: dd.lugar || '', organizador: dd.organizador || '' });
+    const campo = (k, id, rotulo, ayuda) => {
+      const inp = el('input', { type: 'text', id, value: x.datos[k], autocomplete: 'off', maxlength: k === 'fecha' ? 20 : 120 });
+      inp.addEventListener('input', () => { x.datos[k] = inp.value; actualizarLibro(); });
+      return el('div', { class: 'campo' }, el('label', { for: id }, rotulo), inp, ayuda ? el('span', { class: 'nota sin-margen' }, ayuda) : null);
+    };
+    const hojas = el('ul', { class: 'vals', id: 'libro-hojas' }, x.an.hojas.map((h) => el('li', { class: h.papel === 'otra' || h.papel === 'instrucciones' ? 'avisa' : 'ok' }, `«${h.hoja}»: ${h.texto}.`)));
+    // nombres dudosos: una sola lista, con «el resto igual»
+    const dudosos = pre.dudosos.map((d) => {
+      const sel = el('select', { id: `libro-nombre-${d.clave}` }, [el('option', { value: '' }, 'Elige cómo partirlo'), ...d.opciones.map((o, i) => el('option', { value: String(i) }, textoPartes(o)))]);
+      sel.addEventListener('change', () => { if (sel.value === '') delete x.partes[d.clave]; else x.partes[d.clave] = d.opciones[+sel.value].valor; actualizarLibro(); });
+      const igual = el('button', { type: 'button', class: 'boton sec', id: `libro-igual-${d.clave}` }, 'El resto igual');
+      igual.addEventListener('click', () => {
+        if (sel.value === '') return;
+        x.partes = LB.restoIgual(pre.dudosos, x.partes, d.clave);
+        for (const o of pre.dudosos) { const s2 = $(`#libro-nombre-${o.clave}`), i = x.partes[o.clave] ? o.opciones.findIndex((q) => String(q.valor) === String(x.partes[o.clave])) : -1; if (s2) s2.value = i >= 0 ? String(i) : ''; }
+        actualizarLibro();
+      });
+      return el('div', { class: 'campo' }, el('label', { for: `libro-nombre-${d.clave}` }, `Pareja ${d.num}, jugador ${d.j}: «${d.texto}»`), sel, igual);
+    });
+    const difs = pre.diferencias.map((f) => {
+      const sel = el('select', { id: `libro-dif-${f.clave.replace(':', '-')}` }, [el('option', { value: '' }, 'Elige cuál vale'), el('option', { value: 'a' }, `${f.a.fuente}: «${f.a.valor}»`), el('option', { value: 'b' }, `${f.b.fuente}: «${f.b.valor}»`)]);
+      sel.addEventListener('change', () => { if (sel.value === '') delete x.decisiones[f.clave]; else x.decisiones[f.clave] = sel.value; actualizarLibro(); });
+      return el('div', { class: 'campo' }, el('label', { for: sel.id }, `Pareja ${f.num}, ${f.rotulo}`), sel);
+    });
+    poner($('#lectura'), el('div', { class: 'columnas', id: 'libro' },
+      el('h3', { class: 'subtitulo' }, 'Así he entendido el libro'),
+      el('p', { class: 'nota' }, x.an.plantilla ? 'Es la plantilla oficial para torneos externos: está todo en su sitio. Mira que es lo que esperas y sigue. Esto no se guarda.'
+        : 'Es un libro con varias hojas: he unido lo que dice cada una por el número de pareja. Mira que es lo que esperas y sigue; si dos hojas no dicen lo mismo, elige cuál vale. Esto no se guarda.'),
+      hojas,
+      el('div', { class: 'asignar sep-12' }, campo('nombre', 'libro-nombre', 'Nombre del torneo'), campo('fecha', 'libro-fecha', 'Fecha del torneo', 'Como 12/03/2027.'), campo('lugar', 'libro-lugar', 'Lugar (opcional)'), campo('organizador', 'libro-organizador', 'Organizador (opcional)')),
+      dudosos.length ? el('div', { class: 'asignar sep-12', id: 'libro-dudosos' }, el('p', { class: 'nota sin-margen' }, el('b', null, 'Nombres que se pueden partir de varias maneras: '), 'di cuál es el nombre y cuáles los apellidos. Hasta entonces no se publica.'), dudosos) : null,
+      difs.length ? el('div', { class: 'asignar sep-12', id: 'libro-difs' }, el('p', { class: 'nota sin-margen' }, el('b', null, 'Las hojas no dicen lo mismo: ')), difs) : null,
+      el('div', { id: 'libro-vista', 'aria-live': 'polite' }),
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'libro-seguir', disabled: true }, 'Seguir con esto'), el('button', { type: 'button', class: 'boton sec', id: 'libro-cancelar' }, 'Cancelar'))));
+    $('#libro-seguir').addEventListener('click', () => Espera.tarea('libro', 'Preparando la publicación…', aceptarLibro));
+    $('#libro-cancelar').addEventListener('click', cancelarSubida);
+    actualizarLibro();
+  }
+  function actualizarLibro() {
+    const x = E.lib;
+    if (!x) return;
+    x.d = LB.leer(x.an, { archivo: E.orig.nombre, partes: x.partes, decisiones: x.decisiones, datos: { nombre: x.datos.nombre, fecha: aIsoEs(x.datos.fecha), lugar: x.datos.lugar, organizador: x.datos.organizador } });
+    const l = x.d.lista, li = (c, t) => el('li', { class: c }, t);
+    poner($('#libro-vista'),
+      el('p', { class: 'nota sin-margen' }, el('b', null, 'Hay: '), l.hay ? l.hay.replace(/^./, (c) => c.toUpperCase()) + '.' : 'nada que publicar todavía.'),
+      el('ul', { class: 'vals', id: 'libro-lista' }, [...l.bloqueos.map((b) => li('bloquea', b.msg)), ...l.avisos.map((a) => li('avisa', a.msg)),
+        ...l.faltan.map((f) => li(f.gravedad === 'avisa' ? 'avisa' : 'ok', 'Falta: ' + f.texto.replace(/^./, (c) => c.toLowerCase()) + '.')), ...(l.bloqueos.length || l.avisos.length || l.faltan.length ? [] : [li('ok', 'Todo en orden: no falta nada.')])]),
+      el('p', { class: 'nota', id: 'libro-publicara' }, l.publica));
+    $('#libro-seguir').disabled = !!l.bloqueos.length || !x.d.partidas.length;
+  }
+  async function aceptarLibro() {
+    const x = E.lib;
+    if (!x || !x.d || !x.d.partidas.length || x.d.lista.bloqueos.length) return;
+    E.tipo = 'access';      // desde aquí, igual que el Excel de Access con todas las rondas
+    E.lib = null;
     await seguirDetalle(x.d);
   }
 

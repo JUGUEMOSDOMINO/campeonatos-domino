@@ -17,6 +17,7 @@
   const CC = nodo ? require('./columnas.js') : raiz.Columnas;
 
   const MAX_FILAS = 3000, MAX_COLUMNAS = 40, MAX_PARTIDAS = 16, MIN_FILAS = 3;
+  const sinTilde = F.sinTilde;
   const limpia = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const norm = (t) => limpia(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9ºª°]+/g, ' ').trim();
   const vacia = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
@@ -24,7 +25,7 @@
   const lista = (a) => (a.length <= 6 ? a.join('; ') : a.slice(0, 6).join('; ') + '…');
 
   /* ---------- las tablas de un libro ---------- */
-  function tablas(libro, XLSX) {
+  function tablas(libro, XLSX, min) {
     const out = [];
     for (const hoja of libro.SheetNames || []) {
       const ws = libro.Sheets && libro.Sheets[hoja];
@@ -36,7 +37,7 @@
       if (h < 0) continue;
       const n = Math.max(...todas.slice(h).map((f) => f.length));
       const filas = todas.slice(h + 1).map((f, i) => ({ celdas: Array.from({ length: n }, (_, j) => (vacia(f[j]) ? '' : typeof f[j] === 'string' ? limpia(f[j]) : f[j])), n: h + i + 2 })).filter((f) => f.celdas.some((c) => c !== ''));
-      if (filas.length < MIN_FILAS) continue;
+      if (filas.length < (min || MIN_FILAS)) continue;
       out.push({ origen: 'excel', hoja, titulos: Array.from({ length: n }, (_, j) => limpia(todas[h][j])), filas });
     }
     return out;
@@ -171,6 +172,29 @@
     const cambian = [...porPareja.values()].filter((p) => p.cambia).map((p) => p.num);
     if (cambian.length) bloquea('T04', `Los nombres de ${cambian.length > 1 ? 'las parejas' : 'la pareja'} ${lista(cambian)} son distintos en sus filas.`);
 
+    // otras hojas del mismo libro (opc.parejas: lista de { num, n1, n2, l1, l2, pf, grupo, fila, hoja }): se une por número de pareja. Lo que una dice y la otra no se completa; si dicen cosas distintas, decide la mesa (opc.decisiones['num:campo'] = 'a' | 'b'); sin decidir, no se publica.
+    const diferencias = [], dec = opc.decisiones || {}, SEPARADOS = { n1: 'el jugador 1', n2: 'el jugador 2', l1: 'la licencia del jugador 1', l2: 'la licencia del jugador 2' };
+    if (opc.parejas) {
+      const otras = new Set(opc.parejas.map((e) => e.num)), sinPareja = [...porPareja.keys()].filter((q) => !otras.has(q)).sort((a, b) => a - b);
+      if (opc.completas && sinPareja.length) bloquea('T13', `${sinPareja.length > 1 ? 'Las parejas' : 'La pareja'} ${lista(sinPareja)} ${sinPareja.length > 1 ? 'salen' : 'sale'} en los resultados y no ${sinPareja.length > 1 ? 'están' : 'está'} en la hoja de parejas.`);
+      for (const e of opc.parejas) {
+        let p = porPareja.get(e.num);
+        if (!p) { porPareja.set(e.num, (p = { num: e.num, n1: '', n2: '', l1: '', l2: '', sorteo: '', pf: '', fila: e.fila, hoja: e.hoja, cambia: false })); }
+        const fuente = p.hoja || tabla.hoja;
+        for (const k of Object.keys(SEPARADOS)) {
+          if (vacia(e[k])) continue;
+          if (vacia(p[k])) { p[k] = e[k]; if (!p.hoja) { p.fila = e.fila; p.hoja = e.hoja; } continue; }
+          const igual = k[0] === 'n' ? sinTilde(p[k]) === sinTilde(e[k]) : licencia(p[k]) === licencia(e[k]);
+          if (igual) continue;
+          const clave = `${e.num}:${k}`;
+          if (dec[clave] === 'b') p[k] = e[k];
+          else if (dec[clave] !== 'a') diferencias.push({ clave, num: e.num, campo: k, rotulo: SEPARADOS[k], a: { fuente, valor: limpia(p[k]) }, b: { fuente: e.hoja, valor: limpia(e[k]) } });
+        }
+        for (const k of ['pf', 'grupo']) if (vacia(p[k]) && !vacia(e[k])) p[k] = e[k];
+      }
+      if (diferencias.length) bloquea('T30', `Las hojas no dicen lo mismo en ${diferencias.length} sitio${diferencias.length > 1 ? 's' : ''} (${lista(diferencias.map((d) => `pareja ${d.num}, ${d.rotulo}`))}). Elige cuál vale.`);
+    }
+
     // encuentros de cada ronda
     for (const [k, p] of partidas) {
       const enc = [];
@@ -205,20 +229,28 @@
     const conNombre = nums.map((q) => porPareja.get(q)).filter((p) => p.n1 && p.n2), textos = conNombre.flatMap((p) => [p.n1, p.n2]);
     const orden = opc.orden || (textos.length && textos.every((x) => x.includes(',')) ? 'apn' : 'n12');
     const fmt = F.completar(opc.fmt || { jugadores: { orden } });
-    const malNombre = [], malLic = [];
+    const malNombre = [], malLic = [], dudosos = [], partes = opc.partes || {};
     let hayLic = false;
     for (const q of nums) {
       const p = porPareja.get(q), con = !!p.n1 && !!p.n2, r = con ? F.pareja([p.n1, p.n2], fmt) : null;
       if (r && r.error) malNombre.push(`fila ${p.fila}: ${r.error}`);
+      if (r && !r.error && opc.plantilla) {      // plantilla oficial: un nombre de 4 palabras o más sin partículas no se parte solo
+        [p.n1, p.n2].forEach((texto, j) => {
+          const clave = `${q}-${j + 1}`;
+          if (partes[clave]) { r.jug = r.jug || []; r.jug[j] = F.partirN12(texto, partes[clave]); r.nombres[j] = r.jug[j].completo; }
+          else if (F.dudosoN12(texto)) dudosos.push({ clave, num: q, j: j + 1, texto: limpia(texto), opciones: F.opcionesN12(texto).map((o) => ({ valor: o, ...F.partirN12(texto, o) })) });
+        });
+      }
       const nombres = con && r && !r.error ? r.nombres : null, ls = [licencia(p.l1), licencia(p.l2)];
       if (ls.some((l) => l === null)) malLic.push(`fila ${p.fila}`);
       const lic = (i) => (nombres && typeof ls[i] === 'number' ? ls[i] : 'NO');
       if (nombres && (typeof ls[0] === 'number' || typeof ls[1] === 'number')) hayLic = true;
-      t.parejas.push({ _donde: `fila ${p.fila}`, _ref: p.fila, _hoja: tabla.hoja, num: q, pareja: nombres ? nombres.join(' - ') : `Pareja ${q}`, nombres, ...(nombres && r.jug ? { jug: r.jug } : {}), ...(nombres ? {} : { sinNombre: true }), zona: null,
+      t.parejas.push({ _donde: `fila ${p.fila}`, _ref: p.fila, _hoja: p.hoja || tabla.hoja, num: q, pareja: nombres ? nombres.join(' - ') : `Pareja ${q}`, nombres, ...(nombres && r.jug ? { jug: r.jug } : {}), ...(nombres ? {} : { sinNombre: true }), zona: null,
         lic1: lic(0), lic2: lic(1), licOrig: nombres ? [vacia(p.l1) ? '' : typeof ls[0] === 'number' ? '' : limpia(p.l1), vacia(p.l2) ? '' : typeof ls[1] === 'number' ? '' : limpia(p.l2)] : ['', ''], ret: null, caso: null,
         ...(vacia(p.sorteo) ? {} : { sorteo: Number(String(p.sorteo).replace(',', '.')) }), ...(vacia(p.pf) || isNaN(entero(p.pf)) ? {} : { puestoFinal: entero(p.pf) }) });
     }
     if (malLic.length) bloquea('T09', `Hay licencias que no se pueden leer (tiene que ser un número de 1 a 999999 o la forma 46/9999): ${lista(malLic)}.`);
+    if (dudosos.length) bloquea('T12', `Hay ${dudosos.length} nombre${dudosos.length > 1 ? 's' : ''} que se puede${dudosos.length > 1 ? 'n' : ''} partir de varias maneras (pareja ${lista([...new Set(dudosos.map((d) => d.num))])}): di cuál es el nombre y cuáles los apellidos.`);
     if (malNombre.length) bloquea('T07', `No se pueden partir los nombres con ese orden: ${lista(malNombre)}.`);
 
     // datos del torneo: lo que escribe la mesa manda; si no, lo que repite el archivo; la fecha no se inventa
@@ -230,7 +262,7 @@
       if (nombre) avisa('T26', `El archivo no trae el nombre del torneo: se usa el nombre del archivo, «${nombre}».`);
     }
     if (!fecha) bloquea('T10', 'Falta la fecha del torneo: el archivo no la trae. Escríbela para poder publicar.');
-    t.datos = { nombre, fecha, lugar: null, organizador: null };
+    t.datos = { nombre, fecha, lugar: limpia(ed.lugar) || null, organizador: limpia(ed.organizador) || null };
     if (opc.rondas) t.nRondas = opc.rondas;
     t.lectura = { origen: 'access', estructura: [], celdasError: [], largas: [], lineasMalas: malNombre.map((m) => ({ pag: null, n: Number((/^fila (\d+)/.exec(m) || [])[1]), t: '', motivo: m.replace(/^fila \d+: /, '') })), rellenos: 0, partidasDeducidas: false };
     t.resto = { deDetalle: true, licAncha: true };
@@ -242,7 +274,7 @@
     const ult = t.partidas[t.partidas.length - 1];
     if (ult) { const aMedias = ult.encuentros.some((e) => e.estado === 'pendiente'), sinRondas = t.nRondas && ult.k < t.nRondas; if (aMedias || sinRondas) ult.final = false; }
     const lista_ = MO.revisar(t);
-    return Object.assign({ forma, modelo: t, lista: lista_ }, paraElPanel(t, lista_, tabla));
+    return Object.assign({ forma, modelo: t, lista: lista_, dudosos, diferencias }, paraElPanel(t, lista_, tabla));
   }
 
   // Lo mismo que deja el Excel de Access con todas las rondas (assets/detalleaccess.js), para que el panel lo trate igual

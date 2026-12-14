@@ -432,7 +432,12 @@
     return res;
   }
 
-  const API = { analizar, finalizar, resumen, avisoPartidas, marcadasDe, MESES, RELLENO, RELLENO_TXT, MAX_OTRO, limpia, esc, sinTilde, defecto, completar, sepMiles, milesSrc, entero, patronFecha, fecha, coincideFecha, pareceFecha, detectar, detectarMiles, fechaAuto, fechaLetra, valoresGrupo, grupo,
+  // «Nombre Apellido1 Apellido2» con 4 o más palabras y sin partículas puede ser un nombre compuesto o un apellido compuesto: no se parte solo (plantilla oficial)
+  const dudosoN12 = (t) => { const w = limpia(t).split(' ').filter(Boolean); return w.length >= 4 && !w.some((x) => PARTICULAS.has(sinTilde(x))); };
+  // Las maneras de partir un nombre de n palabras: [palabras del nombre, palabras del primer apellido]; lo que sobra es el segundo apellido
+  const opcionesN12 = (t) => { const n = limpia(t).split(' ').filter(Boolean).length, o = []; for (let a = 1; a < n; a++) for (let b = 1; a + b <= n; b++) o.push([a, b]); return o; };
+  const partirN12 = (t, [a, b]) => { const w = limpia(t).split(' ').filter(Boolean), ap2 = w.slice(a + b).join(' '); return { nombre: w.slice(0, a).join(' '), apellido1: w.slice(a, a + b).join(' '), ...(ap2 ? { apellido2: ap2 } : {}), completo: w.join(' ') }; };
+  const API = { dudosoN12, opcionesN12, partirN12, analizar, finalizar, resumen, avisoPartidas, marcadasDe, MESES, RELLENO, RELLENO_TXT, MAX_OTRO, limpia, esc, sinTilde, defecto, completar, sepMiles, milesSrc, entero, patronFecha, fecha, coincideFecha, pareceFecha, detectar, detectarMiles, fechaAuto, fechaLetra, valoresGrupo, grupo,
     primerApellido, segundoApellido, ordenOtro, nombreSegun, reSeparador, esLegado, pareja, licenciaOtro, licencia, esDescanso, marcaDe, quitarMarca, problema };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Formato = API;
 })(typeof window !== 'undefined' ? window : globalThis);
