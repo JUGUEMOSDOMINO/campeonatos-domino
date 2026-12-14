@@ -38,12 +38,12 @@
   }
 
   // Una licencia: número FVD, «46/ 9164», NO o F… (de otra federación). Devuelve { tipo: 'fvd' | 'no' | 'vacia' | 'rara', n, txt }.
-  function licencia(v) {
+  function licencia(v, ancha) {
     if (v == null) return { tipo: 'vacia', txt: '' };
     const t = String(v).trim();
     let m;
-    if (typeof v === 'number') return Number.isInteger(v) && v >= 1 && v <= 9999 ? { tipo: 'fvd', n: v, txt: String(v) } : { tipo: 'rara', txt: t };
-    if ((m = /^(?:46\/\s*)?(\d{1,4})$/.exec(t)) && +m[1] >= 1) return { tipo: 'fvd', n: +m[1], txt: t };
+    if (typeof v === 'number') return Number.isInteger(v) && v >= 1 && v <= (ancha ? 999999 : 9999) ? { tipo: 'fvd', n: v, txt: String(v) } : { tipo: 'rara', txt: t };      // ancha (lectores flexibles, rs.licAncha): como V21 de contrato.js, de 1 a 999999
+    if ((m = (ancha ? /^(?:46\/\s*(\d{1,4})|(\d{1,6}))$/ : /^(?:46\/\s*)?(\d{1,4})$/).exec(t)) && +(m[1] || m[2]) >= 1) return { tipo: 'fvd', n: +(m[1] || m[2]), txt: t };
     if (/^NO\b/i.test(t) || /^F/i.test(t)) return { tipo: 'no', txt: t.toUpperCase() === 'NO' ? 'NO' : t };
     return { tipo: 'rara', txt: t };
   }
@@ -200,7 +200,7 @@
     // licencias
     const raras = [], faltan = [], usadas = new Map(), dup = [];
     const mirar = (x, v, quien) => {
-      const l = licencia(v);
+      const l = licencia(v, r.licAncha);
       if (l.tipo === 'rara') raras.push(`${donde(x)}: la licencia «${l.txt}» no tiene la forma 9164 o 46/ 9164 (ni es NO)`);
       else if (l.tipo === 'vacia') faltan.push(`${donde(x)} (${quien})`);
       else if (l.tipo === 'fvd') { if (usadas.has(l.n)) dup.push(`la licencia ${l.n} sale dos veces (${donde(usadas.get(l.n))} y ${donde(x)})`); else usadas.set(l.n, x); }

@@ -1568,6 +1568,12 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     const XLSX = require('../assets/xlsx.mini.min.js'), DE = require('./detalle_ejemplo.cjs');
     const excel = (opc, n) => { const fch = path.join(tmp, n + '.xlsx'); fs.writeFileSync(fch, XLSX.write(DE.libro(opc), { type: 'buffer', bookType: 'xlsx' })); return fch; };
     const ID = 'torneo-de-ejemplo-2026-10-12';
+    // El original (el Excel) solo se escribe en programas-domino: nunca en campeonatos-domino (la web) ni en campeonatos-borradores. Lo que va a estos dos son solo JSON de datos/.
+    const soloEnProgramas = (api, nombre) => {
+      assert(api.putsProg.some((x) => x.ruta.startsWith('entregables/') && x.ruta.endsWith('/' + nombre)), 'la copia del original va a programas-domino: ' + JSON.stringify(api.putsProg.map((x) => x.ruta)));
+      assert(api.puts.length > 0 && api.puts.every((x) => x.clave !== 'prog' && /^datos\/[a-z0-9\/_.-]+\.json$/.test(x.ruta) && !/\.(xlsx|xlsm|xls|csv|pdf)$/i.test(x.ruta)), 'campeonatos-domino y borradores: solo JSON de datos/: ' + JSON.stringify(api.puts.map((x) => x.ruta)));
+      for (const clave of ['web', 'borr']) for (const ruta of api.repos[clave].keys()) assert(!ruta.includes(nombre.replace(/\.xlsx$/, '')) && !/\.(xlsx|xlsm|xls|csv)$/i.test(ruta), `${clave}: no puede haber una copia del original (${ruta})`);
+    };
     // con nombres y licencias: completo, la partida 3 como final, las tres partidas, una sola copia
     {
       const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
@@ -1606,8 +1612,32 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       assert.strictEqual(api.json('borr', `datos/${ID}/jornada_01.json`).emparejamientos.length, 6);
       assert.strictEqual(api.json('borr', `datos/${ID}/jornada_01.json`).torneo.estado, 'en_juego');
       bien('detalle: se guardan las tres partidas, la 3 como final con la clasificación acumulada y los encuentros; las licencias solo dentro del JSON cifrado');
+      soloEnProgramas(api, 'detalle-todos.xlsx');
+      bien('detalle: el Excel original solo se escribe en programas-domino, nunca en campeonatos-domino ni en los borradores');
       await pg.goto(base + `/torneo.html?t=${ID}&borrador=1&ver=clasificacion`); await pg.waitForSelector('table.clasi');
       assert.strictEqual(await pg.locator('#aviso-incompleto').count(), 0);
+      assert.deepStrictEqual(errores, []);
+      await ctx.close();
+    }
+    // la plantilla oficial para torneos externos: se publica en la web sin preguntar y el original solo va a programas-domino
+    {
+      const TA = require('./tabla_ejemplo.cjs'), fch = path.join(tmp, 'plantilla-torneo.xlsx');
+      fs.writeFileSync(fch, XLSX.write(TA.plantilla(), { type: 'buffer', bookType: 'xlsx' }));
+      const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', fch);
+      await pg.waitForSelector('#libro');
+      assert.strictEqual(await pg.locator('#libro select').count(), 0, 'la plantilla no pregunta nada');
+      await pg.click('#libro-seguir');
+      await pg.waitForSelector('#detalle-access');
+      await pg.check('input[name=destino][value=web]');
+      await pg.click('#publicar');
+      await pg.waitForSelector('#registro:has-text("Publicadas")');
+      const j = api.json('web', `datos/${ID}/actual.json`);
+      assert.deepStrictEqual([j.torneo.estado, j.torneo.n_participantes, j.version, j.participantes[0].j1_licencia], ['terminado', 12, '1.2', 9001]);
+      assert.deepStrictEqual(api.enClaro, []);
+      soloEnProgramas(api, 'plantilla-torneo.xlsx');
+      bien('plantilla: se publica en la web sin preguntar, las licencias solo dentro del JSON cifrado y el original solo en programas-domino');
       assert.deepStrictEqual(errores, []);
       await ctx.close();
     }

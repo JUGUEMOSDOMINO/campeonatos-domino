@@ -13,6 +13,7 @@
 
   const CA = typeof module !== 'undefined' && module.exports ? require('./clasifaccess.js') : raiz.ClasifAccess;
   const F = typeof module !== 'undefined' && module.exports ? require('./formato.js') : raiz.Formato;
+  const MO = typeof module !== 'undefined' && module.exports ? require('./modelo.js') : raiz.Modelo;
   const HOJA = 'TORNEO_DETALLES', HOJA_RESUMEN = 'PX_05_Clasificacion_Exportar', MAX_PARTIDAS = 16;
   const OBLIG = { fecha: 'DET_TORNEO', k: 'DET_PARTIDA', num: 'DET_PAREJA', mesa: 'DET_MESA', pf: 'DET_PUNTOSF', pc: 'DET_PUNTOSC', dif: 'DET_DIFERENCIA', g: 'DET_GANADAS',
     p: 'DET_PERDIDAS', ale: 'DET_ALEATORIO', pos: 'DET_POSICION' };
@@ -72,6 +73,7 @@
     if (grupoRaro) res.vals.push({ cod: 'D12', gravedad: 'avisa', msg: 'DET_GRUPO trae grupos que no son el A: se ignora y todas las parejas se tratan como un solo grupo.', desde: 1 });
     if (!res.datos.nombre) {
       res.datos.nombre = nombreDeArchivo(opc.archivo) || null;
+      if (res.datos.nombre && F.datoPersonal(res.datos.nombre)) { res.datos.nombre = null; res.vals.push({ cod: 'D13', gravedad: 'bloquea', msg: 'El archivo no trae el nombre del torneo (TOR_NOMBRE) y el nombre del archivo parece llevar un teléfono, un correo o un número largo, y el nombre del torneo es público. Pon el nombre del torneo en TOR_NOMBRE o cambia el nombre del archivo.', desde: 1 }); }
       if (res.datos.nombre) res.vals.push({ cod: 'D11', gravedad: 'avisa', msg: `El archivo no trae el nombre del torneo (TOR_NOMBRE): se usa el nombre del archivo, «${res.datos.nombre}».`, desde: 1 });
     }
 
@@ -107,7 +109,7 @@
     const S = new Map();      // acumulado por pareja
     const jugadas = new Map();
     const enfrentadas = new Set();
-    const ordenar = () => [...S.values()].sort((a, b) => b.g - a.g || b.dif - a.dif || b.pf - a.pf || a.ale - b.ale || a.num - b.num);
+    const ordenar = () => [...S.values()].sort(MO.ordenar);
     for (const k of ks) {
       if (k > ultima) break;
       const vals = [], aviso = (cod, msg) => vals.push({ cod, gravedad: 'avisa', msg }), bloqueo = (cod, msg) => vals.push({ cod, gravedad: 'bloquea', msg });
@@ -145,6 +147,7 @@
         // En Access el descanso cuenta como GANADA; los tantos son los de la fila (no se inventa ninguno). Si el archivo no se la cuenta, se avisa.
         s.g += descansa ? 1 : x.g; s.p += descansa ? 0 : x.p; s.pf += x.pf; s.pc += x.pc; s.dif += x.pf - x.pc;
         if (descansa && (x.g !== 1 || x.p !== 0)) aviso('D13', `Partida ${k}: la pareja ${x.num} descansa y el archivo no le cuenta la ganada (trae ganadas ${x.g} y perdidas ${x.p}). Se cuenta como ganada.`);
+        s.prev = puestoAntes.get(x.num);      // el orden de la clasificación anterior decide los empates que quedan
         S.set(x.num, s);
         if ((mesas.get(x.mesa) || []).length === 2) jugadas.set(x.num, (jugadas.get(x.num) || 0) + 1);
       }
