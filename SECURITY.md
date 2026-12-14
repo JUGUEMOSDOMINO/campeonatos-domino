@@ -17,7 +17,32 @@ Nunca entran en el repositorio:
 - ningún Excel (el `.gitignore` deja fuera `*.xlsx`, `*.xlsm` y `*.xls`);
 - el token de GitHub.
 
-Dos barreras lo impiden. `publicar.html` lee del Excel la hoja WEB y las hojas de datos de las partidas (`_WEBC`, `_R1`… y `P.1`…, más la celda de cada semilla de sorteo), nunca `Licencias`, `PAREJAS`, `JUGADORES` ni `SUSTITUCIONES`, en el ordenador de la mesa, y su validación V06 bloquea cualquier nombre con cifras o con arroba y cualquier texto libre que parezca un teléfono. De la Hoja de resumen de un organizador lee todas sus hojas (Campeonato, Grupo A, Grupo B y Sustituciones) en el ordenador de la mesa: a la web sube solo la clasificación (nombre completo, zona, puesto y cifras, sin licencias), y el bloque con licencias para el ranking se copia al portapapeles y no sale de ese ordenador. Del Excel del ranking lee solo su hoja WEB (`assets/ranking.js`, validaciones VR0 a VR6). Además, `pruebas/probar_contrato.cjs` comprueba esas validaciones y `pruebas/probar_licencias.cjs`, que ningún archivo sin cifrar lleva licencias (solo van dentro del JSON cifrado del ranking y de cada campeonato) y que en `datos/` no hay ninguna legible; V21 bloquea cualquier licencia que no sea un número de 1 a 999999 o la forma 99/9999. Si un dato personal llegara a publicarse por error, hay que borrarlo del repositorio y avisar a la persona afectada; el historial de Git conserva las versiones anteriores, así que quitar el archivo no basta.
+Dos barreras lo impiden. `publicar.html` lee solo las hojas que se explican en «Qué hojas lee `publicar.html` y adónde va cada dato» (más abajo), en el ordenador de la mesa, y su validación V06 bloquea cualquier nombre con cifras o con arroba y cualquier texto libre que parezca un teléfono. De la Hoja de resumen de un organizador lee todas sus hojas (Campeonato, Grupo A, Grupo B y Sustituciones) en el ordenador de la mesa: a la web sube solo la clasificación (nombre completo, zona, puesto y cifras, sin licencias), y el bloque con licencias para el ranking se copia al portapapeles y no sale de ese ordenador. Del Excel del ranking lee solo su hoja WEB (`assets/ranking.js`, validaciones VR0 a VR6). Además, `pruebas/probar_contrato.cjs` comprueba esas validaciones y `pruebas/probar_licencias.cjs`, que ningún archivo sin cifrar lleva licencias (solo van dentro del JSON cifrado del ranking y de cada campeonato) y que en `datos/` no hay ninguna legible; V21 bloquea cualquier licencia que no sea un número de 1 a 999999 o la forma 99/9999. Si un dato personal llegara a publicarse por error, hay que borrarlo del repositorio y avisar a la persona afectada; el historial de Git conserva las versiones anteriores, así que quitar el archivo no basta.
+
+### Qué hojas lee `publicar.html` y adónde va cada dato
+
+Todo se lee en el navegador de la mesa; el Excel no se sube a ningún sitio salvo la copia opcional del original (ver más abajo). Se rechazan archivos de más de 25 MB; las hojas de una tabla de otra mesa, de más de 3000 filas o 40 columnas.
+
+| Archivo | Hojas que lee | Hojas que ignora |
+|---|---|---|
+| Excel de un campeonato (formato de siempre) | `WEB` y las hojas de datos de las partidas (`_WEBC`, `_R1`… y `P.1`…, más la celda de cada semilla de sorteo) | `Licencias`, `JUGADORES`, `SUSTITUCIONES` y la `PAREJAS` de ese formato |
+| Hoja de resumen de un organizador | `Campeonato`, `Grupo A`, `Grupo B` y `Sustituciones` | las demás |
+| Excel del ranking | `WEB` (`assets/ranking.js`) | las demás |
+| Excel de Access, una partida | `PX_05_Clasificacion_Exportar` (`assets/clasifaccess.js`) | las demás |
+| Excel de Access con todas las rondas | `TORNEO_DETALLES` (una fila por pareja y partida, `assets/detalleaccess.js`) | `PX_05_Clasificacion_Exportar` si viene en el mismo libro (la pantalla lo dice) y las demás |
+| Plantilla oficial para torneos externos | `TORNEO` (Dato / Valor), `PAREJAS` (parejas, nombres y apellidos, licencias y, si está, el puesto final) y `RESULTADOS` (una fila por mesa y ronda); se reconoce por el nombre de las hojas y de las columnas (`assets/libro.js`) | `INSTRUCCIONES` y cualquier otra hoja |
+| Libro de otra mesa | La hoja de resultados (una fila por mesa, o por pareja y ronda) y las otras hojas en las que reconoce parejas, jugadores, licencias o un puesto final, por el título y la forma de las columnas (`assets/detector.js`, `assets/libro.js`) | Las demás; la pantalla nombra cada hoja y dice si se usa o no |
+
+Las columnas que no son de ningún papel reconocido (un teléfono, un correo, una nota…) no se leen ni se publican, estén en la hoja que estén. Lo que la mesa elige en las tarjetas («Así he entendido el archivo», «Así he entendido el libro», «Comprobar el formato») no se guarda en ningún sitio: la próxima vez se pregunta otra vez.
+
+Adónde va cada dato:
+
+- **Nombres** (nombre y apellidos): a la web y a los borradores, dentro del JSON cifrado de cada campeonato.
+- **Licencias:** solo dentro del JSON cifrado (`j1_licencia` y `j2_licencia`, contrato 1.2; las del ranking, en su JSON cifrado). Nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. Los lectores de tablas y libros aceptan un número de 1 a 999999 o la forma `NN/NNNN` (las de otra provincia o vacías cuentan como no federado); cualquier otra cosa bloquea (V21 y T09).
+- **Nombre del torneo, fecha, lugar y organizador:** públicos. Si el archivo no trae el nombre del torneo, se usa el nombre del archivo, salvo que parezca un teléfono, un correo o un número largo: entonces bloquea (D13 en el Excel de Access y T27 en tablas y libros) y hay que escribir el nombre. La validación R09 sigue comprobando que no parezca un teléfono.
+- **Teléfonos, correos, DNI y direcciones:** no se leen de ningún archivo ni se publican.
+- **El original (el Excel o el PDF):** nunca va a `campeonatos-domino` ni a `campeonatos-borradores`. Solo se guarda, si la mesa lo deja marcado, una copia en `programas-domino` (`entregables/del_arbitro/<categoría>/`). `pruebas/probar_publicar.cjs` lo comprueba con el Excel de Access con todas las rondas y con la plantilla oficial.
+- **Archivos de prueba:** `pruebas/probar_licencias.cjs` exige que toda licencia de `pruebas/oro/` y de `pruebas/tabla_ejemplo.cjs` lleve la marca de ficticio (vacía, de 90001 a 99999 o `46/ 9001` a `46/ 9999`, con o sin espacio), y `pruebas/probar_sin_personas_reales.cjs` juzga además los nombres.
 
 ## Cómo se publica
 

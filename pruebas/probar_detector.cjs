@@ -157,6 +157,17 @@ ok('una pareja dos veces en la misma ronda BLOQUEA', () => {
   assert.ok(cods(todos(d)).some((c) => /^T02:bloquea/.test(c)), cods(todos(d)).join());
   assert.ok(d.lista.bloqueos.some((x) => /pareja 5.*ronda 1/i.test(x.msg)));
 });
+ok('el nombre del archivo es público: si lleva un teléfono, un correo o cifras largas no se usa y se pide el nombre', () => {
+  for (const archivo of ['torneo 646 12 34 56.xlsx', 'torneo_ana@correo.es.xlsx', 'torneo_123456789012.xlsx']) {
+    const d = leer(T.CAB_MESA, T.MESAS, { archivo, datos: { fecha: '2026-10-12' } });
+    assert.ok(d.lista.bloqueos.some((x) => x.cod === 'T27'), archivo);
+    assert.strictEqual(d.modelo.datos.nombre, null, archivo);
+    assert.ok(!d.lista.avisos.some((x) => x.cod === 'T26'), archivo);
+    assert.strictEqual(leer(T.CAB_MESA, T.MESAS, { archivo, datos: { fecha: '2026-10-12', nombre: 'Torneo de Ejemplo' } }).lista.bloqueos.length, 0, 'si la mesa escribe el nombre, se publica');
+  }
+  const d = leer(T.CAB_MESA, T.MESAS, { archivo: 'torneo_20261012_final.xlsx', datos: { fecha: '2026-10-12' } });
+  assert.ok(d.modelo.datos.nombre && d.lista.avisos.some((x) => x.cod === 'T26') && !d.lista.bloqueos.length, 'una fecha en el nombre no es un dato personal');
+});
 ok('una ronda que falta en medio BLOQUEA; tantos que no son números BLOQUEAN', () => {
   assert.ok(todos(leer(T.CAB_MESA, T.MESAS.filter((f) => f[0] !== 2), DATOS)).some((x) => x.gravedad === 'bloquea' && /ronda 2/i.test(x.msg)));
   assert.ok(todos(leer(T.CAB_MESA, T.MESAS.map((f, i) => (i === 3 ? [f[0], f[1], f[2], 'tres', f[4], f[5]] : f)), DATOS)).some((x) => x.gravedad === 'bloquea'));

@@ -437,7 +437,9 @@
   // Las maneras de partir un nombre de n palabras: [palabras del nombre, palabras del primer apellido]; lo que sobra es el segundo apellido
   const opcionesN12 = (t) => { const n = limpia(t).split(' ').filter(Boolean).length, o = []; for (let a = 1; a < n; a++) for (let b = 1; a + b <= n; b++) o.push([a, b]); return o; };
   const partirN12 = (t, [a, b]) => { const w = limpia(t).split(' ').filter(Boolean), ap2 = w.slice(a + b).join(' '); return { nombre: w.slice(0, a).join(' '), apellido1: w.slice(a, a + b).join(' '), ...(ap2 ? { apellido2: ap2 } : {}), completo: w.join(' ') }; };
-  const API = { dudosoN12, opcionesN12, partirN12, analizar, finalizar, resumen, avisoPartidas, marcadasDe, MESES, RELLENO, RELLENO_TXT, MAX_OTRO, limpia, esc, sinTilde, defecto, completar, sepMiles, milesSrc, entero, patronFecha, fecha, coincideFecha, pareceFecha, detectar, detectarMiles, fechaAuto, fechaLetra, valoresGrupo, grupo,
+  // El nombre de un archivo puede acabar en la web (si el Excel no trae el nombre del torneo): no se usa si parece un correo, un teléfono o una cifra larga
+  const datoPersonal = (t) => /@|[6-9](?:[\s.\-]?\d){8}|\+\s?\d{2}|\d{9,}/.test(String(t == null ? '' : t));
+  const API = { datoPersonal, dudosoN12, opcionesN12, partirN12, analizar, finalizar, resumen, avisoPartidas, marcadasDe, MESES, RELLENO, RELLENO_TXT, MAX_OTRO, limpia, esc, sinTilde, defecto, completar, sepMiles, milesSrc, entero, patronFecha, fecha, coincideFecha, pareceFecha, detectar, detectarMiles, fechaAuto, fechaLetra, valoresGrupo, grupo,
     primerApellido, segundoApellido, ordenOtro, nombreSegun, reSeparador, esLegado, pareja, licenciaOtro, licencia, esDescanso, marcaDe, quitarMarca, problema };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Formato = API;
 })(typeof window !== 'undefined' ? window : globalThis);

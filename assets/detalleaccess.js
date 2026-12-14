@@ -73,6 +73,7 @@
     if (grupoRaro) res.vals.push({ cod: 'D12', gravedad: 'avisa', msg: 'DET_GRUPO trae grupos que no son el A: se ignora y todas las parejas se tratan como un solo grupo.', desde: 1 });
     if (!res.datos.nombre) {
       res.datos.nombre = nombreDeArchivo(opc.archivo) || null;
+      if (res.datos.nombre && F.datoPersonal(res.datos.nombre)) { res.datos.nombre = null; res.vals.push({ cod: 'D13', gravedad: 'bloquea', msg: 'El archivo no trae el nombre del torneo (TOR_NOMBRE) y el nombre del archivo parece llevar un teléfono, un correo o un número largo, y el nombre del torneo es público. Pon el nombre del torneo en TOR_NOMBRE o cambia el nombre del archivo.', desde: 1 }); }
       if (res.datos.nombre) res.vals.push({ cod: 'D11', gravedad: 'avisa', msg: `El archivo no trae el nombre del torneo (TOR_NOMBRE): se usa el nombre del archivo, «${res.datos.nombre}».`, desde: 1 });
     }
 

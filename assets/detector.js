@@ -259,6 +259,7 @@
     const fecha = limpia(ed.fecha) || fecha0 || null;
     if (!nombre) {
       nombre = limpia(String(opc.archivo || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/[_\-]+/g, ' ')) || null;
+      if (nombre && F.datoPersonal(nombre)) { nombre = null; bloquea('T27', 'El archivo no trae el nombre del torneo y el nombre del archivo parece llevar un teléfono, un correo o un número largo, y el nombre del torneo es público. Escribe el nombre del torneo.'); }
       if (nombre) avisa('T26', `El archivo no trae el nombre del torneo: se usa el nombre del archivo, «${nombre}».`);
     }
     if (!fecha) bloquea('T10', 'Falta la fecha del torneo: el archivo no la trae. Escríbela para poder publicar.');

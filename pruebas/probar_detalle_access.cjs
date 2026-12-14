@@ -88,6 +88,16 @@ ok('la partida 3 como final y las demás intermedias («sigue en juego» la deja
   assert.strictEqual(R.construir(r.partidas[0].rs, null).jornada.numero, 1);
   assert.strictEqual(R.construir(r.partidas[0].rs, null).emparejamientos.length, 6);
 });
+ok('el nombre del archivo es público: si lleva un teléfono, un correo o cifras largas no se usa y se pide el nombre', () => {
+  for (const archivo of ['torneo 646 12 34 56.xlsx', 'torneo_ana@correo.es.xlsx', 'torneo_123456789012.xlsx', 'torneo +34 600.xlsx']) {
+    const r = D.leer(libro({ nombres: 'todos', sinTitulo: true }), XLSX, { archivo });
+    assert.strictEqual(r.datos.nombre, null, archivo);
+    assert.ok(r.vals.some((x) => x.gravedad === 'bloquea' && x.cod === 'D13'), archivo);
+    assert.ok(!r.vals.some((x) => x.cod === 'D11'), archivo);
+  }
+  const bien = D.leer(libro({ nombres: 'todos', sinTitulo: true }), XLSX, { archivo: 'torneo_20261012_final.xlsx' });
+  assert.ok(bien.datos.nombre && !bien.vals.some((x) => x.cod === 'D13'), 'una fecha en el nombre no es un dato personal');
+});
 ok('el nombre del torneo sale de TOR_NOMBRE, y si falta, del nombre del archivo', () => {
   assert.strictEqual(leer({ nombres: 'todos' }).datos.nombre, 'Torneo de Ejemplo');
   const r = leer({ nombres: 'todos', sinTitulo: true });
