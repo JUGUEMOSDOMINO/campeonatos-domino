@@ -2,8 +2,8 @@
    y lee lo publicado en la web con la función `leer` de web.js (ya descifrada con la clave de la web). No escribe nada en la web ni en GitHub: K_env la crea publicar.html (paso 9).
    El token del intermediario lo guarda publicar.html (Conexión); aquí solo se lee, y se borra si el Worker lo rechaza (401) o si la persona pulsa «Quitar».
 
-   LOS CÓDIGOS DE LOS JUGADORES: se enseñan UNA vez, al generarlos, y solo viven en la memoria de esta página (`codigos`). Nunca se guardan en el navegador (ni almacenamiento local ni de sesión, ni cookies), ni van a direcciones, al título, a atributos data-* ni a la consola.
-   Se vacían al pulsar «Ya los he guardado» y al salir de la página (pagehide); mientras haya alguno en pantalla, cerrar o recargar avisa. */
+   LAS ENTRADAS DE LOS JUGADORES: el jugador entra con las 4 últimas cifras de su licencia. Aquí se registran (botón «Registrar licencias»): sale de la hoja WEB ya publicada y al intermediario solo llega la clave
+   de entrada ya mezclada con K_env, el sello y la etiqueta pública (pareja y puesto). Ninguna licencia ni sus 4 cifras se guardan en el navegador ni salen de esta página; no hay nada que repartir ni imprimir. */
 (function (raiz) {
   'use strict';
   if (!raiz.document) return;
@@ -17,8 +17,8 @@
     sinAbrir: 'Los envíos de este campeonato todavía no están abiertos. Ábrelos en publicar.html (paso 9).',
     sinSp: 'No hay ningún campeonato de Super-Prestigio publicado. Solo ellos reciben envíos desde el móvil.',
     sinPersonas: 'Sin código de persona: identifícalo en el paso 6 de la mesa de control',
+    sinLicencia: 'Sin licencia en los datos: no puede enviar (envía su compañero o la otra pareja)',
     noLeer: 'No he podido leer el campeonato publicado. Comprueba la conexión y prueba otra vez dentro de un minuto.',
-    salir: 'Hay códigos en pantalla que no se podrán volver a ver.',
     repetido: 'Mismo código de persona que otro jugador: corrígelo en el paso 6 de la mesa de control',
     marco: 'Este panel no se abre dentro de otra página. Ábrelo directamente en el navegador.',
     prueba: 'Estás en modo de prueba (datos de mentira): el panel no habla con el intermediario, para que el token no salga hacia ellos.',
@@ -30,12 +30,11 @@
       const e = raiz.document.querySelector('#conexion-estado'); e.textContent = T.marco; e.classList.add('malo');
       return;
     }
-    const M = raiz.Mesa, R = raiz.Reparto, Co = raiz.Codigos, Pe = raiz.Persona, E = raiz.Envios, B = raiz.Buzon, J = raiz.Jornada;
+    const M = raiz.Mesa, R = raiz.Reparto, Pe = raiz.Persona, E = raiz.Envios, B = raiz.Buzon, J = raiz.Jornada;
     const meta = raiz.document.querySelector('meta[name="intermediario"]');
     // Con ?d=datos/… solo habla con el Worker si las pruebas lo piden con esta marca de la ventana (no se puede poner desde la dirección de la web).
     const conMarca = raiz.__panelDePrueba === true, sinWorker = !!det.prueba && !conMarca;
     let cliente = null, modelo = null, kEnv = null, actual = null, t = null;
-    let codigos = [];   // [{ codigo, sello, jugador, registrado }] — la ÚNICA copia de los códigos en claro: memoria de esta página
     let ocupado = false;
     // Lo que comparte con assets/jornadas.js (la jornada): el campeonato elegido, el cliente del intermediario, la lista de jugadores con sus sellos y el cuadro de confirmación.
     const ctx = { det, get t() { return t; }, get actual() { return actual; }, get kEnv() { return kEnv; }, get cliente() { return cliente; }, modelo: () => modelo, confirmar };
@@ -49,14 +48,7 @@
       poner($('#conexion-acciones'), el('a', { class: 'boton sec', href: 'publicar.html' }, 'Ir a publicar.html'),
         hay ? el('button', { type: 'button', class: 'boton sec', id: 'token-env-quitar', onclick: () => { M.tokenEnv.borrar(); cliente = null; ocultarTodo(); pintarConexion(); } }, 'Quitar el token del intermediario') : null);
     };
-    const ocultarTodo = () => { avisar(null); vaciarTodo(); $('#paso-codigos').hidden = true; estado('#campeonato-estado', ''); $('#envio-enlace').hidden = true; };
-
-    /* ---------- los códigos en memoria ---------- */
-    const hayCodigos = () => codigos.length > 0;
-    function vaciarTodo() { R.vaciar(codigos); poner($('#reparto-lista')); $('#reparto').hidden = true; $('#reparto-aviso-pdf').hidden = true; $('#reparto').classList.remove('desenfocado'); $('#campeonato').disabled = false; estado('#reparto-estado', ''); }
-    const avisoSalir = (ev) => { if (hayCodigos()) { ev.preventDefault(); ev.returnValue = T.salir; return T.salir; } };
-    raiz.addEventListener('beforeunload', avisoSalir);
-    raiz.addEventListener('pagehide', vaciarTodo);
+    const ocultarTodo = () => { avisar(null); estado('#licencias-estado', ''); $('#paso-licencias').hidden = true; estado('#campeonato-estado', ''); $('#envio-enlace').hidden = true; };
 
     /* ---------- elegir campeonato ---------- */
     let indice = null;
@@ -72,13 +64,12 @@
     async function leerPersonas() {
       try { const l = Pe.leer(await det.leer(`${det.base}/personas.json`, true)); return l.error ? Pe.vacio() : l.datos; } catch (e) { return Pe.vacio(); }
     }
-    async function refrescar() {   // vuelve a mirar qué códigos hay activos en el intermediario y recalcula quién falta
-      const activos = await cliente.codigos();
+    async function refrescar() {   // vuelve a mirar qué licencias hay registradas en el intermediario y recalcula quién falta
+      const activos = await cliente.licencias();
       modelo = await R.preparar({ t, actual, personas: await leerPersonas(), kEnv, activos, mesas: J.mesasPendientes(actual.emparejamientos) });
-      pintarCodigos();
+      pintarLicencias();
     }
     async function elegir(id) {
-      if (hayCodigos()) { sel.value = t || ''; return estado('#campeonato-estado', 'Antes de cambiar de campeonato, pulsa «Ya los he guardado» en los códigos de la pantalla.', true); }
       ocultarTodo(); t = null; cliente = null; modelo = null; kEnv = null; actual = null;
       if (!id) return;
       if (!ID.test(id)) return estado('#campeonato-estado', T.noLeer, true);
@@ -101,34 +92,29 @@
       }
       estado('#campeonato-estado', `${actual.torneo.nombre || id}`);
       conexion(T.funciona);
-      $('#paso-codigos').hidden = false;
+      $('#paso-licencias').hidden = false;
       avisar(ctx);
     }
 
     /* ---------- lista de parejas y jugadores ---------- */
     const nj = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-    function pintarCodigos() {
-      const m = modelo, sinCodigo = m.faltan.length, repetidos = m.repetidos.flat(), sinPersona = m.sinIdentificar.length - repetidos.length;
-      const quien = (j) => `${j.nombre || 'Jugador ' + j.puesto} (pareja ${j.pareja})`;
-      estado('#codigos-resumen', [sinCodigo ? `${nj(sinCodigo, 'jugador sin código', 'jugadores sin código')} de envío.` : 'Todos tienen código de envío.',
-        sinPersona ? `${nj(sinPersona, 'jugador sin código de persona', 'jugadores sin código de persona')}: no se les puede generar nada hasta identificarlos.` : '',
-        m.repetidos.length ? `${m.repetidos.map((g) => g.map(quien).join(' y ')).join('; ')}: tienen el mismo código de persona. No se les genera código a ninguno hasta que lo corrijas en el paso 6 de la mesa de control.` : '',
-        m.huerfanos.length ? `Hay ${nj(m.huerfanos.length, 'código activo que no es', 'códigos activos que no son')} de nadie de esta lista (alguien se ha cambiado de código de persona). Regenera el del jugador afectado.` : ''].filter(Boolean).join(' '));
-      $('#codigos-generar').disabled = !sinCodigo || ocupado;
-      const cuerpo = $('#codigos-tabla tbody');
-      poner(cuerpo, m.parejas.map((p) => el('tr', null,
-        el('td', { class: 'celda-pareja', 'data-etiqueta': 'Pareja' }, el('b', null, `${p.id} · ${p.corto}`),
-          p.jugadores.filter((j) => j.sello).length > 1 ? el('div', null, el('button', { type: 'button', class: 'boton sec chico', disabled: ocupado, onclick: () => regenerar('pareja', p.jugadores, `la pareja ${p.id} (${p.corto})`) }, 'Regenerar los de la pareja')) : null),
+    function pintarLicencias() {
+      const m = modelo, quien = (j) => `${j.nombre || 'Jugador ' + j.puesto} (pareja ${j.pareja})`, ocupadoAhora = ocupado;
+      const sinPersona = m.sinPersona.filter((j) => !j.repetido), repetidos = m.sinPersona.filter((j) => j.repetido);
+      estado('#licencias-resumen', [m.faltan.length ? `${nj(m.faltan.length, 'jugador sin registrar', 'jugadores sin registrar')}.` : (m.registrables.length ? 'Todas las licencias están registradas.' : 'No hay ninguna licencia que registrar.'),
+        m.sinLicencia.length ? `${nj(m.sinLicencia.length, 'jugador sin licencia en los datos', 'jugadores sin licencia en los datos')} (sin identificar): ${m.sinLicencia.map(quien).join(', ')}. No pueden enviar; envía su compañero o la otra pareja.` : '',
+        sinPersona.length ? `${nj(sinPersona.length, 'jugador sin código de persona', 'jugadores sin código de persona')}: no se les puede registrar hasta identificarlos.` : '',
+        repetidos.length ? `${repetidos.map(quien).join(' y ')}: mismo código de persona. No se registra a ninguno hasta que lo corrijas en el paso 6 de la mesa de control.` : '',
+        m.compartidas.length ? `${nj(m.compartidas.length, 'grupo de jugadores comparte', 'grupos de jugadores comparten')} las 4 cifras (${m.compartidas.map((g) => g.map(quien).join(' y ')).join('; ')}): al entrar elegirán su nombre.` : '',
+        m.huerfanos.length ? `Hay ${nj(m.huerfanos.length, 'entrada registrada que no es', 'entradas registradas que no son')} de nadie de esta lista (alguien se ha cambiado de código de persona). Vuelve a registrar las licencias.` : ''].filter(Boolean).join(' '));
+      $('#licencias-registrar').disabled = !m.registrables.length || ocupadoAhora;
+      poner($('#licencias-tabla tbody'), m.parejas.map((p) => el('tr', null,
+        el('td', { class: 'celda-pareja', 'data-etiqueta': 'Pareja' }, el('b', null, `${p.id} · ${p.corto}`)),
         el('td', { class: 'celda-jugadores', 'data-etiqueta': 'Jugadores' }, p.jugadores.map((j) => el('div', { class: 'jugador-fila' },
           el('span', { class: 'jugador-nombre' }, j.nombre || `Jugador ${j.puesto}`),
-          j.sello ? el('span', { class: 'jugador-estado' }, j.activo ? 'Tiene código' : 'Sin código') : el('span', { class: 'jugador-estado malo' }, j.repetido ? T.repetido : T.sinPersonas),
-          j.sello ? el('button', { type: 'button', class: 'boton sec chico', disabled: ocupado, onclick: () => regenerar('jugador', [j], j.nombre || `el jugador ${j.puesto} de la pareja ${p.id}`) }, j.activo ? 'Regenerar' : 'Generar') : null))))));
-      const mesas = J.mesasPendientes(actual.emparejamientos);
-      poner($('#codigos-mesas'), mesas.length ? el('details', { class: 'mesas-det' }, el('summary', null, `Mesas de la jornada ${actual.jornada ? actual.jornada.numero : ''} (${mesas.length})`),
-        mesas.map((x) => { const clave = `${x.grupo}|${x.mesa}`, ss = m.alcances.mesas[clave] || [], js = m.jugadores.filter((j) => j.sello && ss.includes(j.sello));
-          return el('div', { class: 'jugador-fila' }, el('span', { class: 'jugador-nombre' }, `Grupo ${x.grupo}, mesa ${x.mesa}`),
-            el('button', { type: 'button', class: 'boton sec chico', disabled: !js.length || ocupado, onclick: () => regenerar('mesa', js, `la mesa ${x.mesa} del grupo ${x.grupo}`) }, 'Regenerar los de la mesa')); })) : null);
-      $('#regen-campeonato').disabled = !m.jugadores.some((j) => j.sello) || ocupado;
+          !j.sello ? el('span', { class: 'jugador-estado malo' }, j.repetido ? T.repetido : T.sinPersonas)
+            : !j.cuatro ? el('span', { class: 'jugador-estado malo' }, T.sinLicencia)
+            : el('span', { class: 'jugador-estado' }, j.registrado ? 'Registrada' : 'Sin registrar')))))));
     }
 
     /* ---------- confirmar (cada alcance, la suya; cuanto más grande, más fuerte) ---------- */
@@ -146,71 +132,20 @@
       });
     }
 
-    /* ---------- generar y regenerar ---------- */
-    async function lanzar(jugadores, regenerar) {
-      const nuevos = R.crear(jugadores, { regenerar });
-      if (!nuevos.length) return estado('#codigos-resumen', 'No hay ningún jugador al que se le pueda generar un código.', true);
-      const sellos = new Set(nuevos.map((n) => n.sello));
-      const quedan = codigos.filter((c) => !sellos.has(c.sello));
-      codigos.length = 0; codigos.push(...quedan, ...nuevos);
-      $('#campeonato').disabled = true;
-      await enviarPendientes();
-    }
-    async function enviarPendientes() {
-      ocupado = true; pintarCodigos(); estado('#reparto-estado', 'Registrando los códigos en el intermediario…');
+    /* ---------- registrar las licencias ---------- */
+    async function registrar() {
+      if (ocupado || !modelo) return;
+      ocupado = true; pintarLicencias(); estado('#licencias-estado', 'Registrando las licencias en el intermediario…');
       let r;
-      try { r = await R.enviar(cliente, codigos); } finally { ocupado = false; }
+      try { r = await R.enviar(cliente, await R.entradas(modelo, kEnv)); } finally { ocupado = false; pintarLicencias(); }
       if (r.error && r.error.estado === 401) pintarConexion();
-      const faltan = codigos.filter((c) => !c.registrado).length;
-      estado('#reparto-estado', r.error ? `${r.error.message || 'No se ha podido registrar.'} Registrados: ${codigos.length - faltan} de ${codigos.length}. Los que faltan no valen todavía: no los entregues.` : `Registrados ${codigos.length} códigos.`, !!r.error);
-      pintarReparto();
-      $('#reparto-reintentar').hidden = !faltan;
-      try { await refrescar(); } catch (e) { /* la lista se queda como estaba */ }
+      estado('#licencias-estado', r.error ? `${r.error.message || 'No se ha podido registrar.'} Prueba otra vez antes de dar el enlace a los jugadores.` : `Registradas ${r.registradas} licencias.`, !!r.error);
+      try { await refrescar(); } catch (e) { pintarLicencias(); }
     }
-    $('#codigos-generar').addEventListener('click', () => { lanzar(modelo.faltan, false).catch(() => estado('#reparto-estado', 'No se han podido generar los códigos. Prueba otra vez.', true)); });
-    $('#reparto-reintentar').addEventListener('click', () => { enviarPendientes().catch(() => estado('#reparto-estado', 'No se ha podido registrar. Prueba otra vez.', true)); });
-    async function regenerar(alcance, jugadores, quien) {
-      if (ocupado) return;                      // ya se está registrando algo: nada nuevo hasta que acabe
-      const con = jugadores.filter((j) => j.sello);
-      if (!con.length) return;
-      const texto = alcance === 'campeonato'
-        ? `Vas a regenerar los códigos de TODOS los jugadores del campeonato (${con.length}). Todos los códigos que ya repartiste dejan de valer y tendrás que dar uno nuevo a cada jugador.`
-        : `Vas a regenerar el código de ${quien} (${nj(con.length, 'jugador', 'jugadores')}). El código que tenían deja de valer y tendrás que dar el nuevo a cada uno.`;
-      if (!(await confirmar(texto, alcance === 'campeonato' ? 'REGENERAR' : '', alcance === 'campeonato' ? 'Sí, regenerar todos' : 'Sí, regenerar'))) return;
-      await lanzar(con, true).catch(() => estado('#reparto-estado', 'No se han podido regenerar los códigos. Prueba otra vez.', true));
-    }
-    $('#regen-campeonato').addEventListener('click', () => { regenerar('campeonato', modelo.jugadores, 'todo el campeonato').catch(() => {}); });
-
-    /* ---------- el reparto en pantalla ---------- */
-    function pintarReparto() {
-      const caja = $('#reparto');
-      if (!hayCodigos()) { caja.hidden = true; poner($('#reparto-lista')); return; }
-      caja.hidden = false;
-      $('#reparto-cabecera').textContent = modelo.nombre;
-      const porSello = new Map(codigos.map((c) => [c.sello, c]));
-      poner($('#reparto-lista'), modelo.parejas.map((p) => {
-        const con = p.jugadores.filter((j) => j.sello && porSello.has(j.sello));
-        return con.length ? el('section', { class: 'reparto-pareja' }, el('h3', null, `Pareja ${p.id} · ${p.corto}`),
-          con.map((j) => { const c = porSello.get(j.sello); return el('div', { class: 'tira' + (c.registrado ? '' : ' sin-registrar') },
-            el('span', { class: 'tira-campeonato' }, modelo.nombre), el('span', { class: 'tira-nombre' }, j.nombre || `Jugador ${j.puesto}`), el('span', { class: 'tira-codigo' }, c.codigo),
-            c.registrado ? null : el('span', { class: 'tira-aviso' }, 'Sin registrar todavía: no lo entregues')); })) : null;
-      }));
-    }
+    $('#licencias-registrar').addEventListener('click', () => { registrar().catch(() => { ocupado = false; estado('#licencias-estado', 'No se ha podido registrar. Prueba otra vez.', true); }); });
     $('#envio-enlace-copiar').addEventListener('click', async () => {
       try { await raiz.navigator.clipboard.writeText($('#envio-enlace-url').textContent); estado('#envio-enlace-estado', 'Enlace copiado.'); }
       catch (e) { estado('#envio-enlace-estado', 'No he podido copiarlo. Selecciónalo y cópialo a mano.', true); }
-    });
-    $('#reparto-copiar').addEventListener('click', async () => {
-      try { await raiz.navigator.clipboard.writeText(R.textoParaCopiar(modelo, codigos.filter((c) => c.registrado))); estado('#reparto-estado', 'Copiado. Pégalo en un sitio seguro y borra el portapapeles cuando termines.'); }
-      catch (e) { estado('#reparto-estado', 'Este navegador no me deja copiar. Apúntalos de la pantalla o imprímelos.', true); }
-    });
-    $('#reparto-ocultar').addEventListener('click', (ev) => { const o = $('#reparto').classList.toggle('desenfocado'); ev.target.textContent = o ? 'Mostrar' : 'Ocultar'; });
-    $('#reparto-imprimir').addEventListener('click', () => { $('#reparto-aviso-pdf').hidden = false; });
-    $('#reparto-imprimir-no').addEventListener('click', () => { $('#reparto-aviso-pdf').hidden = true; });
-    $('#reparto-imprimir-seguir').addEventListener('click', () => { $('#reparto-aviso-pdf').hidden = true; $('#reparto').classList.remove('desenfocado'); $('#reparto-ocultar').textContent = 'Ocultar'; raiz.print(); });
-    $('#reparto-guardados').addEventListener('click', async () => {
-      if (!(await confirmar('Al pulsar «Sí» se borran los códigos de esta pantalla y no se podrán volver a ver. Si alguno se pierde, habrá que regenerarlo. ¿Los has guardado todos?', '', 'Sí, ya los he guardado'))) return;
-      vaciarTodo(); await refrescar().catch(() => {}); $('#codigos-resumen').textContent += ' Códigos borrados de la pantalla.';
     });
   }
 

@@ -532,19 +532,11 @@ function llegaAPuntC() {
         const f = [...await qp.evaluate(revisar), ...await qp.evaluate(botonesAnchos), ...(await Promise.all([].concat(extra || []).map((e) => qp.evaluate(e)))).flat()];
         for (const x of f) fallos.push(`${w}x${h} · envíos · ${donde} · ${x}`);
       };
-      await Z.elegir(qp); await qp.waitForSelector('#paso-codigos:not([hidden])');
+      await Z.elegir(qp); await qp.waitForSelector('#paso-licencias:not([hidden])');
       await miraQ('campeonato elegido');
-      await qp.click('#codigos-generar'); await qp.waitForSelector('#reparto .tira');
-      await miraQ('códigos para repartir');
-      if (!(await qp.textContent('#reparto')).includes(LARGA) && !(await qp.textContent('#codigos-tabla')).includes(LARGA)) throw new Error('envíos · falta el nombre largo en la pantalla');
-      await qp.emulateMedia({ media: 'print' });
-      {
-        const roto = await qp.evaluate(() => { const iw = document.documentElement.clientWidth; return [...document.querySelectorAll('#reparto .tira')].filter((t) => { const r = t.getBoundingClientRect(); return getComputedStyle(t).breakInside !== 'avoid' || r.width <= 0 || r.right > iw + 1 || r.left < -1 || t.scrollWidth > t.clientWidth + 1 || [...t.children].some((c) => c.scrollWidth > c.clientWidth + 1); }).length + (document.documentElement.scrollWidth > iw ? 1000 : 0); });
-        if (roto) throw new Error(`${w}x${h} · envíos · vista de impresión: ${roto} tiras partidas, cortadas o fuera de la página`);
-      }
-      await qp.emulateMedia({ media: 'screen' });
-      await qp.click('#reparto-guardados'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('confirmar «Ya los he guardado»');
-      await qp.click('#confirmar-si'); await qp.waitForFunction(() => document.querySelector('#reparto').hidden);
+      await qp.click('#licencias-registrar'); await qp.waitForFunction(() => /Registradas \d+ licencias/.test(document.querySelector('#licencias-estado').textContent));
+      await miraQ('licencias registradas');
+      if (!(await qp.textContent('#licencias-tabla')).includes(LARGA)) throw new Error('envíos · falta el nombre largo en la pantalla');
       await qp.waitForSelector('#paso-jornada:not([hidden])'); await qp.waitForSelector('#jornada-estado:has-text("todavía no están abiertos")');
       await miraQ('jornada sin abrir');
       await qp.click('#jornada-abrir'); await qp.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');

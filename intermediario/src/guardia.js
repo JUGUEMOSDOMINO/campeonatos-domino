@@ -1,19 +1,18 @@
-// Quién puede pasar: límites por red, pausa del campeonato, código de envío y token de administración.
+// Quién puede pasar: límites por red, pausa del campeonato, clave de entrada (cuatro cifras de la licencia) y token de administración.
 //
 // Regla de oro: cada tope se aplica DENTRO del mismo lote de D1 (batch) que mira el código o el token. Un lote no se mezcla con otro, así que
 // no hay hueco entre «comprobar el tope» y «apuntar el fallo»: con N peticiones a la vez no se miran más códigos que el tope.
-//   - Si hay sitio (menos fallos apuntados que el tope), el intento se mira y, si el código no vale, se apunta como fallo en ese mismo lote.
+//   - Si hay sitio (menos fallos apuntados que el tope), el intento se mira y, si la clave no vale, se apunta como fallo en ese mismo lote.
 //     Contado con el propio intento, equivale a «se pasa del tope si, con él, hay más de N».
-//   - Si no hay sitio, el código ni se consulta (la consulta lleva el mismo «no hay sitio» dentro) y la respuesta (429 o 503) no dice nada de él.
-//   - Un código bueno no deja fila; un intento rechazado por un tope tampoco (castigarlo más no sirve y alargaría el castigo de quien comparte red).
-//   - Pausa del campeonato (100 fallos desde la última reanudación): solo pasan las redes admitidas (código válido en las últimas 24 h), y cada una puede
-//     fallar 3 veces desde que empezó la pausa. Tope duro (200 fallos en 24 h, reanudar no lo levanta): no pasa nadie, ni con un código bueno.
-// Ningún fallo revela qué códigos existen: código inexistente, revocado o de otro campeonato hacen exactamente el mismo trabajo
+//   - Si no hay sitio, la clave ni se consulta (la consulta lleva el mismo «no hay sitio» dentro) y la respuesta (429 o 503) no dice nada de él.
+//   - Una clave buena no deja fila; un intento rechazado por un tope tampoco (castigarlo más no sirve y alargaría el castigo de quien comparte red).
+//   - Pausa del campeonato (60 fallos desde la última reanudación): solo pasan las redes admitidas (entrada válida en las últimas 24 h), y cada una puede
+//     fallar 5 veces desde que empezó la pausa. Tope duro (120 fallos en 24 h, reanudar no lo levanta): no pasa nadie, ni con una clave buena.
+// Ningún fallo revela qué claves existen: clave inexistente o de otro campeonato hacen exactamente el mismo trabajo
 // (una HMAC y el mismo lote) y dan exactamente la misma respuesta.
 import { LIMITES as L } from './limites.js';
 import { Rechazo, rechazar } from './http.js';
 import { huella, tokenValido } from './cripto.js';
-import { forma } from './codigo.js';
 import { prefijoRed, prefijoAmplio } from './red.js';
 
 const tope = () => new Rechazo(429, 'demasiados_intentos');
@@ -36,8 +35,10 @@ export async function limitarRed(c, limite = 'LIMITE_RED') {
 
 // ---- fragmentos de SQL (parámetros: ?1 red, ?2 zona, ?3 torneo, ?4 ahora, ?5 huella del código) ----
 const n = (donde, ventana) => `(SELECT COUNT(*) FROM fallos WHERE ${donde} AND hora > ?4 - ${ventana})`;
-// La red (o su zona) ya no tiene sitio. En el panel ?2 es NULL y no hay tope de zona.
-const SIN_SITIO_RED = `(${n('red = ?1', L.horaMs)} >= ${L.fallosHora} OR ${n('red = ?1', L.ventanaMs)} >= ${L.fallosDia} OR (?2 IS NOT NULL AND ${n('zona = ?2', L.ventanaMs)} >= ${L.fallosZonaDia}))`;
+// La red (o su zona) ya no tiene sitio.
+const SIN_SITIO_RED = `(${n('red = ?1', L.horaMs)} >= ${L.fallosHora} OR ${n('red = ?1', L.ventanaMs)} >= ${L.fallosDia} OR ${n('zona = ?2', L.ventanaMs)} >= ${L.fallosZonaDia})`;
+// Lo mismo para el token del panel, con sus topes propios y solo sus filas (red 'a|…'): los fallos de los jugadores no llegan aquí ni al revés.
+const SIN_SITIO_ADMIN = `(${n('red = ?1', L.horaMs)} >= ${L.adminFallosHora} OR ${n('red = ?1', L.ventanaMs)} >= ${L.adminFallosDia})`;
 // Fallos del campeonato desde que se reanudó por última vez (reanudar no borra nada: solo marca desde cuándo se cuenta la pausa).
 const FALLOS_PAUSA_DONDE = `torneo = ?3 AND hora > MAX(?4 - ${L.ventanaMs}, COALESCE((SELECT reanudado_en FROM torneos WHERE id = ?3), 0))`;
 const FALLOS_PAUSA = `(SELECT COUNT(*) FROM fallos WHERE ${FALLOS_PAUSA_DONDE})`;
@@ -51,47 +52,53 @@ const FALLOS_DE_MI_RED_EN_PAUSA = `(SELECT COUNT(*) FROM fallos WHERE ${FALLOS_P
 // mientras no haya fallado ya «fallosRedEnPausa» veces desde que empezó la pausa.
 const EN_PAUSA = `(${TOPE_DURO} OR (${FALLOS_PAUSA} >= ${L.globalDia} AND (
   NOT EXISTS (SELECT 1 FROM redes WHERE torneo = ?3 AND red = ?1 AND hora > ?4 - ${L.ventanaMs}) OR ${FALLOS_DE_MI_RED_EN_PAUSA} >= ${L.fallosRedEnPausa})))`;
-const CODIGO_ACTIVO = `EXISTS (SELECT 1 FROM codigos WHERE huella = ?5 AND estado = 'activo')`;
+// Entradas de este campeonato con esa huella (y, si el jugador eligió, ese sello). ?5 huella de la clave, ?6 sello elegido o NULL.
+const ENTRADA = `entradas WHERE torneo = ?3 AND huella = ?5 AND (?6 IS NULL OR sello = ?6)`;
+const HAY_ENTRADA = `EXISTS (SELECT 1 FROM ${ENTRADA})`;
 
-// Lo que dice el panel: pausa por 100 fallos (desde la última reanudación) o tope duro de 200 en 24 h.
+// Lo que dice el panel: pausa por 60 fallos (desde la última reanudación) o tope duro de 120 en 24 h.
 export async function estaPausado(c, torneo) {
   return (await c.db.prepare(`SELECT (${FALLOS_PAUSA} >= ${L.globalDia} OR ${TOPE_DURO}) AS p`).bind(null, null, torneo, c.ahora).first()).p === 1;
 }
 
-// Código de envío → sello (o rechazo). Un solo lote: tope, consulta del código, fallo y aviso de pausa.
-export async function autenticarCodigo(c, torneo, texto) {
-  const h = await huella(c.env.PEPPER, 'c|' + torneo + '|' + forma(texto));
-  const p = [c.red, c.zona, torneo, c.ahora, h];
+// Clave de entrada (las cuatro cifras de la licencia, ya mezcladas con K_env en el navegador) → las personas que le corresponden (o rechazo).
+// Un solo lote: tope, consulta, fallo y aviso de pausa. Solo cuenta como fallo una clave que no es de nadie del campeonato (o un sello que no es de esa clave):
+// acertar, aunque coincida con varias personas, no deja fila. Devuelve [{ sello, pareja, puesto }] (1 si entró, varias si hay que elegir).
+export async function autenticar(c, torneo, clave, sello = null) {
+  const h = await huella(c.env.PEPPER, 'l|' + torneo + '|' + clave);
+  const p = [c.red, c.zona, torneo, c.ahora, h, sello];
   const [r] = await c.db.batch([
     c.db.prepare(`SELECT ${SIN_SITIO_RED} AS rojo, ${EN_PAUSA} AS pausa,
-      (SELECT sello FROM codigos WHERE huella = ?5 AND estado = 'activo' AND NOT ${SIN_SITIO_RED} AND NOT ${EN_PAUSA}) AS sello`).bind(...p),
+      (SELECT json_group_array(json_object('sello', sello, 'pareja', pareja, 'puesto', puesto)) FROM
+        (SELECT sello, pareja, puesto FROM ${ENTRADA} AND NOT ${SIN_SITIO_RED} AND NOT ${EN_PAUSA} ORDER BY pareja, puesto, sello LIMIT 20)) AS candidatos`).bind(...p),
     c.db.prepare(`INSERT INTO fallos (red, zona, torneo, hora) SELECT ?1, ?2, ?3, ?4
-      WHERE NOT ${CODIGO_ACTIVO} AND NOT ${SIN_SITIO_RED} AND NOT ${EN_PAUSA}`).bind(...p),
+      WHERE NOT ${HAY_ENTRADA} AND NOT ${SIN_SITIO_RED} AND NOT ${EN_PAUSA}`).bind(...p),
     // Aviso de pausa, una sola vez por pausa (desde la última reanudación).
     c.db.prepare(`INSERT INTO avisos (torneo, tipo, detalle, hora) SELECT ?3, 'pausa_codigos', '', ?4
-      WHERE NOT ${CODIGO_ACTIVO} AND EXISTS (SELECT 1 FROM torneos WHERE id = ?3) AND ${FALLOS_PAUSA} >= ${L.globalDia}
+      WHERE NOT ${HAY_ENTRADA} AND EXISTS (SELECT 1 FROM torneos WHERE id = ?3) AND ${FALLOS_PAUSA} >= ${L.globalDia}
         AND NOT EXISTS (SELECT 1 FROM avisos WHERE torneo = ?3 AND tipo = 'pausa_codigos'
           AND hora > MAX(?4 - ${L.ventanaMs}, COALESCE((SELECT reanudado_en FROM torneos WHERE id = ?3), 0)))`).bind(...p),
     // Aviso del tope duro, una vez cada 24 h.
     c.db.prepare(`INSERT INTO avisos (torneo, tipo, detalle, hora) SELECT ?3, 'tope_fallos_dia', '', ?4
-      WHERE NOT ${CODIGO_ACTIVO} AND EXISTS (SELECT 1 FROM torneos WHERE id = ?3) AND ${TOPE_DURO}
+      WHERE NOT ${HAY_ENTRADA} AND EXISTS (SELECT 1 FROM torneos WHERE id = ?3) AND ${TOPE_DURO}
         AND NOT EXISTS (SELECT 1 FROM avisos WHERE torneo = ?3 AND tipo = 'tope_fallos_dia' AND hora > ?4 - ${L.ventanaMs})`).bind(...p),
   ]);
   const f = r.results[0];
   if (f.rojo) throw tope();
   if (f.pausa) rechazar(503, 'entrada_en_pausa');
-  if (f.sello === null) rechazar(401, 'codigo_no_valido');
-  return f.sello;
+  const candidatos = JSON.parse(f.candidatos);
+  if (!candidatos.length) rechazar(401, 'licencia_no_valida');
+  return candidatos;
 }
 
-// Token del panel: contadores propios (red 'a|…', sin zona, torneo ''). La comparación del token se hace antes, sin tocar la base de datos.
+// Token del panel: contador propio (red 'a|…', sin zona, torneo '') y topes propios (adminFallosHora/Dia). La comparación del token se hace antes, sin tocar la base de datos.
 export async function autenticarAdmin(c) {
   const m = /^Bearer (\S{1,200})$/.exec(c.request.headers.get('Authorization') || '');
   const bueno = (await tokenValido(m ? m[1] : '', c.env.HUELLA_TOKEN_ADMIN)) && !!m;     // siempre se calcula, haya o no cabecera
   const p = [c.red, null, '', c.ahora];
   const [r] = await c.db.batch([
-    c.db.prepare(`SELECT ${SIN_SITIO_RED} AS rojo`).bind(...p),
-    c.db.prepare(`INSERT INTO fallos (red, zona, torneo, hora) SELECT ?1, NULL, '', ?4 WHERE ?5 = 0 AND NOT ${SIN_SITIO_RED}`).bind(...p, bueno ? 1 : 0),
+    c.db.prepare(`SELECT ${SIN_SITIO_ADMIN} AS rojo`).bind(...p),
+    c.db.prepare(`INSERT INTO fallos (red, zona, torneo, hora) SELECT ?1, NULL, '', ?4 WHERE ?5 = 0 AND NOT ${SIN_SITIO_ADMIN}`).bind(...p, bueno ? 1 : 0),
   ]);
   if (r.results[0].rojo) throw tope();
   if (!bueno) rechazar(401, 'token_no_valido');

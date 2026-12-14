@@ -18,7 +18,9 @@
      (con un envío ilegible no se dice nunca «coinciden»: la mesa no se puede dar por buena sin que alguien lo mire).
    - avisos: envios_anteriores (hay envíos descartados por «lista_cambiada»: de antes de cambiar la lista; no cuentan), jugador_fuera_de_la_lista (un envío de alguien que ya no está en la mesa; no cuenta),
      lado_distinto_del_servidor (el servidor tiene a alguien en el lado contrario al de la lista).
-   - envios: una fila por jugador que cuenta (y por cada envío anterior): { sello, lado, ladoServidor, resultado, lectura, problema, deMesa?, anterior, servidor: { estado, motivo } }.
+     misma_pareja_delegada (los dos envíos que coinciden son de la MISMA pareja y los dos marcaron «la otra pareja me ha pedido que lo envíe yo»: el resultado se da por bueno, pero la otra
+     pareja no ha dicho nada; la mesa de control tiene que mirarlo antes de aceptar).
+   - envios: una fila por jugador que cuenta (y por cada envío anterior): { sello, lado, ladoServidor, resultado, lectura, problema, deMesa?, delegado, anterior, servidor: { estado, motivo } }.
    - grupos: [{ resultado, sellos }]: lo que ha enviado cada grupo de jugadores que coinciden. sinEnviar: los sellos de la lista sin ningún envío que cuente. */
 (function (raiz) {
   'use strict';
@@ -27,7 +29,7 @@
   const ID = /^[a-z0-9][a-z0-9-]{2,59}$/, SELLO = /^[A-Za-z0-9_-]{22}$/, GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
   const CASOS = ['sin_envios', 'sobre_de_otra_mesa', 'marca_de_otro_resultado', 'tantos_fuera_de_cota', 'envio_ilegible', 'misma_pareja_no_coincide', 'no_jugada_contra_resultado',
     'orientacion_invertida', 'parejas_no_coinciden', 'solo_una_pareja', 'coinciden'];
-  const AVISOS = ['envios_anteriores', 'jugador_fuera_de_la_lista', 'lado_distinto_del_servidor'];
+  const AVISOS = ['envios_anteriores', 'jugador_fuera_de_la_lista', 'lado_distinto_del_servidor', 'misma_pareja_delegada'];
   const MAL = (txt) => { throw new TypeError(txt); };
 
   // El mismo resultado visto desde el otro lado: cambian las partidas y los tantos de sitio. «No se ha jugado» es igual para los dos.
@@ -81,7 +83,7 @@
       if (anterior) avisos.add('envios_anteriores');
       else if (!lado) { avisos.add('jugador_fuera_de_la_lista'); continue; }
       const abierto = await E.abrir(k, e.sobre, e.marca, t, j, e.grupo, e.mesa, e.sello);   // lo único que da un resultado por bueno
-      const fila = { sello: e.sello, lado, ladoServidor: e.lado === 'i' || e.lado === 'd' ? e.lado : null, resultado: abierto, lectura: abierto ? E.leerResultado(abierto) : null, problema: null, anterior,
+      const fila = { sello: e.sello, lado, ladoServidor: e.lado === 'i' || e.lado === 'd' ? e.lado : null, resultado: abierto, lectura: abierto ? E.leerResultado(abierto) : null, problema: null, delegado: e.delegado === 1 || e.delegado === true, anterior,
         servidor: { estado: e.estado ?? null, motivo: e.motivo ?? null } };
       if (!abierto) Object.assign(fila, await problemaDe(k, e, t, j, e.grupo, e.mesa, mesas));
       if (!anterior && lado && fila.ladoServidor && fila.ladoServidor !== lado) avisos.add('lado_distinto_del_servidor');
@@ -104,7 +106,13 @@
       else if (!mismaPareja) casos.add('parejas_no_coinciden');
     }
     if (!contados.length) casos.add('sin_envios');
-    else if (![...casos].length && legibles.length) casos.add(new Set(legibles.map((f) => f.lado)).size === 2 ? 'coinciden' : 'solo_una_pareja');
+    else if (![...casos].length && legibles.length) {
+      const lados = new Set(legibles.map((f) => f.lado)).size;
+      // Dos envíos de la misma pareja valen solo si los dos dicen que la otra pareja pidió delegar: se da por coincidente, con aviso visible.
+      const delegada = lados === 1 && legibles.length >= 2 && legibles.every((f) => f.delegado);
+      if (delegada) avisos.add('misma_pareja_delegada');
+      casos.add(lados === 2 || delegada ? 'coinciden' : 'solo_una_pareja');
+    }
     const lista = CASOS.filter((c) => casos.has(c));
     const veredicto = lista[0];
 

@@ -19,19 +19,6 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 .jugador-nombre { font-weight: 700; flex: 1 1 140px; min-width: 0; }
 .jugador-estado { flex: 1 1 140px; min-width: 0; color: var(--tinta2); }
 .jugador-estado.malo { color: var(--marca); }
-.mesas-det { margin: 8px 0; }
-.mesas-det summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
-.reparto-cabecera { font-weight: 700; font-size: 1.1rem; }
-.reparto-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-.reparto-pareja { border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px; min-width: 0; }
-.reparto-pareja h3 { margin: 0 0 6px; font-size: 1rem; }
-.tira { display: flex; flex-direction: column; gap: 2px; border: 2px dashed var(--tinta2); border-radius: 8px; padding: 8px; margin: 6px 0; break-inside: avoid; page-break-inside: avoid; }
-.tira-campeonato { font-size: .85rem; color: var(--tinta2); }
-.tira-nombre { font-weight: 700; }
-.tira-codigo { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.6rem; letter-spacing: .12em; }
-.tira-aviso { color: var(--marca); font-weight: 700; font-size: .9rem; }
-.sin-registrar { border-color: var(--marca); }
-.desenfocado .tira-codigo { filter: blur(9px); user-select: none; }
 @media (max-width: 600px) {
   .tabla-panel thead { display: none; }
   .tabla-panel, .tabla-panel tbody, .tabla-panel tr, .tabla-panel td { display: block; width: 100%; box-sizing: border-box; }
@@ -40,12 +27,8 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
   .tabla-panel td::before { content: attr(data-etiqueta); display: block; font-size: .85rem; font-weight: 700; color: var(--tinta2); }
   .paso .acciones .boton, .confirmar .acciones .boton { flex: 1 1 100%; }
 }
-@media print {
-  header.barra, footer.pie, #cab, .paso:not(#reparto), .confirmar, .reparto-acciones, #reparto-aviso, #reparto-estado, #reparto-aviso-pdf { display: none !important; }
-  .paso { border: 0; padding: 0; margin: 0; max-width: none; }
-  .desenfocado .tira-codigo { filter: none; }
-  .reparto-lista { display: block; }
-  .reparto-pareja { border: 0; padding: 0; break-inside: avoid; page-break-inside: avoid; }
+@media print {   /* el panel lleva datos de los jugadores: no se imprime */
+  header.barra, footer.pie, #cab, .paso, .confirmar { display: none !important; }
 }
 
 /* La jornada: una tarjeta por mesa, con lo que ha enviado cada jugador y sus acciones. */

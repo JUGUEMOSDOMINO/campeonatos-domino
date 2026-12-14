@@ -59,8 +59,8 @@ describe('H2: PUT /mesas sube la versión de lo que cambia', () => {
       const e = despues.find((x) => x.sello === sello);
       if (sello !== w.personas.P1.sello) expect(e.version, sello).toBe(version);
     }
-    // P3 sigue pudiendo reenviar con la versión que ya tenía, sin pasar por «yo».
-    expect((await w.enviar('P3', R1, { version: w.personas.P3.version })).status).toBe(200);
+    // P4, que aún no había enviado, puede enviar con la versión 0 sin pasar por «yo».
+    expect((await w.enviar('P4', R1, { version: 0 })).status).toBe(200);
   });
 
   it('lo aceptado sigue sin tocarse: ni estado, ni lado, ni versión', async () => {
