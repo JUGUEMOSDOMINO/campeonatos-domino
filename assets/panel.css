@@ -27,6 +27,10 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
   .tabla-panel td::before { content: attr(data-etiqueta); display: block; font-size: .85rem; font-weight: 700; color: var(--tinta2); }
   .paso .acciones .boton, .confirmar .acciones .boton { flex: 1 1 100%; }
 }
+@media print {   /* el panel lleva datos de los jugadores: no se imprime */
+  header.barra, footer.pie, #cab, .paso, .confirmar { display: none !important; }
+}
+
 /* La jornada: una tarjeta por mesa, con lo que ha enviado cada jugador y sus acciones. */
 .mesas-lista { display: grid; gap: 10px; }
 .mesa-card { border: 1px solid var(--linea); border-left: 6px solid var(--tinta2); border-radius: var(--radio); padding: 10px 12px; background: var(--fondo); min-width: 0; overflow-wrap: anywhere; }
