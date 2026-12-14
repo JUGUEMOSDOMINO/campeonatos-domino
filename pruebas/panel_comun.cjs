@@ -1,5 +1,5 @@
 // Lo que comparten las pruebas del panel de envíos (envios.html): datos publicados INVENTADOS (cifrados con la clave de prueba), el intermediario SIMULADO y la página abierta en un navegador de verdad.
-// Nunca se llama a la red real. Ningún código, nombre ni licencia es real.
+// Nunca se llama a la red real. Ninguna licencia ni nombre es real.
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs'), path = require('path');
@@ -16,7 +16,9 @@ const T = 'sp-panel-de-prueba', OTRO = 'parejas-de-prueba-2026-11-14';
 const kEnv = crypto.randomBytes(32);
 const personas = Array.from({ length: 400 }, () => P.nuevo());
 const NOMBRES = ['Ana', 'Berta', 'Carla', 'Dora', 'Eva', 'Fina', 'Gema', 'Hilda', 'Irene'];
-const part = (id, a, b, corto) => ({ id, corto, j1_nombre: a, j1_apellido1: 'Inventada', ...(b ? { j2_nombre: b, j2_apellido1: 'Imaginaria' } : {}), grupo: 'A', zona: null, ret: false, ret_desde: null });
+// licencias inventadas (NN/NNNN de la Federación): las 4 últimas cifras son 1000 + 2·id y 1001 + 2·id, todas distintas
+const lic = (n) => '99/' + String(1000 + n);
+const part = (id, a, b, corto, conLicencia = true) => ({ id, corto, j1_nombre: a, j1_apellido1: 'Inventada', ...(conLicencia ? { j1_licencia: lic(2 * id) } : {}), ...(b ? { j2_nombre: b, j2_apellido1: 'Imaginaria', ...(conLicencia ? { j2_licencia: lic(2 * id + 1) } : {}) } : {}), grupo: 'A', zona: null, ret: false, ret_desde: null });
 const mesa = (n, izq, dcha, estado = 'pendiente') => ({ grupo: 'A', mesa: n, mesa_grupo: n, izq: [izq], dcha: [dcha], estado, ausentes: [], p_izq: null, p_dcha: null, t_izq: null, t_dcha: null });
 const base_ = (o = {}) => ({ version: '1.1', publicado: '2026-12-07T10:00:00Z', jornadas: [], sustituciones: [], clasificacion: [], torneo: { id: T, nombre: 'SÚPER PRESTIGIO DE PRUEBA', tipo: 'sp', temporada: '2026-27', n_jornadas: 14, estado: 'en_juego', hay_b: false },
   jornada: { numero: 3, completa: false, mesas_pendientes: 2, sorteo: null, sin_sortear: false, emparejamiento: 'fijado' }, ...o });
@@ -77,9 +79,9 @@ const docJornada = (n) => ({ ...actualJornada(n), jornada: { numero: n, completa
 // Lo que envía un jugador (sobre y marca con la K_env del campeonato) y lo que el Worker simulado guarda.
 const E = require('../assets/envios.js');
 const llaves = () => E.claves(new Uint8Array(kEnv));
-async function enviar(w, { j = 3, grupo = 'A', mesaN = '1', persona, res, estado, hora }) {
+async function enviar(w, { j = 3, grupo = 'A', mesaN = '1', persona, res, estado, hora, delegado }) {
   const k = await llaves(), s = await C.sello(await C.claveSellos(new Uint8Array(kEnv)), T, persona);
-  return w.sembrarEnvio({ j, grupo, mesa: mesaN, sello: s, sobre: await E.sobre(k, T, j, grupo, mesaN, s, res), marca: await E.marca(k, T, j, grupo, mesaN, res), estado, hora });
+  return w.sembrarEnvio({ j, grupo, mesa: mesaN, sello: s, sobre: await E.sobre(k, T, j, grupo, mesaN, s, res), marca: await E.marca(k, T, j, grupo, mesaN, res), estado, hora, delegado });
 }
 
-module.exports = { base, SERVIDOR, TOKEN, T, OTRO, kEnv, personas, W, C, P, E, K, part, mesa, base_, actualChico, personasChico, actualGrande, personasGrande, indice, selloDe, abrir, elegir, sinCodigosEn, actualJornada, personasJornada, empJornada, docJornada, enviar, llaves };
+module.exports = { lic, base, SERVIDOR, TOKEN, T, OTRO, kEnv, personas, W, C, P, E, K, part, mesa, base_, actualChico, personasChico, actualGrande, personasGrande, indice, selloDe, abrir, elegir, sinCodigosEn, actualJornada, personasJornada, empJornada, docJornada, enviar, llaves };

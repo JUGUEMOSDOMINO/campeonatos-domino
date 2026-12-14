@@ -1,7 +1,6 @@
 // Ayudante de las pruebas: hace de navegador (K_env, sellos, sobres, marcas) y de reloj. Todo inventado; PEPPER y token al azar en cada mundo.
 import { env } from 'cloudflare:workers';
 import { crear } from '../src/index.js';
-import { nuevo as nuevoCodigo } from '../src/codigo.js';
 
 export const ORIGEN = 'https://juguemosdomino.github.io';
 const enc = new TextEncoder();
@@ -12,7 +11,7 @@ export const azarTexto = (n = 12) => aB64url(azar(n));
 const hex = (u) => [...u].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const sha256hex = async (t) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t))));
 
-const TABLAS = ['torneos', 'jornadas', 'mesas', 'codigos', 'envios', 'reclamaciones', 'fallos', 'usos', 'redes', 'avisos'];
+const TABLAS = ['torneos', 'jornadas', 'mesas', 'entradas', 'envios', 'reclamaciones', 'fallos', 'usos', 'redes', 'avisos'];
 export async function vaciar() { await env.DB.batch(TABLAS.map((t) => env.DB.prepare('DELETE FROM ' + t))); }
 
 // Límite por minuto simulado con el reloj de la prueba (el real, de Cloudflare, se prueba aparte).
@@ -87,15 +86,26 @@ export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase()
   };
 
   // ---- jugadores y mesas ----
-  w.registrar = async (nombre, { regenerar = false } = {}) => {
-    const codigo = nuevoCodigo(), sello = await w.sello(nombre);
-    const r = await w.admin('POST', '/codigos', { codigos: [{ codigo, sello, regenerar }] });
+  // La entrada: las cuatro cifras de la licencia (inventadas) → clave4 = HMAC(K_env, "l|t|cuatro")[0..16], como la calcula el navegador.
+  w.clave4 = async (cuatro) => aB64url(await hmac16('l|' + torneo + '|' + cuatro));
+  w.entradas = new Map();   // nombre → { sello, clave, pareja, puesto } (lo que el panel sube con PUT /licencias)
+  let siguiente = 0;
+  w.subirEntradas = () => w.admin('PUT', '/licencias', { entradas: [...w.entradas.values()] });
+  // Da de alta a una persona (con sus cuatro cifras, únicas por defecto) y sube la lista completa, como el panel.
+  w.registrar = async (nombre, { cuatro, pareja, puesto } = {}) => {
+    const n = ++siguiente, c = cuatro ?? String(1000 + n), sello = await w.sello(nombre);
+    w.entradas.set(nombre, { sello, clave: await w.clave4(c), pareja: pareja ?? Math.ceil(n / 2), puesto: puesto ?? (n % 2 ? 1 : 2) });
+    const r = await w.subirEntradas();
     if (r.status !== 200) throw new Error('No se pudo registrar: ' + r.texto);
     const p = w.personas[nombre] || (w.personas[nombre] = { version: 0 });
-    Object.assign(p, { codigo, sello });
+    Object.assign(p, { cuatro: c, clave: w.entradas.get(nombre).clave, sello });
     return p;
   };
+  // Lo que manda el navegador para entrar: la clave y, si hubo que elegir, el sello elegido.
+  w.auth = (nombre, { clave, elegir } = {}) => ({ clave: clave ?? w.personas[nombre].clave, ...(elegir ? { sello: elegir === true ? w.personas[nombre].sello : elegir } : {}) });
+  w.listas = {};   // la última lista de mesas subida de cada jornada, con nombres
   w.subirMesas = async (jornada, grupos) => { // grupos: { A: { '1': { i: ['P1','P2'], d: ['P3','P4'] } } } con nombres inventados
+    w.listas[jornada] = grupos;
     const out = {};
     for (const [g, ms] of Object.entries(grupos)) {
       out[g] = {};
@@ -110,9 +120,9 @@ export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase()
     if (r.status !== 200) throw new Error('No se pudo subir la lista: ' + r.texto);
     return w;
   };
-  w.cuerpoEnvio = async (nombre, resultado, { jornada = 1, grupo = 'A', mesa = '1', version, codigo } = {}) => {
+  w.cuerpoEnvio = async (nombre, resultado, { jornada = 1, grupo = 'A', mesa = '1', version, clave, elegir, delegado } = {}) => {
     const p = w.personas[nombre];
-    return { codigo: codigo ?? p.codigo, grupo, mesa, version: version ?? p.version, sobre: await w.sobre(jornada, grupo, mesa, p.sello, resultado), marca: await w.marca(jornada, grupo, mesa, resultado) };
+    return { ...w.auth(nombre, { clave, elegir }), ...(delegado === undefined ? {} : { delegado }), grupo, mesa, version: version ?? p.version, sobre: await w.sobre(jornada, grupo, mesa, p.sello, resultado), marca: await w.marca(jornada, grupo, mesa, resultado) };
   };
   w.enviar = async (nombre, resultado, o = {}) => {
     const { jornada = 1, ip } = o, p = w.personas[nombre];
@@ -120,7 +130,16 @@ export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase()
     if (r.status === 200 && o.version === undefined) p.version = r.json.version;
     return r;
   };
-  w.yo = (nombre, { jornada = 1, ip, codigo } = {}) => w.llamar('POST', `/v1/t/${torneo}/j/${jornada}/yo`, { cuerpo: { codigo: codigo ?? w.personas[nombre].codigo }, ip });
+  // Un envío que sustituye a otro de la misma persona, por el único camino que queda: la lista de mesas la saca y la vuelve a meter (su envío queda descartado
+  // por «lista_cambiada» y el nuevo lo sustituye). Para probar lo que pasa cuando el envío cambia de verdad bajo los ojos del árbitro.
+  w.reenvio = async (nombre, resultado, { jornada = 1, ...o } = {}) => {
+    const lista = w.listas[jornada], sin = {};
+    for (const [g, ms] of Object.entries(lista)) { sin[g] = {}; for (const [m, l] of Object.entries(ms)) sin[g][m] = { i: l.i.filter((n) => n !== nombre), d: l.d.filter((n) => n !== nombre) }; }
+    await w.subirMesas(jornada, sin); await w.subirMesas(jornada, lista);
+    const version = (await w.yo(nombre, { jornada })).json.envio.version;
+    return w.enviar(nombre, resultado, { jornada, version, ...o });
+  };
+  w.yo = (nombre, { jornada = 1, ip, clave, elegir } = {}) => w.llamar('POST', `/v1/t/${torneo}/j/${jornada}/yo`, { cuerpo: w.auth(nombre, { clave, elegir }), ip });
   w.publico = (jornada = 1, o = {}) => w.llamar('GET', `/v1/t/${torneo}/j/${jornada}/publico`, o);
   w.estadoDe = async (nombre, o) => { const r = await w.yo(nombre, o); return r.json?.envio ? { estado: r.json.envio.estado, motivo: r.json.envio.motivo } : r; };
   // Lo que lee el panel (GET /envios): la `version` del envío de este jugador en esa mesa. Es lo que el panel manda después como `visto` al aceptar.
@@ -130,14 +149,25 @@ export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase()
     const v = visto === undefined ? await w.versionEnPanel(nombre, { jornada, grupo, mesa }) : visto;
     return w.admin('POST', `/j/${jornada}/estado`, { grupo, mesa, sello: w.personas[nombre].sello, estado, ...extra, ...(v === null || v === undefined ? {} : { visto: v }) });
   };
+  // Una reclamación de las que ya había antes de «no se corrige» (los jugadores ya no pueden crearlas): se siembra a mano para probar lo que el panel sigue resolviendo.
+  w.sembrarReclamacion = async (nombre, resultado, { jornada = 1, grupo = 'A', mesa = '1' } = {}) => {
+    const k = [torneo, jornada, grupo, mesa, w.personas[nombre].sello];
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO reclamaciones (torneo, jornada, grupo, mesa, sello, sobre, marca, estado, motivo, hora) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'revision', 'reclamacion', ?8)
+        ON CONFLICT (torneo, jornada, grupo, mesa, sello) DO UPDATE SET sobre = excluded.sobre, marca = excluded.marca, estado = 'revision', motivo = 'reclamacion', hora = excluded.hora`)
+        .bind(...k, JSON.stringify(await w.sobre(jornada, grupo, mesa, w.personas[nombre].sello, resultado)), await w.marca(jornada, grupo, mesa, resultado), w.reloj.t),
+      env.DB.prepare('UPDATE envios SET version = version + 1 WHERE torneo = ?1 AND jornada = ?2 AND grupo = ?3 AND mesa = ?4 AND sello = ?5').bind(...k),
+    ]);
+  };
   w.filas = async (tabla) => (await env.DB.prepare('SELECT * FROM ' + tabla).all()).results;
   w.volcado = async () => JSON.stringify(Object.fromEntries(await Promise.all(TABLAS.map(async (t) => [t, await w.filas(t)]))));
   // Redes distintas: ip(n) = un /24 propio de IPv4; v6(a, b, host) = el /64 «b» del /48 «a».
   w.ip = (n) => `10.${n >> 8}.${n & 255}.9`;
   w.v4 = (c, d) => `198.51.${c}.${d}`;
   w.v6 = (a, b = 1, host = 1) => `2001:db8:${a.toString(16)}:${b.toString(16)}::${host.toString(16)}`;
-  // Un código con forma válida que seguro no está registrado (para los fallos).
-  w.codigoAjeno = () => { const mios = new Set(Object.values(w.personas).map((p) => p.codigo)); for (;;) { const c = nuevoCodigo(); if (!mios.has(c)) return c; } };
+  // La clave de unas cuatro cifras que seguro no están registradas (para los fallos).
+  w.mala = await w.clave4('ajena');            // una clave que nunca está registrada (las registradas son siempre de 4 cifras)
+  w.claveAjena = async () => { const mios = new Set([...w.entradas.values()].map((e) => e.clave)); for (let i = 0; ; i++) { const c = await w.clave4(String(9000 + i)); if (!mios.has(c)) return c; } };
   return w;
 }
 export const MIN = 60000, HORA = 3600000, DIA = 86400000;

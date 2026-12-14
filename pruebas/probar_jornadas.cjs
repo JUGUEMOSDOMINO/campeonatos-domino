@@ -12,6 +12,7 @@ const P = (pareja, puesto) => personas[2 * pareja - 2 + puesto - 1];
 const opciones = () => ({ actual: actualJornada(3), pers: personasJornada(), jornadas: { 1: docJornada(1), 2: docJornada(2), 3: docJornada(3) } });
 const estadosPOST = (w) => w.peticiones.filter((x) => x.metodo === 'POST' && /\/j\/\d+\/estado$/.test(x.ruta)).map((x) => JSON.parse(x.cuerpo));
 const tarjeta = (pg, grupo, mesa) => pg.locator(`.mesa-card[data-mesa="${grupo}|${mesa}"]`);
+const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 320, height: 800 }); const m = await pg.evaluate(() => { const a = window.innerWidth; return [...document.querySelectorAll('main *')].filter((e) => { const r = e.getBoundingClientRect(); return (r.width || r.height) && (r.right > a + 0.5 || r.left < -0.5); }).map((e) => e.tagName + '.' + e.className); }); await pg.setViewportSize({ width: 1000, height: 900 }); assert.deepStrictEqual(m, [], donde + ': a 320 px se corta algo'); };
 const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim());
 
 (async () => {
@@ -353,6 +354,25 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
     await r10.cerrar();
   }
   bien('M2 · una jornada anterior (solo lectura) no recibe nunca escrituras, ni pulsando a la fuerza los botones ocultos');
+
+  // ---- delegación: dos envíos iguales de la MISMA pareja (los dos «delegado») coinciden con un aviso visible y no entran en «Aceptar todas» ----
+  {
+    const { w: w8, r: r8, pg: p8 } = await pagina();
+    await enviar(w8, { mesaN: '1', persona: P(1, 1), res: X, delegado: true }); await enviar(w8, { mesaN: '1', persona: P(1, 2), res: X, delegado: true });   // la pareja 1 envía por las dos
+    await enviar(w8, { mesaN: '2', persona: P(3, 1), res: X }); await enviar(w8, { mesaN: '2', persona: P(4, 1), res: X });                                      // la mesa 2, una por pareja
+    await p8.click('#jornada-leer'); await p8.waitForFunction(() => /\(1\)/.test(document.querySelector('#aceptar-coinciden').textContent));
+    const t1 = await texto(tarjeta(p8, 'A', '1'));
+    assert(/Coinciden/.test(t1) && /los dos envíos son de la misma pareja/.test(t1) && /confírmalo con ellos antes de aceptar/.test(t1), t1);
+    assert.strictEqual(await tarjeta(p8, 'A', '1').locator('.aviso-delegado.malo').count(), 1, 'el aviso se ve como aviso');
+    assert.strictEqual(await tarjeta(p8, 'A', '2').locator('.aviso-delegado').count(), 0, 'una mesa normal no lo lleva');
+    assert(/\(1\)/.test(await p8.textContent('#aceptar-coinciden')), 'solo la mesa normal entra en «Aceptar todas las que coinciden»');
+    // sin la casilla, dos envíos iguales de la misma pareja no coinciden: falta la otra pareja
+    await enviar(w8, { mesaN: '1', persona: P(1, 1), res: X, delegado: false }); await enviar(w8, { mesaN: '1', persona: P(1, 2), res: X, delegado: false });
+    await p8.click('#jornada-leer'); await p8.waitForFunction(() => !/los dos envíos son de la misma pareja/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+    assert(/Solo una pareja ha enviado el resultado/.test(await texto(tarjeta(p8, 'A', '1'))), await texto(tarjeta(p8, 'A', '1')));
+    await sinCortes320(p8, 'aviso de delegación'); await r8.cerrar();
+  }
+  bien('delegación: dos envíos iguales de la misma pareja con «delegado» coinciden con un aviso visible (confirmarlo con ellos) y no entran en «Aceptar todas»; sin «delegado», solo ha enviado una pareja; a 320 px sin cortes');
 
   // ---- nada fuera de lo previsto ----
   assert(w.peticiones.every((x) => x.cab.authorization === 'Bearer ' + Z.TOKEN && !x.cab.cookie), 'solo con el token, sin cookies');

@@ -51,6 +51,8 @@ npx wrangler d1 migrations apply resultados-domino --remote -c wrangler.local.to
 
 Responde `y`. Debe decir que aplica `0001_inicial.sql`. Cuando haya migraciones nuevas, se repite el mismo comando.
 
+**Migración `0002_licencias.sql`** (la licencia como identificador): es solo aditiva. Crea la tabla `entradas` y añade `envios.delegado`; no toca nada de lo existente (la tabla `codigos` queda sin usar hasta una migración posterior que la borre). Se aplica **antes** de desplegar el Worker nuevo, con el mismo comando de arriba (debe decir que aplica `0002_licencias.sql`). El orden importa: el Worker nuevo ya no tiene las rutas `/codigos`, así que el panel y las pantallas antiguas dejan de funcionar con él (corte duro, sin modo doble): despliégalo fuera de las horas de juego y, justo después, pulsa «Registrar licencias» en `envios.html` en cada campeonato en marcha.
+
 (La migración `0001` se corrigió antes de desplegar nada: el grupo entró en las claves de `envios` y `reclamaciones`, y `fallos` lleva la zona ancha. Si alguna vez se hubiera aplicado una versión anterior, no basta con repetir el comando: hay que borrar la base y crearla de nuevo, pasos 12 y 4.)
 
 ## 6. Generar el token y el PEPPER
@@ -65,7 +67,7 @@ openssl rand -base64 32          # → este es el token del panel
 (`openssl` solo lo escribe en pantalla: no queda en el historial de la shell. Cópialos de ahí directamente al gestor de contraseñas.)
 
 - El **token** lo guarda el panel (`publicar.html`) en tu navegador, como el token de GitHub. Guárdalo también en el gestor de contraseñas de la mesa.
-- El **PEPPER** solo lo conoce el Worker. Guárdalo en el gestor de contraseñas: si se pierde, hay que regenerar todos los códigos.
+- El **PEPPER** solo lo conoce el Worker. Guárdalo en el gestor de contraseñas: si se pierde, hay que volver a registrar las licencias de cada campeonato desde el panel.
 - Al Worker no se le da el token, sino su **huella** (SHA-256 en hexadecimal):
 
 El token **no se escribe nunca en la línea de comandos** (se quedaría en el historial de la shell). Se pega cuando lo pide `read` y no se ve:
@@ -97,17 +99,17 @@ Cada comando pide el valor: pega el PEPPER en el primero y la huella (los 64 car
 
 ## 9. Comprobar
 
-1. `curl -s -X POST https://resultados.mesa-domino.workers.dev/v1/t/prueba-no-existe/j/1/yo -H 'Content-Type: application/json' -d '{"codigo":"AA0000"}'` debe contestar `Código no válido`.
+1. `curl -s -X POST https://resultados.mesa-domino.workers.dev/v1/t/prueba-no-existe/j/1/yo -H 'Content-Type: application/json' -d '{"clave":"AAAAAAAAAAAAAAAAAAAAAA"}'` debe contestar `Licencia no válida` (401, siempre igual).
 2. `curl -s https://resultados.mesa-domino.workers.dev/v1/admin/t/prueba-no-existe/avisos` debe contestar `Token no válido`.
 3. Si alguna dice «Error de configuración», falta uno de los dos secretos (paso 8).
 
-Una prueba con un token falso cuenta como fallo de tu red: 10 en una hora y te bloquea una hora. No repitas la segunda más de unas pocas veces.
+Una prueba con un token falso cuenta como fallo de tu red: 4 en una hora y te bloquea una hora (los fallos del panel y los de la licencia comparten los mismos topes). No repitas la segunda más de unas pocas veces.
 
 ## 9 bis. Usarlo desde la web
 
 1. En `publicar.html`, paso 1 «Conexión», pega también el token del intermediario (el del paso 6). Se guarda en este navegador; quítalo al terminar la jornada.
 2. Paso 9, «Abrir los envíos de este campeonato»: crea la clave de envíos del campeonato (una sola vez).
-3. En `envios.html`: reparte los códigos, abre la jornada (manda la lista de mesas), mira lo que llega y copia el bloque para el Excel. Al terminar el último día, «Cerrar el campeonato».
+3. En `envios.html`: «Registrar licencias» (las saca de la hoja WEB ya publicada; no hay nada que repartir), abre la jornada (manda la lista de mesas), mira lo que llega y copia el bloque para el Excel. Al terminar el último día, «Cerrar el campeonato».
 4. Antes de usarlo con jugadores de verdad, comprueba con la dirección real (la de `<meta name="intermediario">`) que el navegador llega al Worker: CORS y CSP.
 
 ## 10. Cambiar el token
@@ -120,7 +122,7 @@ Una prueba con un token falso cuenta como fallo de tu red: 10 en una hora y te b
 
 `npx wrangler secret put PEPPER -c wrangler.local.toml` con un valor nuevo.
 
-**Ojo: cambiar el PEPPER invalida todos los códigos personales a la vez**, porque en la base solo está la huella de cada código, calculada con el PEPPER. Hay que volver a mandar cada código desde el panel con «regenerar» (los envíos ya hechos se conservan). Las huellas de las redes también cambian: se pierden los contadores de fallos. Solo se cambia el PEPPER si se ha filtrado.
+**Ojo: cambiar el PEPPER invalida todas las entradas a la vez**, porque en la base solo está la huella de cada una, calculada con el PEPPER. Hay que pulsar «Registrar licencias» otra vez en el panel de cada campeonato en marcha (los envíos ya hechos se conservan). Las huellas de las redes también cambian: se pierden los contadores de fallos. Solo se cambia el PEPPER si se ha filtrado.
 
 ## 12. Borrarlo todo
 
@@ -136,11 +138,11 @@ npx wrangler d1 delete resultados-domino -c wrangler.local.toml
 
 ## Mientras funciona
 
-- Avisos: el panel los lee con `GET /avisos` (pausa por demasiados fallos y tope duro de 200 al día; un código usado desde más de 3 redes).
-- **Pausa de un campeonato.** A los 100 fallos de código en 24 h, la entrada con código queda en pausa (`503`) y se deja un aviso. Durante la pausa siguen entrando solo las redes (/64 en IPv6, IP en IPv4) que hayan usado un código válido de ese campeonato en las últimas 24 h, y **cada una puede fallar como mucho 3 veces desde que empezó la pausa** (a la tercera queda como las demás hasta que acabe); las demás reciben el mismo mensaje de siempre. Se levanta con `POST /reanudar`. **Reanudar no borra contadores**: las redes que provocaron la pausa siguen bloqueadas por sus propios topes (10 fallos por hora y 30 al día por red; 40 al día por zona, /48 en IPv6 y /24 en IPv4), así que la pausa no se puede volver a provocar «gratis» justo después: hacen falta otros 100 fallos desde redes limpias.
-- **Tope duro del campeonato.** Con independencia de la pausa, a los **200 fallos en 24 h** nadie entra con código (ni las redes admitidas, ni con un código bueno; mismo `503`) hasta que los fallos más antiguos salgan de las 24 h, y el panel recibe el aviso `tope_fallos_dia`. **Reanudar no lo levanta**: es lo que impide que alguien con un código válido, usándolo desde muchas zonas, mire cientos de códigos durante una pausa. Si la mesa de control se ve cerrada por este tope en pleno campeonato, la salida es esperar o recoger los resultados a mano.
-  - Por qué 40 por zona: es menos de la mitad del tope del campeonato (ninguna zona puede pausarlo sola; hacen falta al menos 3) y sigue siendo varias veces lo que falla de verdad una zona legítima en un día (los fallos son errores al teclear; los topes por red ya cortan antes).
-- **Límite por minuto.** El de Cloudflare (60 por minuto y red) es de **mejor esfuerzo**: cuenta por ubicación y no es exacto. La garantía contra quien prueba códigos son los contadores de D1 (fallos por hora, por día y por zona, la pausa del campeonato y su tope duro de 200 al día), que se aplican dentro de la misma operación que mira el código.
+- Avisos: el panel los lee con `GET /avisos` (pausa por demasiados fallos y tope duro de 120 al día; unas cifras usadas desde más de 3 redes).
+- **Pausa de un campeonato.** A los 60 fallos de entrada en 24 h, la entrada con la licencia queda en pausa (`503`) y se deja un aviso. Durante la pausa siguen entrando solo las redes (/64 en IPv6, IP en IPv4) que hayan usado una licencia válida de ese campeonato en las últimas 24 h, y **cada una puede fallar como mucho 2 veces desde que empezó la pausa** (a la segunda queda como las demás hasta que acabe); las demás reciben el mismo mensaje de siempre. Se levanta con `POST /reanudar`. **Reanudar no borra contadores**: las redes que provocaron la pausa siguen bloqueadas por sus propios topes (10 fallos por hora y 30 al día por red; 40 al día por zona, /48 en IPv6 y /24 en IPv4), así que la pausa no se puede volver a provocar «gratis» justo después: hacen falta otros 100 fallos desde redes limpias.
+- **Tope duro del campeonato.** Con independencia de la pausa, a los **120 fallos en 24 h** nadie entra con la licencia (ni las redes admitidas, ni con unas cifras buenas; mismo `503`) hasta que los fallos más antiguos salgan de las 24 h, y el panel recibe el aviso `tope_fallos_dia`. **Reanudar no lo levanta**: es lo que impide que alguien con un código válido, usándolo desde muchas zonas, mire cientos de códigos durante una pausa. Si la mesa de control se ve cerrada por este tope en pleno campeonato, la salida es esperar o recoger los resultados a mano.
+  - Por qué 20 por zona: es menos de la mitad del tope del campeonato (ninguna zona puede pausarlo sola; hacen falta al menos 4) y sigue siendo varias veces lo que falla de verdad una zona legítima en un día (los fallos son errores al teclear; los topes por red ya cortan antes).
+- **Límite por minuto.** El de Cloudflare (60 por minuto y red) es de **mejor esfuerzo**: cuenta por ubicación y no es exacto. La garantía contra quien prueba códigos son los contadores de D1 (fallos por hora, por día y por zona, la pausa del campeonato y su tope duro de 120 al día), que se aplican dentro de la misma operación que mira el código.
 - **Consulta pública.** `GET /publico` lleva `Cache-Control: max-age=5` para el navegador y un **límite propio de 300 peticiones por minuto y red** (contador `LIMITE_PUBLICO` de `wrangler.toml`, aparte del de 60 de las rutas de jugador; sus rechazos no cuentan para ningún otro tope). **La caché del Worker (Cache API, 15 s) no funciona en `*.workers.dev`**: según la documentación de Cloudflare, en ese dominio las operaciones de la Cache API no tienen efecto y hace falta un dominio propio o una ruta (<https://developers.cloudflare.com/r2/examples/cache-api/>; ver también <https://developers.cloudflare.com/workers/runtime-apis/cache/>). Mientras el servicio esté en `workers.dev`, cada petición a `/publico` lee D1 y lo único que frena el gasto es ese límite y los 5 s del navegador; un local con muchos móviles sale por una sola IP, así que 300 por minuto son unos 5 por segundo entre todos. El código de la caché se queda para cuando haya dominio propio: entonces la lectura se comparte durante 15 s, y una copia más vieja nunca sustituye a una más nueva.
 - **Coste y límites del plan gratuito.** Se queda el plan gratuito (sin tarjeta). Un campeonato normal usa una pequeña parte de las cuotas diarias de Workers (peticiones) y de D1 (filas leídas y escritas); los topes por red y la caché hacen más difícil gastarlas, no imposible: ningún límite impide que alguien mande peticiones, y cada petición gasta cupo aunque se rechace. **Si alguien agota el cupo diario, el servicio deja de contestar hasta las 00:00 UTC** (los envíos de los jugadores y el panel dejan de funcionar). La web sigue funcionando (no depende del intermediario) y el árbitro sube los resultados a mano, como siempre. Si pasa más de una vez, la salida es el plan de pago de Cloudflare. Las cifras exactas de las cuotas las pone Cloudflare y cambian: míralas en su documentación y en el panel de consumo.
 - **Registros.** `wrangler.toml` deja `[observability]` apagado a propósito: los registros de Cloudflare guardarían la IP y las cabeceras de cada petición. No lo enciendas en el panel. El código solo escribe en la consola un texto fijo cuando hay un error interno (nunca códigos, tokens, IP ni cuerpos).

@@ -1,8 +1,9 @@
-// Rutas del jugador (con su código en el cuerpo, nunca en la dirección): enviar y ver lo suyo.
+// Rutas del jugador (con su clave de entrada en el cuerpo, nunca en la dirección): enviar y ver lo suyo.
+// La clave la calcula el navegador con K_env a partir de las cuatro últimas cifras de la licencia: aquí nunca llegan esas cifras.
 import { LIMITES } from './limites.js';
 import { rechazar, respuesta, leerJson, objeto } from './http.js';
 import { esB64url16 } from './cripto.js';
-import { autenticarCodigo, huellaDeRed, limitarRed, registrarRed } from './guardia.js';
+import { autenticar, huellaDeRed, limitarRed, registrarRed } from './guardia.js';
 import { recalcular } from './estados.js';
 
 const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
@@ -19,14 +20,20 @@ function validarSobre(s) {
   return texto;
 }
 
+const entrada = (v) => {
+  if (!esB64url16(v.clave) || (v.sello !== undefined && !esB64url16(v.sello))) rechazar(400, 'peticion_invalida');
+  return { clave: v.clave, sello: v.sello ?? null };
+};
+
 function validarEnvio(v) {
-  objeto(v, ['codigo', 'grupo', 'mesa', 'version', 'sobre', 'marca']);
-  if (typeof v.codigo !== 'string' || v.codigo.length < 1 || v.codigo.length > 20) rechazar(400, 'peticion_invalida');
+  objeto(v, ['clave', 'grupo', 'mesa', 'version', 'sobre', 'marca'], ['sello', 'delegado']);
+  const e = entrada(v);
   if (typeof v.grupo !== 'string' || !GRUPO.test(v.grupo) || typeof v.mesa !== 'string' || !MESA.test(v.mesa)) rechazar(400, 'peticion_invalida');
   if (!Number.isInteger(v.version) || v.version < 0 || v.version > 1000000) rechazar(400, 'peticion_invalida');
+  if (v.delegado !== undefined && typeof v.delegado !== 'boolean') rechazar(400, 'peticion_invalida');
   const sobre = validarSobre(v.sobre);
   if (!esB64url16(v.marca)) rechazar(422, 'marca_mal_formada');
-  return { codigo: v.codigo, grupo: v.grupo, mesa: v.mesa, version: v.version, sobre, marca: v.marca };
+  return { ...e, grupo: v.grupo, mesa: v.mesa, version: v.version, sobre, marca: v.marca, delegado: v.delegado === true ? 1 : 0 };
 }
 
 const estadoJornada = (j) => (!j ? 'sin_abrir' : j.cerrada ? 'cerrada' : 'abierta');
@@ -45,72 +52,71 @@ async function loSuyo(c, torneo, jornada, sello, conReclamacion) {
   return { j: r[0].results[0] ?? null, m: r[1].results[0] ?? null, e: r[2].results[0] ?? null, rec: conReclamacion ? r[3].results[0] ?? null : null };
 }
 
+// Quién es: una persona (entra) o varias que comparten las cuatro cifras (la pantalla pregunta). Elegir no autentica nada: el sello elegido tiene que ser de esa clave.
+async function quien(c, torneo, e) {
+  const cand = await autenticar(c, torneo, e.clave, e.sello);
+  return cand.length === 1 ? { sello: cand[0].sello } : { eleccion: cand };
+}
+
 export async function yo(c, torneo, jornada) {
   await huellaDeRed(c); await limitarRed(c);
-  const { codigo } = objeto(await leerJson(c.request, LIMITES.cuerpoMax), ['codigo']);
-  if (typeof codigo !== 'string' || codigo.length < 1 || codigo.length > 20) rechazar(400, 'peticion_invalida');
-  const sello = await autenticarCodigo(c, torneo, codigo);
+  const e0 = entrada(objeto(await leerJson(c.request, LIMITES.cuerpoMax), ['clave'], ['sello']));
+  const q = await quien(c, torneo, e0);
+  if (q.eleccion) {      // sin sello elegido y con varias coincidencias: su mesa de esta jornada (si juegan) y nada más. No es un fallo ni un uso.
+    const mesas = await c.db.prepare('SELECT sello, grupo, mesa FROM mesas WHERE torneo = ?1 AND jornada = ?2 AND sello IN (SELECT value FROM json_each(?3))')
+      .bind(torneo, jornada, JSON.stringify(q.eleccion.map((x) => x.sello))).all();
+    const donde = new Map(mesas.results.map((f) => [f.sello, f]));
+    return respuesta(c, 200, { eleccion: q.eleccion.map((x) => ({ sello: x.sello, pareja: x.pareja, puesto: x.puesto, grupo: donde.get(x.sello)?.grupo ?? null, mesa: donde.get(x.sello)?.mesa ?? null })) });
+  }
+  const sello = q.sello;
   await registrarRed(c, torneo, sello);
-  const { j, m, e, rec } = await loSuyo(c, torneo, jornada, sello, true);
-  const ver = rec ? { version: e.version, sobre: JSON.parse(rec.sobre), marca: rec.marca, estado: rec.estado, motivo: rec.motivo, hora: rec.hora, reclamacion: true }
-    : e ? { version: e.version, sobre: JSON.parse(e.sobre), marca: e.marca, estado: e.estado, motivo: e.motivo, hora: e.hora, reclamacion: false } : null;
+  const { j, m, e } = await loSuyo(c, torneo, jornada, sello, false);
+  const ver = e ? { version: e.version, sobre: JSON.parse(e.sobre), marca: e.marca, estado: e.estado, motivo: e.motivo, hora: e.hora } : null;
   return respuesta(c, 200, { jornada: estadoJornada(j), sello, grupo: m?.grupo ?? null, mesa: m?.mesa ?? null, lado: m?.lado ?? null, envio: ver });
 }
 
-// Un envío «oficial» no se pisa: si el árbitro lo aceptó, o lo descartó él (con su motivo), el nuevo envío del jugador va a reclamaciones y lo decide el árbitro.
-// Descartado por «lista_cambiada» (lo hizo el servidor al cambiar la lista de mesas; solo a envíos aún no aceptados, y el panel no puede escribir ese motivo)
-// no es una decisión: el nuevo envío lo sustituye.
-const OFICIAL = "(estado = 'aceptado' OR (estado = 'descartado' AND COALESCE(motivo, '') <> 'lista_cambiada'))";
-const esOficial = (e) => e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada');
+// Cada persona envía UNA vez por mesa y no corrige: su compañero o la otra pareja pueden enviar hasta que se cierre la jornada. Lo único que se sustituye es un envío
+// descartado por «lista_cambiada» (lo hizo el servidor al cambiar la lista de mesas; no es una decisión). Un envío descartado por el árbitro tampoco se repite.
+// Las reclamaciones que ya había quedan en su tabla para que el panel las resuelva, pero ya no se crean.
+const ES_DEL_SERVIDOR = (e) => e.estado === 'descartado' && e.motivo === 'lista_cambiada';
 
 export async function enviar(c, torneo, jornada) {
   await huellaDeRed(c); await limitarRed(c);
   const p = validarEnvio(await leerJson(c.request, LIMITES.cuerpoMax));
-  const sello = await autenticarCodigo(c, torneo, p.codigo);
+  const q = await quien(c, torneo, p);
+  if (q.eleccion) rechazar(409, 'elegir_persona');       // varias comparten las cuatro cifras y no ha elegido: no es un fallo
+  const sello = q.sello;
   await registrarRed(c, torneo, sello);
 
   const { j, m, e } = await loSuyo(c, torneo, jornada, sello, false);
   if (!j) rechazar(409, 'jornada_no_abierta');
   if (j.cerrada) rechazar(409, 'jornada_cerrada');
   if (!m || m.grupo !== p.grupo || m.mesa !== p.mesa) rechazar(403, 'mesa_ajena');
+  if (e && !ES_DEL_SERVIDOR(e)) rechazar(409, 'ya_enviado');
   const vigente = e ? e.version : 0;
   if (p.version !== vigente) rechazar(409, 'version_vieja', { version_vigente: vigente });
 
-  // Una sola escritura por lote (la primera sentencia), con el tope de 20 al día DENTRO: si no cabe, no se escribe nada. El uso se apunta solo si lo
+  // Una sola escritura por lote (la primera sentencia), con el tope de envíos al día DENTRO: si no cabe, no se escribe nada. El uso se apunta solo si lo
   // escrito está de verdad ahí (el sobre es nuevo en cada envío): un envío rechazado después de entrar no cuenta.
   const db = c.db, ahora = c.ahora;
   const clave = [torneo, jornada, m.grupo, p.mesa, sello];                       // ?1 a ?5
   const DONDE = 'torneo = ?1 AND jornada = ?2 AND grupo = ?3 AND mesa = ?4 AND sello = ?5';
   const CUPO = `(SELECT COUNT(*) FROM usos WHERE torneo = ?1 AND sello = ?5 AND hora > ?9 - ${LIMITES.ventanaMs}) < ${LIMITES.enviosDia}`;
-  const args = [...clave, m.lado, p.sobre, p.marca, ahora, vigente];             // ?6 lado, ?7 sobre, ?8 marca, ?9 ahora, ?10 versión vigente
-  const hasta9 = args.slice(0, 9);                                              // las sentencias que no usan ?10 no pueden recibirlo
-  const apunta = (tabla) => db.prepare(`INSERT INTO usos (torneo, sello, hora) SELECT ?1, ?5, ?9 WHERE EXISTS (SELECT 1 FROM ${tabla} WHERE ${DONDE} AND sobre = ?7 AND hora = ?9)`).bind(...hasta9);
+  const args = [...clave, m.lado, p.sobre, p.marca, ahora, vigente, p.delegado];  // ?6 lado, ?7 sobre, ?8 marca, ?9 ahora, ?10 versión vigente, ?11 delegado
+  const hasta9 = args.slice(0, 9);                                              // las sentencias que no usan ?10 ni ?11 no pueden recibirlos
+  const apunta = db.prepare(`INSERT INTO usos (torneo, sello, hora) SELECT ?1, ?5, ?9 WHERE EXISTS (SELECT 1 FROM envios WHERE ${DONDE} AND sobre = ?7 AND hora = ?9)`).bind(...hasta9);
   const leer = db.prepare(`SELECT version, estado, motivo FROM envios WHERE ${DONDE}`).bind(...clave);
   const usos = db.prepare('SELECT COUNT(*) AS n FROM usos WHERE torneo = ?1 AND sello = ?2 AND hora > ?3').bind(torneo, sello, ahora - LIMITES.ventanaMs);
-  let lote, cambio = false;
-  if (!e) {          // primer envío: la fila no existe
-    lote = [db.prepare(`INSERT INTO envios (torneo, jornada, grupo, mesa, sello, lado, sobre, marca, version, estado, motivo, hora)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'revision', 'falta_pareja', ?9 WHERE ${CUPO} ON CONFLICT DO NOTHING`).bind(...hasta9),
-      apunta('envios'), recalcular(db, torneo, jornada, m.grupo, m.mesa)];
-  } else if (!esOficial(e)) {     // el nuevo sustituye al anterior
-    lote = [db.prepare(`UPDATE envios SET sobre = ?7, marca = ?8, version = version + 1, hora = ?9, lado = ?6, estado = 'revision', motivo = 'falta_pareja'
-      WHERE ${DONDE} AND version = ?10 AND NOT ${OFICIAL} AND ${CUPO}`).bind(...args),
-      apunta('envios'), recalcular(db, torneo, jornada, m.grupo, m.mesa)];
-  } else {           // oficial (aceptado o descartado por el árbitro): el cambio es una reclamación en revisión; lo oficial no se toca
-    const SIGUE = `EXISTS (SELECT 1 FROM envios WHERE ${DONDE} AND version = ?10 AND ${OFICIAL}) AND ${CUPO}`;
-    lote = [db.prepare(`INSERT INTO reclamaciones (torneo, jornada, grupo, mesa, sello, sobre, marca, estado, motivo, hora)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?7, ?8, 'revision', 'reclamacion', ?9 WHERE ${SIGUE}
-      ON CONFLICT (torneo, jornada, grupo, mesa, sello) DO UPDATE SET sobre = excluded.sobre, marca = excluded.marca, estado = 'revision', motivo = 'reclamacion', hora = excluded.hora`).bind(...args),
-      db.prepare(`UPDATE envios SET version = version + 1 WHERE ${DONDE} AND version = ?10 AND ${OFICIAL} AND ${CUPO}`).bind(...args),
-      apunta('reclamaciones')];
-    cambio = true;
-  }
-  const r = await db.batch([...lote, leer, usos]);
-  if (r[0].meta.changes !== 1) {            // otro envío del mismo jugador se coló entre la lectura y la escritura, o ya no cabe en el día
+  const escribir = e
+    ? db.prepare(`UPDATE envios SET sobre = ?7, marca = ?8, version = version + 1, hora = ?9, lado = ?6, delegado = ?11, estado = 'revision', motivo = 'falta_pareja'
+        WHERE ${DONDE} AND version = ?10 AND estado = 'descartado' AND motivo = 'lista_cambiada' AND ${CUPO}`).bind(...args)
+    : db.prepare(`INSERT INTO envios (torneo, jornada, grupo, mesa, sello, lado, sobre, marca, version, estado, motivo, hora, delegado)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'revision', 'falta_pareja', ?9, ?11 WHERE ${CUPO} ON CONFLICT DO NOTHING`).bind(...args);
+  const r = await db.batch([escribir, apunta, recalcular(db, torneo, jornada, m.grupo, m.mesa), leer, usos]);
+  if (r[0].meta.changes !== 1) {            // otro envío de la misma persona se coló entre la lectura y la escritura, o ya no cabe en el día
     if (r[r.length - 1].results[0].n >= LIMITES.enviosDia) rechazar(429, 'limite_diario');
-    const otra = r[r.length - 2].results[0];
-    rechazar(409, 'version_vieja', { version_vigente: otra ? otra.version : 0 });
+    rechazar(409, r[r.length - 2].results[0] ? 'ya_enviado' : 'version_vieja', { version_vigente: r[r.length - 2].results[0]?.version ?? 0 });
   }
   const f = r[r.length - 2].results[0];
-  return respuesta(c, 200, { version: f.version, estado: cambio ? 'revision' : f.estado, motivo: cambio ? 'reclamacion' : f.motivo, lado: m.lado });
+  return respuesta(c, 200, { version: f.version, estado: f.estado, motivo: f.motivo, lado: m.lado });
 }

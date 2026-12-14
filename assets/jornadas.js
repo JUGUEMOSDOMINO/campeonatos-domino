@@ -28,7 +28,9 @@
     solo_una_pareja: 'Solo una pareja ha enviado el resultado.',
     coinciden: 'Los jugadores coinciden.',
   };
-  const AVISOS = { envios_anteriores: 'Hay envíos de antes de cambiar la lista de mesas: no cuentan.', jugador_fuera_de_la_lista: 'Alguien que ya no está en esta mesa ha enviado algo: no cuenta.', lado_distinto_del_servidor: 'El intermediario tiene a algún jugador en el lado contrario al de la lista.' };
+  const AVISOS = { envios_anteriores: 'Hay envíos de antes de cambiar la lista de mesas: no cuentan.', jugador_fuera_de_la_lista: 'Alguien que ya no está en esta mesa ha enviado algo: no cuenta.', lado_distinto_del_servidor: 'El intermediario tiene a algún jugador en el lado contrario al de la lista.',
+    misma_pareja_delegada: 'Atención: los dos envíos son de la misma pareja («la otra pareja me ha pedido que lo envíe yo»). La otra pareja no ha enviado nada: confírmalo con ellos antes de aceptar.' };
+  const delegada = (f) => !!(f.juicio && f.juicio.avisos.includes('misma_pareja_delegada'));   // los dos envíos son de la misma pareja: se acepta mesa a mesa, mirándolo, no con «Aceptar todas»
   const PARTIDAS = ['2-0', '2-1', '1-2', '0-2'];
 
   let ctx = null, cierrePendiente = null, ronda = 0, j = null, mesas = [], filas = [], envioW = 'sin_abrir', sinLeer = false, soloLectura = false, ocupado = false, turno = 0;
@@ -84,7 +86,7 @@
     cerrar.hidden = soloLectura || !hay || envioW === 'sin_abrir'; cerrar.textContent = envioW === 'cerrada' ? 'Reabrir los envíos' : 'Cerrar la jornada';
     $('#jornada-cerrar-campeonato').hidden = soloLectura || !hay || envioW !== 'cerrada' || !cierrePendiente || cierrePendiente.t !== ctx.t || cierrePendiente.j !== j;
     $('#jornada-leer').hidden = !hay || (soloLectura && envioW === 'sin_abrir');
-    const coinciden = filas.filter((f) => f.estado === 'coinciden' && !dejadas.has(clave(f)));
+    const coinciden = filas.filter((f) => f.estado === 'coinciden' && !delegada(f) && !dejadas.has(clave(f)));
     const todas = $('#aceptar-coinciden'); todas.hidden = soloLectura || !coinciden.length; todas.textContent = `Aceptar todas las que coinciden (${coinciden.length})`;
     poner($('#mesas-lista'), hay && !(soloLectura && envioW === 'sin_abrir') ? filas.map(tarjeta) : null);
     pintarExcel();
@@ -122,7 +124,7 @@
       if (f.estado === 'coinciden' || f.estado === 'incoherente' || f.estado === 'a_medias') acciones.push(boton('Dejar pendiente', () => { dejadas.add(clave(f)); pintar(); }));
     }
     if (dejadas.has(clave(f)) && !soloLectura) acciones.push(boton('Volver a mirarla', () => { dejadas.delete(clave(f)); pintar(); }));
-    const avisos = f.juicio ? f.juicio.avisos.map((a) => el('p', { class: 'nota' }, AVISOS[a])) : [];
+    const avisos = f.juicio ? f.juicio.avisos.map((a) => el('p', { class: a === 'misma_pareja_delegada' ? 'nota malo aviso-delegado' : 'nota' }, AVISOS[a])) : [];
     const reclamadas = reclamacionesDe(f);
     if (cambio) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoCambio(f)));
     else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
@@ -292,7 +294,7 @@
     $('#jornada-cerrar').addEventListener('click', () => { trabajar(cerrarOReabrir).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)); });
     $('#aceptar-coinciden').addEventListener('click', () => trabajar(async () => {
       const cambiadas = [], rechazadas = [];
-      for (const f of filas.filter((x) => x.estado === 'coinciden' && !dejadas.has(clave(x)))) { const r = await hacerPlan(() => raiz.Revision.planAceptarTodos(f)); if (r.cambiada) cambiadas.push(r.cambiada); if (r.rechazada) rechazadas.push(r.rechazada); }
+      for (const f of filas.filter((x) => x.estado === 'coinciden' && !delegada(x) && !dejadas.has(clave(x)))) { const r = await hacerPlan(() => raiz.Revision.planAceptarTodos(f)); if (r.cambiada) cambiadas.push(r.cambiada); if (r.rechazada) rechazadas.push(r.rechazada); }
       if (rechazadas.length || cambiadas.length) mensaje([rechazadas.length ? textoRechazo(rechazadas) : '', cambiadas.length ? textoCambio(cambiadas) : ''].filter(Boolean).join(' '), true);
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     $('#jornada-cerrar-campeonato').addEventListener('click', () => { trabajar(terminarElCierre).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)); });

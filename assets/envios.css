@@ -26,3 +26,12 @@
 #app > .aviso, #app > .vacio, #app > .acciones { max-width: 460px; box-sizing: border-box; overflow-wrap: anywhere; }
 #app > .aviso { margin: 0 0 12px; }
 #app .acciones .boton { min-height: 44px; }
+
+/* Elegir quién eres cuando varias personas comparten las cuatro cifras: una lista de botones a todo el ancho, sin cortar nada desde 320 px. */
+.lista-quien { list-style: none; margin: 0 0 .75rem; padding: 0; display: grid; gap: .5rem; }
+.lista-quien .quien { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+/* «No soy yo»: un enlace pequeño, no un botón. */
+.enlace-chico { background: none; border: 0; padding: .5rem .25rem; font: inherit; font-size: .85rem; color: inherit; text-decoration: underline; cursor: pointer; }
+/* La casilla de delegación del formulario. */
+.opcion-chica { display: flex; gap: .5rem; align-items: flex-start; font-size: .9rem; margin: .75rem 0; }
+.opcion-chica input { margin-top: .2rem; flex: none; width: 1.25rem; height: 1.25rem; }

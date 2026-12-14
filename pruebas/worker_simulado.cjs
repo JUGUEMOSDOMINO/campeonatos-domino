@@ -1,20 +1,28 @@
-// El panel del intermediario SIMULADO (Playwright page.route): hace lo que dice intermediario/API.md, apartado «Panel». Nunca se llama a la red real. Datos y códigos inventados.
-// Guarda los códigos en claro porque es un doble de prueba (el de verdad solo guarda su huella). Lo usan las pruebas del panel de envíos (envios.html).
+// El panel del intermediario SIMULADO (Playwright page.route): hace lo que dice intermediario/API.md, apartado «Panel». Nunca se llama a la red real. Datos y licencias inventados.
+// Guarda la clave de entrada tal cual porque es un doble de prueba (el de verdad solo guarda su huella). Lo usan las pruebas del panel de envíos (envios.html).
 const assert = require('assert');
 const E = require('../assets/envios.js');
 const SELLO = /^[A-Za-z0-9_-]{22}$/, GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
 
 function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 'http://localhost:8765', ahora = () => Date.UTC(2026, 11, 7, 10, 0, 0) } = {}) {
-  const w = { token, codigos: new Map(), jornadas: new Map(), envios: new Map(), reclamaciones: new Map(), cerradoCampeonato: false, peticiones: [], caido: false, fallarEn: null, tarda: 0, n401: 0 };
+  const w = { token, entradas: new Map(), jornadas: new Map(), envios: new Map(), reclamaciones: new Map(), cerradoCampeonato: false, peticiones: [], caido: false, fallarEn: null, tarda: 0, n401: 0 };
   const cab = { 'access-control-allow-origin': origen, 'access-control-allow-headers': 'Content-Type, Authorization', 'access-control-allow-methods': 'GET, POST, PUT, DELETE', vary: 'Origin' };
   const jor = (j) => { if (!w.jornadas.has(j)) w.jornadas.set(j, { cerrada: false, abierta: false, mesas: new Map() }); return w.jornadas.get(j); };
   const lado = (j, g, m, s) => { const x = jor(j).mesas.get(g + '|' + m); return x ? (x.i.includes(s) ? 'i' : x.d.includes(s) ? 'd' : null) : null; };
+  // Como estados.js del Worker: provisional si exactamente un grupo de marcas tiene dos envíos de sellos distintos con la misma marca y (lados distintos, o los dos delegados);
+  // varios grupos así, o un envío fuera del grupo bueno → revisión (discrepancia); una sola marca sin pareja válida → misma_pareja o falta_pareja.
   w.recalcular = (j, g, m) => {
     const fs = [...w.envios.values()].filter((e) => e.jornada === j && e.grupo === g && e.mesa === m && e.estado !== 'descartado');
-    const marcas = new Set(fs.map((e) => e.marca)), lados = new Set(fs.map((e) => e.lado)), bien = marcas.size === 1 && lados.size === 2;
-    for (const e of fs) if (e.estado === 'revision' || e.estado === 'provisional') { e.estado = bien ? 'provisional' : 'revision'; e.motivo = bien ? null : marcas.size > 1 ? 'discrepancia' : 'falta_pareja'; }
+    const porMarca = new Map(); for (const e of fs) porMarca.set(e.marca, [...(porMarca.get(e.marca) || []), e]);
+    const buenos = [...porMarca.values()].filter((l) => l.some((x) => l.some((y) => x.sello !== y.sello && (x.lado !== y.lado || (x.delegado === 1 && y.delegado === 1)))));
+    for (const e of fs) {
+      if (e.estado !== 'revision' && e.estado !== 'provisional') continue;
+      const dentro = buenos.length === 1 && buenos[0].includes(e);
+      e.estado = dentro ? 'provisional' : 'revision';
+      e.motivo = dentro ? null : buenos.length || porMarca.size > 1 ? 'discrepancia' : new Set(fs.map((x) => x.lado)).size === 1 && fs.length > 1 ? 'misma_pareja' : 'falta_pareja';
+    }
   };
-  // Un envío ya hecho por un jugador (lo que habría pasado por POST /envio): { j, grupo, mesa, sello, sobre, marca, hora?, estado? }
+  // Un envío ya hecho por un jugador (lo que habría pasado por POST /envio): { j, grupo, mesa, sello, sobre, marca, delegado?, hora?, estado? }
   // Como el Worker: un reenvío sustituye al anterior y SUBE la versión; si el anterior era oficial (aceptado, o descartado por la mesa de control), el nuevo queda aparte como reclamación.
   w.sembrarEnvio = (e) => {
     const clave = `${e.j}|${e.grupo}|${e.mesa}|${e.sello}`, previo = w.envios.get(clave);
@@ -23,12 +31,11 @@ function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 
       previo.version++;
       return previo;
     }
-    const x = { jornada: e.j, grupo: e.grupo, mesa: e.mesa, lado: lado(e.j, e.grupo, e.mesa, e.sello), sello: e.sello, version: previo ? previo.version + 1 : 1, estado: 'revision', motivo: 'falta_pareja', hora: e.hora || ahora(), sobre: e.sobre, marca: e.marca };
+    const x = { jornada: e.j, grupo: e.grupo, mesa: e.mesa, lado: lado(e.j, e.grupo, e.mesa, e.sello), sello: e.sello, version: previo ? previo.version + 1 : 1, estado: 'revision', motivo: 'falta_pareja', hora: e.hora || ahora(), sobre: e.sobre, marca: e.marca, delegado: e.delegado ? 1 : 0 };
     w.envios.set(clave, x); w.recalcular(e.j, e.grupo, e.mesa); if (e.estado) Object.assign(x, { estado: e.estado, motivo: e.motivo ?? null });
     return x;
   };
-  w.sellosActivos = () => [...w.codigos.values()].filter((c) => c.estado === 'activo').map((c) => c.sello);
-  w.codigoDe = (sello) => { for (const [c, v] of w.codigos) if (v.sello === sello && v.estado === 'activo') return c; return null; };
+  w.sellosActivos = () => [...w.entradas.keys()];
   w.atender = async (route) => {
     const r = route.request(), url = new URL(r.url());
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cab });
@@ -49,29 +56,16 @@ function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 
     if (crudo !== null && crudo !== undefined) { assert(/^application\/json/.test(h['content-type']), 'Content-Type'); try { b = JSON.parse(crudo); } catch (e) { return err(400, 'peticion_invalida'); } }
     const ok = (extra = {}) => json(200, { ok: true, ...extra });
     if (metodo === 'GET' && ruta === '/avisos') return json(200, { pausada: false, avisos: [] });
-    if (metodo === 'GET' && ruta === '/codigos') return json(200, { sellos: [...w.codigos.values()].filter((c) => c.estado === 'activo').map((c) => ({ sello: c.sello, creado: c.creado })).sort((a, c) => a.creado - c.creado || (a.sello < c.sello ? -1 : 1)) });
-    if (metodo === 'POST' && ruta === '/codigos') {
-      if (!b || !Array.isArray(b.codigos) || b.codigos.length < 1 || b.codigos.length > 200 || Object.keys(b).join() !== 'codigos') return err(400, 'peticion_invalida');
-      const items = [];
-      for (const x of b.codigos) { const c = E.normalizar(x.codigo); if (!c || !SELLO.test(x.sello) || Object.keys(x).some((k) => !['codigo', 'sello', 'regenerar'].includes(k))) return err(422, 'peticion_invalida'); items.push({ c, sello: x.sello, regenerar: x.regenerar === true }); }
-      if (new Set(items.map((x) => x.c)).size !== items.length) return err(422, 'peticion_invalida');
-      const nuevos = [];
-      for (const x of items) {
-        const f = w.codigos.get(x.c);
-        if (f) { if (f.sello === x.sello && f.estado === 'activo') continue; return err(409, 'codigo_repetido'); }
-        nuevos.push(x);
+    if (metodo === 'GET' && ruta === '/licencias') return json(200, { entradas: [...w.entradas.entries()].map(([sello, v]) => ({ sello, creado: v.creado })).sort((a, c) => a.creado - c.creado || (a.sello < c.sello ? -1 : 1)) });
+    if (metodo === 'PUT' && ruta === '/licencias') {
+      if (!b || !Array.isArray(b.entradas) || b.entradas.length < 1 || b.entradas.length > 1200 || Object.keys(b).join() !== 'entradas') return err(400, 'peticion_invalida');
+      const nuevas = new Map();
+      for (const x of b.entradas) {
+        if (!x || !SELLO.test(x.sello) || !SELLO.test(x.clave) || !Number.isInteger(x.pareja) || (x.puesto !== 1 && x.puesto !== 2) || Object.keys(x).sort().join() !== 'clave,pareja,puesto,sello' || nuevas.has(x.sello)) return err(422, 'peticion_invalida');
+        nuevas.set(x.sello, { clave: x.clave, pareja: x.pareja, puesto: x.puesto, creado: ahora() + nuevas.size });
       }
-      const activosDespues = new Set(w.sellosActivos());
-      for (const x of nuevos) { if (x.regenerar) activosDespues.delete(x.sello); }
-      const vistos = new Set();
-      for (const x of nuevos) { if (activosDespues.has(x.sello) || vistos.has(x.sello)) return err(409, 'sello_con_codigo'); vistos.add(x.sello); }
-      for (const x of nuevos) { if (x.regenerar) for (const v of w.codigos.values()) if (v.sello === x.sello && v.estado === 'activo') v.estado = 'revocado'; w.codigos.set(x.c, { sello: x.sello, estado: 'activo', creado: ahora() + w.codigos.size }); }
-      return json(200, { registrados: nuevos.length, ya_estaban: items.length - nuevos.length });
-    }
-    if (metodo === 'POST' && ruta === '/codigos/revocar') {
-      if (!b || !Array.isArray(b.sellos) || b.sellos.length < 1 || b.sellos.length > 500 || !b.sellos.every((s) => SELLO.test(s))) return err(422, 'peticion_invalida');
-      let n = 0; for (const v of w.codigos.values()) if (v.estado === 'activo' && b.sellos.includes(v.sello)) { v.estado = 'revocado'; n++; }
-      return json(200, { revocados: n });
+      w.entradas = nuevas;   // sustituye a la lista anterior, como el Worker
+      return json(200, { registradas: nuevas.size });
     }
     let q;
     if (metodo === 'PUT' && (q = /^\/j\/(\d+)\/mesas$/.exec(ruta))) {

@@ -1,7 +1,7 @@
 /* El cliente del panel (envios.html) para el intermediario de resultados: intermediario/API.md, apartado «Panel».
    Es el único sitio del panel que habla con el Worker (junto con assets/envios.js, que es la pantalla del jugador). Va con el token del intermediario en la cabecera Authorization, solo hacia la dirección que lleva
    <meta name="intermediario"> (la CSP de envios.html no deja otra) y sin cookies, sin caché y sin referer. El token no se guarda aquí: lo da `token()` en cada llamada (lo guarda assets/mesa.js)
-   y, si el Worker contesta 401, `alCaducar()` lo borra. Nada de lo que pasa por aquí lleva un código en claro más que el POST /codigos que quien llama manda a propósito, una vez.
+   y, si el Worker contesta 401, `alCaducar()` lo borra. Nada de lo que pasa por aquí lleva una licencia ni sus cuatro cifras: solo la clave ya mezclada con K_env que se sube con PUT /licencias.
    Se prueba sin red con una `peticion` falsa (pruebas/probar_buzon.cjs). */
 (function (raiz) {
   'use strict';
@@ -24,8 +24,7 @@
     if (estado === 404) return 'El intermediario no conoce ese campeonato o esa jornada todavía.';
     if (estado === 400 && error === 'falta_visto') return 'Esta página del panel es de una versión antigua y no puede aceptar envíos. Recarga la página (Ctrl+F5) y vuelve a intentarlo.';
     if (estado === 409 && error === 'cambiado') return 'Un jugador cambió su envío antes de que lo decidieras. No se ha cambiado nada: mira el envío nuevo.';
-    if (estado === 409) return error === 'jornada_cerrada' ? 'La jornada está cerrada. Reábrela para cambiar su lista de mesas.' : error === 'codigo_repetido' ? 'Uno de los códigos ya estaba usado. Se sacan otros nuevos.'
-      : error === 'sello_con_codigo' ? 'Alguno de esos jugadores ya tiene un código activo. Actualiza la lista y vuelve a mirar.' : 'El intermediario no puede hacer eso ahora (' + (error || estado) + ').';
+    if (estado === 409) return error === 'jornada_cerrada' ? 'La jornada está cerrada. Reábrela para cambiar su lista de mesas.' : 'El intermediario no puede hacer eso ahora (' + (error || estado) + ').';
     if (estado >= 500) return 'El intermediario ha fallado (' + estado + '). Prueba otra vez dentro de un minuto. La web sigue funcionando.';
     return 'El intermediario ha rechazado la petición (' + (error || estado) + '): algo de lo que se le ha mandado no vale.';
   }
@@ -65,19 +64,14 @@
     const ESTADOS = ['aceptado', 'descartado', 'revision'];
     return {
       avisos: async () => llamar('GET', '/avisos'),
-      // → [{ sello, creado }]: los sellos con código activo
-      codigos: async () => { const r = await llamar('GET', '/codigos'); if (!Array.isArray(r.sellos)) throw new ErrorBuzon(0, 'respuesta_rara', 'El intermediario ha contestado algo que no entiendo.'); return r.sellos; },
-      // items: [{ codigo, sello, regenerar? }], de 1 a 200. → { registrados, ya_estaban }
-      subirCodigos: async (items) => {
-        if (!Array.isArray(items) || !items.length) throw mal('No hay códigos que mandar.');
-        if (items.length > 200) throw mal('No se pueden mandar más de 200 códigos en una llamada.');
-        for (const x of items) sello(x && x.sello);
-        return llamar('POST', '/codigos', { codigos: items });
-      },
-      revocar: async (sellos) => {
-        if (!Array.isArray(sellos) || !sellos.length) throw mal('No hay sellos que revocar.');
-        if (sellos.length > 500) throw mal('No se pueden revocar más de 500 sellos en una llamada.');
-        sellos.forEach(sello); return llamar('POST', '/codigos/revocar', { sellos });
+      // → [{ sello, creado }]: los sellos con entrada registrada
+      licencias: async () => { const r = await llamar('GET', '/licencias'); if (!Array.isArray(r.entradas)) throw new ErrorBuzon(0, 'respuesta_rara', 'El intermediario ha contestado algo que no entiendo.'); return r.entradas; },
+      // entradas: [{ sello, clave, pareja, puesto }], de 1 a 1200: la lista COMPLETA del campeonato (sustituye a la anterior). `clave` ya viene mezclada con K_env (22 caracteres): ni la licencia ni sus cuatro cifras salen del navegador. → { registradas }
+      subirLicencias: async (entradas) => {
+        if (!Array.isArray(entradas) || !entradas.length) throw mal('No hay licencias que registrar.');
+        if (entradas.length > 1200) throw mal('No se pueden registrar más de 1200 jugadores de una vez.');
+        for (const x of entradas) { sello(x && x.sello); if (!SELLO.test(x.clave) || !Number.isInteger(x.pareja) || x.pareja < 1 || x.pareja > 9999 || (x.puesto !== 1 && x.puesto !== 2)) throw mal('Una entrada no tiene la forma esperada.'); }
+        return llamar('PUT', '/licencias', { entradas: entradas.map((x) => ({ sello: x.sello, clave: x.clave, pareja: x.pareja, puesto: x.puesto })) });
       },
       // grupos: { A: { 1: { i: [sello…], d: [sello…] } } }
       mesas: async (j, grupos) => llamar('PUT', `/j/${jornada(j)}/mesas`, { grupos }),

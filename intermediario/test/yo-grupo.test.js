@@ -30,7 +30,7 @@ describe('/yo lleva el grupo de la mesa de cada jornada', () => {
     await w.enviar('P3', 'J|2-0|600-500'); await w.enviar('P5', 'J|2-1|700-650', { mesa: '2' }); await w.enviar('P1', 'J|2-0|600-500');
     const r = await w.yo('P1');
     expect(Object.keys(r.json).sort()).toEqual(['envio', 'grupo', 'jornada', 'lado', 'mesa', 'sello']);
-    expect(Object.keys(r.json.envio).sort()).toEqual(['estado', 'hora', 'marca', 'motivo', 'reclamacion', 'sobre', 'version']);
+    expect(Object.keys(r.json.envio).sort()).toEqual(['estado', 'hora', 'marca', 'motivo', 'sobre', 'version']);
     expect(r.json.sello).toBe(w.personas.P1.sello);
     for (const otro of ['P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8']) expect(r.texto).not.toContain(w.personas[otro].sello);
     expect(await w.abrir(r.json.envio.sobre, 1, 'A', '1', r.json.sello)).toBe('J|2-0|600-500');   // se abre con el sello de P1 (va en el AAD): el envío es el de P1 y no el de P3 ni el de P5

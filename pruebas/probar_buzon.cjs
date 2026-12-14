@@ -8,6 +8,7 @@ const ok = async (nombre, fn) => { try { await fn(); hechos++; console.log('  ok
 
 const BASE = 'https://resultados.ejemplo.workers.dev', T = 'sp-de-ejemplo-2026-27', TOK = 'TokenDeEjemploQueNoEsReal0123456789abcdef=';
 const SELLO = (c) => c.repeat(22), r = (estado, cuerpo) => ({ status: estado, json: async () => cuerpo });
+const ENTRADA = { sello: SELLO('a'), clave: SELLO('b'), pareja: 1, puesto: 1 };
 function montar(respuesta = () => r(200, { ok: true }), { token = () => TOK } = {}) {
   const x = { llamadas: [], caducado: 0 };
   x.c = B.cliente({ base: BASE, t: T, token, alCaducar: () => { x.caducado++; }, peticion: async (url, op) => { x.llamadas.push({ url, op }); const v = await respuesta(url, op); if (v instanceof Error) throw v; return v; } });
@@ -25,25 +26,24 @@ function montar(respuesta = () => r(200, { ok: true }), { token = () => TOK } = 
         assert(!/null|undefined|\[object/.test(e.message), 'el mensaje no lleva «null»: ' + e.message);
       }
     }
-    const bueno = await montar(() => r(409, { error: 'codigo_repetido' })).c.subirCodigos([{ codigo: 'AB1231', sello: SELLO('a') }]).then(() => null, (z) => z);
-    assert.strictEqual(bueno.error, 'codigo_repetido'); const lleno = await montar(() => r(400, { error: 'a'.repeat(40) })).c.avisos().then(() => null, (z) => z); assert.strictEqual(lleno.error, 'a'.repeat(40));
+    const bueno = await montar(() => r(409, { error: 'datos_repetidos' })).c.subirLicencias([ENTRADA]).then(() => null, (z) => z);
+    assert.strictEqual(bueno.error, 'datos_repetidos'); const lleno = await montar(() => r(400, { error: 'a'.repeat(40) })).c.avisos().then(() => null, (z) => z); assert.strictEqual(lleno.error, 'a'.repeat(40));
     const raroSin = await montar(() => r(409, { error: '<b>x</b>' })).c.cerrarCampeonato(true).then(() => null, (z) => z); assert(!/<b>/.test(raroSin.message));
   });
   console.log('Lo que sale hacia el intermediario');
   await ok('cada llamada va a su ruta, con su método y su cuerpo, solo con la cabecera Authorization y sin cookies ni caché', async () => {
-    const x = montar((u) => r(200, /codigos$/.test(u) && !/revocar/.test(u) ? { sellos: [], registrados: 1, ya_estaban: 0 } : { ok: true, revocados: 0 }));
-    const cod = { codigo: 'AB1231', sello: SELLO('a') };
-    await x.c.codigos(); await x.c.subirCodigos([cod]); await x.c.revocar([SELLO('b')]);
+    const x = montar((u) => r(200, /licencias$/.test(u) ? { entradas: [], registradas: 1 } : { ok: true }));
+    await x.c.licencias(); await x.c.subirLicencias([ENTRADA]);
     await x.c.mesas(3, { A: { 1: { i: [SELLO('a')], d: [SELLO('b'), SELLO('c')] } } }); await x.c.envios(3);
     await x.c.estado(3, { grupo: 'A', mesa: '1', sello: SELLO('a'), estado: 'descartado', motivo: 'Lo ha corregido la mesa de control' });
     await x.c.estado(3, { grupo: 'A', mesa: '1', sello: SELLO('a'), estado: 'aceptado', visto: 4 });
     await x.c.cerrarJornada(3, true); await x.c.cerrarJornada(3, false); await x.c.cerrarCampeonato(true); await x.c.avisos();
     const vistas = x.llamadas.map((l) => `${l.op.method} ${l.url.replace(BASE + '/v1/admin/t/' + T, '')}`);
-    assert.deepStrictEqual(vistas, ['GET /codigos', 'POST /codigos', 'POST /codigos/revocar', 'PUT /j/3/mesas', 'GET /j/3/envios', 'POST /j/3/estado', 'POST /j/3/estado', 'POST /j/3/cierre', 'POST /j/3/cierre', 'POST /cierre', 'GET /avisos']);
-    assert.deepStrictEqual(JSON.parse(x.llamadas[5].op.body), { grupo: 'A', mesa: '1', sello: SELLO('a'), estado: 'descartado', motivo: 'Lo ha corregido la mesa de control' }, 'descartar sin lo visto sale como antes');
-    assert.deepStrictEqual(JSON.parse(x.llamadas[6].op.body), { grupo: 'A', mesa: '1', sello: SELLO('a'), estado: 'aceptado', visto: 4 }, 'aceptar manda lo que se vio');
-    assert.deepStrictEqual(JSON.parse(x.llamadas[1].op.body), { codigos: [cod] });
-    assert.deepStrictEqual(JSON.parse(x.llamadas[7].op.body), { cerrada: true }); assert.deepStrictEqual(JSON.parse(x.llamadas[8].op.body), { cerrada: false }); assert.deepStrictEqual(JSON.parse(x.llamadas[9].op.body), { cerrado: true });
+    assert.deepStrictEqual(vistas, ['GET /licencias', 'PUT /licencias', 'PUT /j/3/mesas', 'GET /j/3/envios', 'POST /j/3/estado', 'POST /j/3/estado', 'POST /j/3/cierre', 'POST /j/3/cierre', 'POST /cierre', 'GET /avisos']);
+    assert.deepStrictEqual(JSON.parse(x.llamadas[4].op.body), { grupo: 'A', mesa: '1', sello: SELLO('a'), estado: 'descartado', motivo: 'Lo ha corregido la mesa de control' }, 'descartar sin lo visto sale como antes');
+    assert.deepStrictEqual(JSON.parse(x.llamadas[5].op.body), { grupo: 'A', mesa: '1', sello: SELLO('a'), estado: 'aceptado', visto: 4 }, 'aceptar manda lo que se vio');
+    assert.deepStrictEqual(JSON.parse(x.llamadas[1].op.body), { entradas: [ENTRADA] });
+    assert.deepStrictEqual(JSON.parse(x.llamadas[6].op.body), { cerrada: true }); assert.deepStrictEqual(JSON.parse(x.llamadas[7].op.body), { cerrada: false }); assert.deepStrictEqual(JSON.parse(x.llamadas[8].op.body), { cerrado: true });
     for (const l of x.llamadas) {
       assert.strictEqual(l.op.headers.Authorization, 'Bearer ' + TOK);
       assert.strictEqual(l.op.credentials, 'omit'); assert.strictEqual(l.op.cache, 'no-store'); assert.strictEqual(l.op.referrerPolicy, 'no-referrer'); assert(l.op.signal);
@@ -60,19 +60,18 @@ function montar(respuesta = () => r(200, { ok: true }), { token = () => TOK } = 
     for (const tok of ['con espacios', 'línea\nnueva', 'x', 'x'.repeat(300)]) { const x = montar(undefined, { token: () => tok }); await assert.rejects(() => x.c.avisos(), (e) => e instanceof B.ErrorBuzon && /token/i.test(e.message)); assert.strictEqual(x.llamadas.length, 0, 'no sale nada'); }
   });
   await ok('sin token no sale ninguna petición', async () => { const x = montar(undefined, { token: () => null }); await assert.rejects(() => x.c.avisos(), (e) => e.estado === 0 && /token/i.test(e.message)); assert.strictEqual(x.llamadas.length, 0); });
-  await ok('los datos de cada llamada se validan antes de salir (jornada, 200 códigos, motivo de 120, estado, «lista_cambiada», sellos)', async () => {
+  await ok('los datos de cada llamada se validan antes de salir (jornada, 1200 licencias, motivo de 120, estado, «lista_cambiada», sellos)', async () => {
     const x = montar();
     const mal = async (f, re) => { await assert.rejects(f, (e) => e instanceof B.ErrorBuzon && re.test(e.message)); };
     await mal(() => x.c.envios(0), /jornada/); await mal(() => x.c.envios(100), /jornada/); await mal(() => x.c.envios(1.5), /jornada/);
-    await mal(() => x.c.subirCodigos(Array.from({ length: 201 }, () => ({ codigo: 'AB1231', sello: SELLO('a') }))), /200/); await mal(() => x.c.subirCodigos([]), /códigos/);
-    await mal(() => x.c.subirCodigos([{ codigo: 'AB1231', sello: 'corto' }]), /sello/);
+    await mal(() => x.c.subirLicencias(Array.from({ length: 1201 }, () => ENTRADA)), /1200/); await mal(() => x.c.subirLicencias([]), /licencias/);
+    await mal(() => x.c.subirLicencias([{ ...ENTRADA, sello: 'corto' }]), /sello/); await mal(() => x.c.subirLicencias([{ ...ENTRADA, puesto: 3 }]), /entrada/); await mal(() => x.c.subirLicencias([{ ...ENTRADA, clave: '1234' }]), /entrada/);
     const e = { grupo: 'A', mesa: '1', sello: SELLO('a') };
     await mal(() => x.c.estado(1, { ...e, estado: 'otro' }), /estado/); await mal(() => x.c.estado(1, { ...e, estado: 'descartado', motivo: 'x'.repeat(121) }), /120/);
     await mal(() => x.c.estado(1, { ...e, estado: 'descartado', motivo: 'lista_cambiada' }), /motivo/); await mal(() => x.c.estado(1, { ...e, estado: 'aceptado', sello: 'corto' }), /sello/);
     await mal(() => x.c.estado(1, { ...e, estado: 'aceptado', grupo: 'a b', visto: 1 }), /grupo/);
     await mal(() => x.c.estado(1, { ...e, estado: 'aceptado' }), /versión se vio/);                              // aceptar sin decir qué se vio no sale
     for (const visto of ['3', -1, 1.5, null, 2e9, NaN]) await mal(() => x.c.estado(1, { ...e, estado: visto === null ? 'descartado' : 'aceptado', visto }), /vio/);
-    await mal(() => x.c.revocar([]), /sellos/); await mal(() => x.c.revocar(Array.from({ length: 501 }, () => SELLO('a'))), /500/);
     await x.c.estado(1, { ...e, estado: 'descartado', motivo: 'x'.repeat(120) });
     assert.strictEqual(x.llamadas.length, 1, 'solo salió la buena');
     await x.c.estado(1, { ...e, estado: 'aceptado', visto: 0 }); assert.strictEqual(x.llamadas.length, 2, 'con lo visto, aceptar sale');
@@ -92,8 +91,8 @@ function montar(respuesta = () => r(200, { ok: true }), { token = () => TOK } = 
     }
   });
   await ok('el cuerpo del error trae el código del Worker y los datos extra (version_vigente…) sin copiar nada más', async () => {
-    const x = montar(() => r(409, { error: 'sello_con_codigo', mensaje: 'Ese sello ya tiene un código activo', extra: 1 }));
-    await assert.rejects(() => x.c.subirCodigos([{ codigo: 'AB1231', sello: SELLO('a') }]), (e) => e.error === 'sello_con_codigo' && e.estado === 409 && e.datos && e.datos.extra === 1);
+    const x = montar(() => r(409, { error: 'datos_repetidos', mensaje: 'x', extra: 1 }));
+    await assert.rejects(() => x.c.subirLicencias([ENTRADA]), (e) => e.error === 'datos_repetidos' && e.estado === 409 && e.datos && e.datos.extra === 1);
   });
   await ok('un plazo: si el intermediario no contesta, aborta', async () => {
     const x = { llamadas: [] };

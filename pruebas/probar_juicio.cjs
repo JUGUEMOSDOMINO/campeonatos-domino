@@ -195,5 +195,28 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   }
   bien('entradas rotas (clave, campeonato, jornada, mesa, lista de envíos) se rechazan; no cambia lo que se le pasa; sin red ni almacenamiento');
 
+  // --- (g) el Worker no valida los tantos (nunca ve el resultado): un envío antiguo fuera de cota que el servidor dio por provisional sigue marcado aquí ---
+  {
+    const fuera = 'J|2-1|950-100', v = await juzgar([await env(a1, 'i', fuera, { estado: 'provisional' }), await env(b1, 'd', fuera, { estado: 'provisional' })]);
+    assert.strictEqual(v.veredicto, 'tantos_fuera_de_cota'); assert(v.servidorDifiere, 'el servidor lo dio por provisional y el panel no');
+    assert.deepStrictEqual(v.grupos, [], 'y no cuenta como resultado');
+  }
+  bien('(g) tantos fuera de cota enviados antes de la regla: el servidor (que no ve el resultado) los dio por provisionales y el panel los marca igualmente y avisa de que no opina lo mismo');
+
+  // --- delegación: dos envíos iguales de la MISMA pareja valen solo si los dos marcaron «delegado»; se da por coincidente con un aviso visible ---
+  {
+    const d = (e) => ({ ...e, delegado: 1 });
+    const v = await juzgar([d(await env(a1, 'i', X)), d(await env(a2, 'i', X))]);
+    assert.strictEqual(v.veredicto, 'coinciden'); assert.deepStrictEqual(v.avisos, ['misma_pareja_delegada']); assert(v.envios.every((e) => e.delegado === true));
+    for (const [nombre, envios] of [['sin delegado', [await env(a1, 'i', X), await env(a2, 'i', X)]], ['solo uno delegado', [d(await env(a1, 'i', X)), await env(a2, 'i', X)]], ['uno solo delegado', [d(await env(a1, 'i', X))]]]) {
+      const w = await juzgar(envios); assert.strictEqual(w.veredicto, 'solo_una_pareja', nombre); assert.deepStrictEqual(w.avisos, [], nombre);
+    }
+    const dos = await juzgar([d(await env(a1, 'i', X)), d(await env(a2, 'i', Y))]); assert.strictEqual(dos.veredicto, 'misma_pareja_no_coincide', 'delegados pero distintos: no coinciden');
+    const normal = await juzgar([await env(a1, 'i', X), await env(b1, 'd', X)]); assert.deepStrictEqual(normal.avisos, [], 'una por pareja: sin aviso');
+    const conTercera = await juzgar([d(await env(a1, 'i', X)), d(await env(a2, 'i', X)), await env(b1, 'd', Y)]); assert.strictEqual(conTercera.veredicto, 'parejas_no_coinciden', 'si la otra pareja habla y discrepa, es una discrepancia normal');
+    assert.strictEqual((await juzgar([d(await env(a1, 'i', X, { estado: 'descartado', motivo: 'Mal' })), d(await env(a2, 'i', X))])).veredicto, 'solo_una_pareja', 'un envío descartado por la mesa no cuenta');
+  }
+  bien('delegación: dos envíos iguales de la misma pareja, los dos «delegado», coinciden con el aviso misma_pareja_delegada; sin delegado, con uno solo, distintos o descartado no; con la otra pareja en contra es una discrepancia normal');
+
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.stack.split('\n').slice(0, 8).join('\n')); process.exit(1); });

@@ -4,7 +4,7 @@ import { mundo } from './ayuda.js';
 const R1 = 'J|3-1|180-120', R2 = 'J|3-2|180-150';
 
 describe('provisional: un jugador de cada pareja envía lo mismo', () => {
-  it('un código solo nunca publica nada', async () => {
+  it('un envío solo nunca publica nada', async () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1);
     expect(await w.estadoDe('P1')).toEqual({ estado: 'revision', motivo: 'falta_pareja' });
@@ -32,8 +32,8 @@ describe('provisional: un jugador de cada pareja envía lo mismo', () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1);
     const r = await w.enviar('P2', R1);
-    expect(r.json).toMatchObject({ estado: 'revision', motivo: 'falta_pareja' });
-    expect(await w.estadoDe('P1')).toEqual({ estado: 'revision', motivo: 'falta_pareja' });
+    expect(r.json).toMatchObject({ estado: 'revision', motivo: 'misma_pareja' });
+    expect(await w.estadoDe('P1')).toEqual({ estado: 'revision', motivo: 'misma_pareja' });
     expect((await w.publico()).json.mesas).toEqual([]);
   });
 
@@ -46,25 +46,13 @@ describe('provisional: un jugador de cada pareja envía lo mismo', () => {
     expect((await w.publico()).json.mesas).toEqual([]);
   });
 
-  it('un envío que cambia y deja de coincidir vuelve a revisión (también el del otro lado); si vuelve a coincidir, a provisional', async () => {
-    const w = await mundo(); await w.escenario();
-    await w.enviar('P1', R1); await w.enviar('P3', R1);
-    expect((await w.publico()).json.mesas).toHaveLength(1);
-    const r = await w.enviar('P1', R2);
-    expect(r.json).toMatchObject({ estado: 'revision', motivo: 'discrepancia' });
-    expect(await w.estadoDe('P3')).toEqual({ estado: 'revision', motivo: 'discrepancia' });
-    expect((await w.publico()).json.mesas).toEqual([]);
-    expect((await w.enviar('P1', R1)).json.estado).toBe('provisional');
-    expect(await w.estadoDe('P3')).toEqual({ estado: 'provisional', motivo: null });
-  });
-
-  it('un tercer jugador que discrepa de lo que coinciden los otros dos deja la mesa en revisión', async () => {
+  it('un tercer jugador que discrepa: valen los dos que coinciden y el tercero queda en discrepancia, fuera de la web', async () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1); await w.enviar('P3', R1);
     const r = await w.enviar('P2', R2);
     expect(r.json).toMatchObject({ estado: 'revision', motivo: 'discrepancia' });
-    expect(await w.estadoDe('P1')).toEqual({ estado: 'revision', motivo: 'discrepancia' });
-    expect((await w.publico()).json.mesas).toEqual([]);
+    expect(await w.estadoDe('P1')).toEqual({ estado: 'provisional', motivo: null });
+    expect((await w.publico()).json.mesas[0].envios.map((e) => e.sello).sort()).toEqual([w.personas.P1.sello, w.personas.P3.sello].sort());
   });
 
   it('un tercer jugador que coincide también queda provisional', async () => {
@@ -102,27 +90,19 @@ describe('el árbitro y las reclamaciones', () => {
     expect((await w.publico()).json.mesas[0].estado).toBe('aceptado');
   });
 
-  it('descartar quita el envío de la web y se lo dice al jugador; si manda otro, va a reclamaciones y el descarte sigue', async () => {
+  it('descartar quita el envío de la web; esa persona no puede reenviar, pero su compañero sí', async () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1); await w.enviar('P3', R1);
     expect((await cambiar(w, 'P1', 'descartado', { motivo: 'Resultado erróneo' })).status).toBe(200);
     expect(await w.estadoDe('P1')).toEqual({ estado: 'descartado', motivo: 'Resultado erróneo' });
     expect(await w.estadoDe('P3')).toEqual({ estado: 'revision', motivo: 'falta_pareja' });  // P3 se queda sin su pareja contraria
     expect((await w.publico()).json.mesas).toEqual([]);
-    // La versión cambió con la decisión del árbitro: hay que ver antes de modificar.
-    expect((await w.enviar('P1', R1, { version: 1 })).status).toBe(409);
     const yo = (await w.yo('P1')).json.envio;
     const r = await w.enviar('P1', R1, { version: yo.version });
-    expect(r.status).toBe(200); expect(r.json).toMatchObject({ estado: 'revision', motivo: 'reclamacion' });
-    // El descarte del árbitro no se deshace solo: lo oficial sigue descartado y la web sigue sin la mesa.
-    const lista = (await w.admin('GET', '/j/1/envios')).json;
-    expect(lista.envios.find((e) => e.sello === w.personas.P1.sello)).toMatchObject({ estado: 'descartado', motivo: 'Resultado erróneo' });
-    expect(lista.reclamaciones).toHaveLength(1);
-    expect((await w.publico()).json.mesas).toEqual([]);
-    expect((await w.yo('P1')).json.envio).toMatchObject({ estado: 'revision', motivo: 'reclamacion', reclamacion: true });
-    // Solo el árbitro lo cambia: aceptar la reclamación la convierte en lo oficial.
-    expect((await cambiar(w, 'P1', 'aceptado', { reclamacion: true })).status).toBe(200);
-    expect(await w.estadoDe('P1')).toEqual({ estado: 'aceptado', motivo: null });
+    expect(r.status).toBe(409); expect(r.json.error).toBe('ya_enviado');
+    expect((await w.admin('GET', '/j/1/envios')).json.reclamaciones).toEqual([]);
+    expect((await w.enviar('P2', R1)).json.estado).toBe('provisional');       // su compañero envía lo mismo que la otra pareja
+    expect((await w.publico()).json.mesas).toHaveLength(1);
   });
 
   it('un envío descartado porque cambió la lista de mesas no es una decisión del árbitro: el nuevo lo sustituye', async () => {
@@ -148,29 +128,22 @@ describe('el árbitro y las reclamaciones', () => {
     expect((await w.admin('POST', '/j/1/estado', { grupo: 'A', mesa: '1', sello, estado: 'aceptado', visto })).status).toBe(200);
   });
 
-  it('un envío ya aceptado que se cambia queda como reclamación en revisión y NO toca lo oficial', async () => {
+  it('una reclamación de antes queda en revisión y NO toca lo oficial', async () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1); await w.enviar('P3', R1);
     await cambiar(w, 'P1', 'aceptado'); await cambiar(w, 'P3', 'aceptado');
     const antes = (await w.publico()).json;
-    const r = await w.enviar('P1', R2, { version: (await w.yo('P1')).json.envio.version });
-    expect(r.status).toBe(200);
-    expect(r.json).toMatchObject({ estado: 'revision', motivo: 'reclamacion' });
+    await w.sembrarReclamacion('P1', R2);                        // de antes de «no se corrige»: ya no se pueden crear, pero el panel las sigue viendo
     // Lo oficial, intacto.
     expect((await w.publico()).json).toEqual(antes);
     const e = (await w.publico()).json.mesas[0].envios.find((x) => x.sello === w.personas.P1.sello);
     expect(e.marca).toBe(await w.marca(1, 'A', '1', R1));
-    // El jugador ve su reclamación, no lo oficial.
-    const yo = (await w.yo('P1')).json.envio;
-    expect(yo).toMatchObject({ estado: 'revision', motivo: 'reclamacion', reclamacion: true, marca: await w.marca(1, 'A', '1', R2) });
+    expect((await w.enviar('P1', R2, { version: 2 })).json.error).toBe('ya_enviado');   // y no puede mandar otra
     // El árbitro ve las dos cosas.
     const lista = (await w.admin('GET', '/j/1/envios')).json;
     expect(lista.envios.find((x) => x.sello === w.personas.P1.sello)).toMatchObject({ estado: 'aceptado', marca: await w.marca(1, 'A', '1', R1) });
     expect(lista.reclamaciones).toHaveLength(1);
     expect(lista.reclamaciones[0]).toMatchObject({ estado: 'revision', marca: await w.marca(1, 'A', '1', R2) });
-    // Otra modificación sustituye a la reclamación, no al oficial.
-    await w.enviar('P1', R1 + 'x', { version: yo.version });
-    expect((await w.admin('GET', '/j/1/envios')).json.reclamaciones).toHaveLength(1);
     expect((await w.publico()).json).toEqual(antes);
   });
 
@@ -178,12 +151,12 @@ describe('el árbitro y las reclamaciones', () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', R1); await w.enviar('P3', R1);
     await cambiar(w, 'P1', 'aceptado'); await cambiar(w, 'P3', 'aceptado');
-    await w.enviar('P1', R2, { version: (await w.yo('P1')).json.envio.version });
+    await w.sembrarReclamacion('P1', R2);
     expect((await cambiar(w, 'P1', 'descartado', { reclamacion: true, motivo: 'No procede' })).status).toBe(200);
-    expect((await w.yo('P1')).json.envio).toMatchObject({ estado: 'descartado', motivo: 'No procede', reclamacion: true });
+    expect((await w.admin('GET', '/j/1/envios')).json.reclamaciones[0]).toMatchObject({ estado: 'descartado', motivo: 'No procede' });
     expect((await w.publico()).json.mesas[0].envios.find((x) => x.sello === w.personas.P1.sello).marca).toBe(await w.marca(1, 'A', '1', R1));
     // Una nueva reclamación y esta vez se acepta.
-    await w.enviar('P1', R2, { version: (await w.yo('P1')).json.envio.version });
+    await w.sembrarReclamacion('P1', R2);
     expect((await cambiar(w, 'P1', 'aceptado', { reclamacion: true })).status).toBe(200);
     expect((await w.admin('GET', '/j/1/envios')).json.reclamaciones).toEqual([]);
     expect(await w.estadoDe('P1')).toEqual({ estado: 'aceptado', motivo: null });

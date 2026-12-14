@@ -2,11 +2,11 @@
 import { LIMITES } from './limites.js';
 
 const MENSAJES = {
-  codigo_no_valido: 'Código no válido',
+  licencia_no_valida: 'Licencia no válida',
   token_no_valido: 'Token no válido',
   demasiados_intentos: 'Demasiados intentos, prueba más tarde',
-  entrada_en_pausa: 'La entrada con código está en pausa. Avisa a la mesa de control.',
-  limite_diario: 'Demasiados envíos hoy con este código',
+  entrada_en_pausa: 'La entrada con la licencia está en pausa. Avisa a la mesa de control.',
+  limite_diario: 'Demasiados envíos hoy con esta licencia',
   origen_no_permitido: 'Origen no permitido',
   jornada_no_abierta: 'La jornada todavía no está abierta',
   jornada_cerrada: 'La jornada está cerrada',
@@ -22,8 +22,8 @@ const MENSAJES = {
   tipo_no_soportado: 'Hace falta application/json',
   no_encontrado: 'No existe',
   metodo_no_permitido: 'Método no permitido',
-  codigo_repetido: 'Ese código ya estaba usado',
-  sello_con_codigo: 'Ese sello ya tiene un código activo',
+  ya_enviado: 'Ya has enviado el resultado y no se puede cambiar. Tu compañero o la otra pareja pueden enviar el resultado correcto antes de que acabe la jornada.',
+  elegir_persona: 'Hay varias personas con esas cuatro cifras: elige quién eres',
   configuracion: 'Error de configuración',
   error_interno: 'Error interno',
 };

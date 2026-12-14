@@ -1,8 +1,9 @@
-/* Pantalla del jugador (resultado.html): entra con su código personal, ve su partida de la jornada, envía el resultado y ve en qué estado está.
+/* Pantalla del jugador (resultado.html): entra con las cuatro últimas cifras de su licencia, ve su partida de la jornada, envía el resultado y ve en qué estado está.
    Habla solo con el intermediario de resultados (intermediario/API.md), en la dirección de <meta name="intermediario"> (la CSP solo deja esa).
-   Un código solo nunca publica nada: el servidor lo da por provisional cuando coinciden los dos lados y lo acepta el árbitro.
+   Un envío solo nunca publica nada: el servidor lo da por provisional cuando coinciden dos personas distintas de la mesa (una de cada pareja, o las dos de la misma si la otra pareja lo ha delegado) y lo acepta el árbitro.
+   Cada persona envía UNA vez por mesa y no puede corregir: su compañero o la otra pareja pueden enviar hasta que acabe la jornada.
 
-   LO QUE VA AL SERVIDOR: el código (en el cuerpo, nunca en la dirección), el grupo y la mesa, el sobre cifrado y la marca. El resultado nunca sale en claro.
+   LO QUE VA AL SERVIDOR: la clave de entrada (en el cuerpo, nunca en la dirección; nunca las cuatro cifras, ver abajo), el grupo y la mesa, el sobre cifrado y la marca. El resultado nunca sale en claro.
      resultado canónico, orientado por lados (izquierda primero, nunca por quién envía):  J|<partidas izq>-<partidas dcha>|<tantos izq>-<tantos dcha>   (partidas: 2-0, 2-1, 1-2 o 0-2)
                 o «no se ha jugado»:  NO-JUGADA  (el mismo texto para los dos lados, el que ya reconoce el intermediario en intermediario/test/estados.test.js)
                 (la pantalla del jugador ya no lo ofrece, pero un envío antiguo así se sigue leyendo y mostrando; el panel de envíos sí puede escribirlo)
@@ -12,18 +13,16 @@
                 Sin archivo, o dañado, la pantalla dice que los envíos aún no están abiertos y no deja enviar. Un solo sitio: `claveEnvios` lee y `claves` importa.
      marca    = HMAC(K_env, "m|t|j|grupo|mesa|resultado")[0..16] en base64url
      sobre    = AES-GCM(K_env, iv de 12 bytes, AAD "t|j|grupo|mesa|sello"): { v: 1, iv, ct } en base64
-   El sello (la persona, opaca) lo devuelve el servidor en /yo. Aquí no se guarda nada: ni el código, ni el resultado, ni nada en el navegador (sin cookies, sin almacenamiento). */
+     clave de entrada = HMAC(K_env, "l|t|cuatro cifras")[0..16] en base64url: las cuatro últimas cifras de la licencia mezcladas con K_env. El Worker solo ve esto (y guarda su huella con el PEPPER).
+   El sello (la persona, opaca) lo devuelve el servidor en /yo. Las cuatro cifras viven en una variable mientras la página está abierta. */
 (function (raiz) {
   'use strict';
 
-  /* ---------- código personal: 2 letras y 4 cifras, la última de control (mismo cálculo que intermediario/src/codigo.js) ---------- */
-  const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ';            // sin I, L, O ni Ñ
-  const FORMA = /^[A-HJKMNP-Z]{2}\d{4}$/;
-  const control = (cinco) => { let s = 0; for (let i = 0; i < 5; i++) s += (i + 1) * (i < 2 ? LETRAS.indexOf(cinco[i]) : +cinco[i]); return s % 11; };
-  const esCodigo = (c) => typeof c === 'string' && FORMA.test(c) && control(c.slice(0, 5)) === +c[5];
-  const forma = (t) => (typeof t === 'string' ? t.replace(/[\s-]+/g, '').toUpperCase() : '');
-  // Lo que escribe la persona → el código en mayúsculas, o null si no cuadra (mal escrito: no sale ninguna petición).
-  const normalizar = (t) => { const c = forma(t); return typeof t === 'string' && t.length <= 40 && esCodigo(c) ? c : null; };
+  /* ---------- licencia: las cuatro últimas cifras ---------- */
+  // Lo que escribe la persona → exactamente cuatro cifras (se quitan los espacios de alrededor), o null (mal escrito: no sale ninguna petición).
+  const normalizar4 = (t) => { if (typeof t !== 'string' || t.length > 30) return null; const c = t.trim(); return /^\d{4}$/.test(c) ? c : null; };
+  // Las cuatro últimas cifras de una licencia que viene de los datos: un número entero (90001 → «0001», 123 → «0123») o NN/NNNN de la Federación (46/1234 → «1234»). null si no hay.
+  const cuatroCifras = (lic) => { if (typeof lic === 'number' ? !Number.isInteger(lic) || lic < 1 : typeof lic !== 'string') return null; const d = String(lic).replace(/\D/g, ''); return d ? d.slice(-4).padStart(4, '0') : null; };
 
   /* ---------- resultado, marca y sobre ---------- */
   const sutil = raiz.crypto.subtle, enc = new TextEncoder();
@@ -82,7 +81,13 @@
     } catch (e) { return null; }
   }
 
-  const Envios = { LETRAS, NO_JUGADA, TEXTO_TANTOS, esCodigo, forma, normalizar, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
+  // La clave de entrada de unas cuatro cifras en un campeonato (k: lo que da `claves`). La misma que calcula el panel para subirla al Worker.
+  async function clave4(k, t, cuatro) {
+    if (typeof cuatro !== 'string' || !/^\d{4}$/.test(cuatro)) throw new Error('Son cuatro cifras');
+    return aB64url(new Uint8Array(await sutil.sign('HMAC', k.hmac, enc.encode(`l|${t}|${cuatro}`))).slice(0, 16));
+  }
+
+  const Envios = { NO_JUGADA, TEXTO_TANTOS, normalizar4, cuatroCifras, clave4, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
   if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
   if (!raiz.document) return;
 
@@ -91,12 +96,14 @@
      ===================================================================== */
   const ID = /^[a-z0-9][a-z0-9-]{2,59}$/;
   const T = {
-    codigoMalo: 'Código no válido. Revisa que lo has escrito bien. Si sigue sin funcionar, pregunta en la mesa de control.',
-    pausa: 'La entrada con código está en pausa. Avisa a la mesa de control.',
+    licenciaMala: 'No encuentro esas cuatro cifras en este campeonato. Revísalas. Si sigue sin funcionar, o no tienes licencia, envía tu compañero o la otra pareja, o pregunta en la mesa de control.',
+    yaEnviado: 'Ya has enviado el resultado y no se puede cambiar. Tu compañero o la otra pareja pueden enviar el resultado correcto antes de que acabe la jornada.',
+    pausa: 'La entrada con la licencia está en pausa. Avisa a la mesa de control.',
     red: 'Ahora mismo no se puede enviar desde aquí. La web sigue funcionando. Avisa a la Mesa de Control Informático y dale el resultado, o prueba otra vez dentro de un rato.',
     intentos: 'Demasiados intentos. Espera un rato y prueba otra vez.',
     tantos: TEXTO_TANTOS,
-    limite: 'Has enviado demasiadas veces hoy con este código. Dale el resultado a la Mesa de Control Informático.',
+    cuatro: 'Escribe las 4 últimas cifras de tu licencia (solo cifras, exactamente cuatro).',
+    limite: 'Has enviado demasiadas veces hoy con esta licencia. Dale el resultado a la Mesa de Control Informático.',
     marco: 'Esta página no se puede abrir dentro de otra. Ábrela directamente desde el enlace de la mesa de control.',
     jornada: 'La jornada de este campeonato no está bien publicada. Dale el resultado a la Mesa de Control Informático.',
     // Lo que ve quien envía algo que no coincide con lo de otro jugador de su mesa (de su pareja o de la rival). No dice quién ni qué envió: el servidor no se lo da.
@@ -130,7 +137,7 @@
     const kEnv = await claveEnvios(det.leer, `${det.base}/${t}/envios.json`);   // la clave aleatoria del campeonato; sin ella, nada se envía
     if (!kEnv) return aviso(T.sinAbrir(j));
     const K = await claves(kEnv);
-    let codigo = null;                                   // solo en memoria; se borra al salir
+    let acceso = null;                                   // { cuatro, clave, sello? }: solo en memoria; se borra al salir
 
     /* ---- red ---- */
     async function llamar(ruta, cuerpo) {
@@ -142,37 +149,52 @@
         return { status: r.status, json };
       } catch (e) { return { status: 0, json: null }; } finally { clearTimeout(reloj); }
     }
-    // El texto de un fallo que no es del envío en sí. Todos los fallos del código dicen lo mismo.
+    // El texto de un fallo que no es del envío en sí. Todos los fallos de la licencia dicen lo mismo.
     function textoFallo(r) {
       const e = r.json && r.json.error;
-      if (r.status === 401) return T.codigoMalo;
+      if (r.status === 401) return T.licenciaMala;
       if (r.status === 503 && e === 'entrada_en_pausa') return T.pausa;
       if (r.status === 429) return e === 'limite_diario' ? T.limite : T.intentos;
       return T.red;
     }
 
-    /* ---- pantalla 1: el código ---- */
-    function pedirCodigo(mensaje) {
-      codigo = null;
-      const campo = el('input', { id: 'codigo', type: 'text', class: 'campo-codigo', maxlength: '12', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', 'aria-describedby': 'ayuda-codigo', required: true });
-      const msg = el('p', { id: 'codigo-msg', class: 'nota', role: 'status', 'aria-live': 'polite' });
+    /* ---- pantalla 1: la licencia (cuatro últimas cifras) ---- */
+    function pedirLicencia(mensaje) {
+      acceso = null;
+      const campo = el('input', { id: 'licencia', type: 'text', class: 'campo-codigo', maxlength: '12', inputmode: 'numeric', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', 'aria-describedby': 'ayuda-licencia', required: true });
+      const msg = el('p', { id: 'licencia-msg', class: 'nota', role: 'status', 'aria-live': 'polite' });
       const boton = el('button', { type: 'submit', class: 'boton' }, 'Entrar');
-      const form = el('form', { id: 'form-codigo', novalidate: true },
-        el('label', { for: 'codigo' }, 'Tu código personal'),
-        el('p', { id: 'ayuda-codigo', class: 'nota' }, 'Son dos letras y cuatro cifras. Te lo ha dado la mesa de control. Valen mayúsculas y minúsculas.'),
+      const form = el('form', { id: 'form-licencia', novalidate: true },
+        el('label', { for: 'licencia' }, 'Licencia de la FVD Jaume I'),
+        el('p', { id: 'ayuda-licencia', class: 'nota' }, 'las 4 últimas cifras'),
         campo, el('div', { class: 'acciones' }, boton), msg);
       if (mensaje) { msg.className = 'nota caja'; msg.textContent = mensaje; }
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        const c = normalizar(campo.value);
-        if (!c) { msg.className = 'nota caja'; msg.textContent = T.codigoMalo; campo.select(); return; }   // nada sale del navegador
+        const c = normalizar4(campo.value);
+        if (!c) { msg.className = 'nota caja'; msg.textContent = T.cuatro; campo.select(); return; }   // nada sale del navegador
         boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Comprobando…';
-        codigo = c;
+        acceso = { cuatro: c, clave: await clave4(K, t, c), sello: null };
         const ok = await cargar();
-        if (ok !== true) { codigo = null; msg.className = 'nota caja'; msg.textContent = ok; boton.disabled = false; campo.select(); }
+        if (ok !== true) { acceso = null; msg.className = 'nota caja'; msg.textContent = ok; boton.disabled = false; campo.select(); }
       });
-      poner(app, el('section', { class: 'envio-bloque' }, el('h2', null, 'Entra con tu código'), form));
+      poner(app, el('section', { class: 'envio-bloque' }, el('h2', null, 'Entra'), form));
       campo.focus();
+    }
+
+    // Varias personas comparten esas cuatro cifras: se elige quién eres. Solo se ve el nombre, la pareja y la mesa de cada una; los nombres salen de los datos del campeonato, no del servidor.
+    function nombreDe(pareja, puesto) {
+      const p = porId.get(pareja) || {}, k = 'j' + puesto + '_';
+      return [p[k + 'nombre'], p[k + 'apellido1']].filter(Boolean).join(' ') || `Jugador ${puesto}`;
+    }
+    function elegirPersona(lista) {
+      const botones = lista.map((x) => el('li', null, el('button', { type: 'button', class: 'boton sec quien', onclick: async () => {
+        acceso.sello = x.sello;
+        const ok = await cargar();
+        if (ok !== true) pedirLicencia(ok);
+      } }, `${nombreDe(x.pareja, x.puesto)} · Pareja ${x.pareja}${x.mesa ? ' · Mesa ' + x.mesa : ''}`)));
+      poner(app, el('section', { class: 'envio-bloque', 'aria-labelledby': 't-quien' }, el('h2', { id: 't-quien' }, '¿Quién eres?'), el('ul', { class: 'lista-quien' }, botones),
+        el('p', { class: 'nota' }, el('button', { type: 'button', class: 'enlace-chico', onclick: () => pedirLicencia() }, 'No soy yo'))));
     }
 
     /* ---- pantalla 2: mi partida, mi envío y el formulario ---- */
@@ -180,19 +202,14 @@
     const nombres = (ids) => ids.map((id) => { const c = (porId.get(id) || {}).corto; return c ? `Pareja ${id} · ${c}` : 'Pareja ' + id; }).join(' y ');
     const dosPartes = (n, m) => `tu pareja ${n}, la otra pareja ${m}`;
     function textoEstado(e) {
-      const motivo = typeof e.motivo === 'string' && e.motivo && !['falta_pareja', 'discrepancia', 'reclamacion', 'lista_cambiada'].includes(e.motivo) ? e.motivo : null;
+      const motivo = typeof e.motivo === 'string' && e.motivo && !['falta_pareja', 'misma_pareja', 'discrepancia', 'lista_cambiada'].includes(e.motivo) ? e.motivo : null;
       const dice = motivo ? ` La Mesa de Control Informático dice: «${motivo}».` : '';
-      if (e.reclamacion) {
-        if (e.estado === 'aceptado') return ['Aceptado', 'Tu reclamación está aceptada. Ahora es el resultado oficial.'];
-        if (e.estado === 'descartado') return ['Descartado', 'La mesa de control ha descartado tu reclamación.' + dice];
-        return ['Enviado', 'Es una reclamación. La mesa de control la decidirá; mientras tanto, lo oficial no cambia.'];
-      }
       if (e.estado === 'aceptado') return ['Aceptado', 'La mesa de control ha aceptado este resultado.'];
-      if (e.estado === 'provisional') return ['Provisional', 'Coincide con lo que ha enviado la otra pareja. La mesa de control todavía tiene que confirmarlo.'];
+      if (e.estado === 'provisional') return ['Provisional', 'Coincide con otro envío de esta mesa. La mesa de control todavía tiene que confirmarlo.'];
       if (e.estado === 'descartado') return ['Descartado', e.motivo === 'lista_cambiada' ? 'La lista de mesas ha cambiado y este envío ya no vale. Si sigues en esta mesa, envíalo otra vez.' : 'La mesa de control ha descartado este envío.' + dice];
       if (e.estado === 'revision') {
         if (e.motivo === 'discrepancia') return ['Enviado', T.noCoincide, true];
-        if (e.motivo === 'falta_pareja') return ['Enviado', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
+        if (e.motivo === 'falta_pareja' || e.motivo === 'misma_pareja') return ['Enviado', 'Recibido. Falta que alguien de la otra pareja envíe su resultado.'];
         // «En revisión» solo cuando alguien de la mesa de control lo está mirando de verdad (ha dejado una nota); si no, «Enviado»: el servidor no sabe si lo ha visto alguien.
         return motivo ? ['En revisión', 'La mesa de control lo está revisando.' + dice] : ['Enviado', 'Recibido. La mesa de control todavía no lo ha mirado.'];
       }
@@ -201,8 +218,13 @@
 
     // Pide a /yo lo mío y lo pinta. Devuelve true, o el texto del fallo (lo pinta quien llama).
     async function cargar(antes) {
-      const r = await llamar('yo', { codigo });
+      const r = await llamar('yo', { clave: acceso.clave, ...(acceso.sello ? { sello: acceso.sello } : {}) });
       if (r.status !== 200 || !r.json || typeof r.json !== 'object' || Array.isArray(r.json)) return textoFallo(r.status === 200 ? { status: 0 } : r);
+      if (r.json.eleccion !== undefined) {
+        const l = r.json.eleccion;
+        if (!Array.isArray(l) || !l.length || l.length > 20 || !l.every((x) => x && typeof x.sello === 'string' && Number.isInteger(x.pareja) && (x.puesto === 1 || x.puesto === 2))) return T.red;
+        elegirPersona(l); return true;
+      }
       try { await pintar(r.json, antes); } catch (err) { return T.red; }   // un Worker que devuelve algo que no se puede pintar: el aviso de siempre, nunca un «Comprobando…» eterno
       return true;
     }
@@ -210,7 +232,7 @@
     function botones() {
       return el('div', { class: 'acciones' },
         el('button', { type: 'button', class: 'boton sec', onclick: () => cargar().then((ok) => { if (ok !== true) pintarFallo(ok); }) }, 'Actualizar'),
-        el('button', { type: 'button', class: 'boton sec', onclick: () => pedirCodigo() }, 'Usar otro código'));
+        el('button', { type: 'button', class: 'enlace-chico', onclick: () => pedirLicencia() }, 'No soy yo'));
     }
 
     async function pintar(info, antes) {
@@ -218,7 +240,7 @@
       const fin = (...kids) => poner(app, hecho, kids, botones());
       if (info.jornada === 'sin_abrir') return fin(el('p', { class: 'aviso alerta' }, T.sinAbrir(j)));
       if (info.mesa != null && !(typeof info.mesa === 'string' && typeof info.grupo === 'string' && typeof info.sello === 'string' && (info.lado === 'i' || info.lado === 'd'))) throw new Error('respuesta rara');
-      if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu código es correcto, pero no estás en ninguna mesa de la jornada ${j}. Avisa a la Mesa de Control Informático.`));
+      if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu licencia es correcta, pero no estás en ninguna mesa de la jornada ${j}. Avisa a la Mesa de Control Informático.`));
       const m = partidas.find((x) => x.grupo === info.grupo && String(x.mesa_grupo != null ? x.mesa_grupo : x.mesa) === info.mesa);
       if (!m) return fin(el('p', { class: 'aviso alerta' }, `Tu mesa (grupo ${info.grupo}, mesa ${info.mesa}) no sale en los emparejamientos publicados. Avisa a la Mesa de Control Informático.`));
       const mios = info.lado === 'i' ? m.izq : m.dcha, otros = info.lado === 'i' ? m.dcha : m.izq;
@@ -239,7 +261,7 @@
         const [etq, txt, alerta] = textoEstado(e);
         const yo = info.lado === 'i' ? 0 : 1;
         bloques.push(el('section', { class: 'envio-bloque', 'aria-labelledby': 't-envio' },
-          el('h2', { id: 't-envio' }, e.reclamacion ? 'Tu reclamación' : 'Lo que has enviado'),
+          el('h2', { id: 't-envio' }, 'Lo que has enviado'),
           lec && lec.noJugada ? el('p', { class: 'envio-res' }, 'No se ha jugado.')
             : lec ? el('p', { class: 'envio-res' }, `Partidas: ${dosPartes(lec.partidas[yo], lec.partidas[1 - yo])}.`, el('br'), `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`)
             : el('p', { class: 'nota' }, 'No se puede leer lo que enviaste desde este navegador. Puedes enviarlo otra vez.'),
@@ -251,6 +273,8 @@
         return fin(tarjeta, el('p', { class: 'aviso' }, 'Este encuentro ya tiene resultado en la web. Si no es correcto, díselo a la Mesa de Control Informático.'));
       }
       if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La Mesa de Control Informático ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo.'));
+      // Quien ya envió no corrige (salvo si la lista de mesas cambió y el servidor descartó su envío): su compañero o la otra pareja pueden enviar hasta que acabe la jornada.
+      if (e && !(e.estado === 'descartado' && e.motivo === 'lista_cambiada')) return fin(...bloques, el('p', { class: 'aviso', role: 'status' }, T.yaEnviado));
       bloques.push(formulario(info, e, actual));
       fin(...bloques);
     }
@@ -269,12 +293,12 @@
         el('div', null, el('label', { for: 'tantos-otros' }, 'Tantos en contra'), totro));
       if (actual && !actual.noJugada) { tmio.value = String(actual.tantos[yo]); totro.value = String(actual.tantos[1 - yo]); }
       const msg = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
-      const boton = el('button', { type: 'submit', class: 'boton' }, e ? 'Cambiar mi resultado' : 'Enviar resultado');
-      const oficial = e && (e.estado === 'aceptado' || (e.estado === 'descartado' && e.motivo !== 'lista_cambiada'));
+      const boton = el('button', { type: 'submit', class: 'boton' }, 'Enviar resultado');
+      const delegado = el('input', { type: 'checkbox', id: 'delegado' });
+      const cajaDelegado = el('p', { class: 'opcion-chica' }, delegado, el('label', { for: 'delegado' }, 'La otra pareja no puede enviar y me ha pedido que lo envíe yo.'));
       const form = el('form', { id: 'form-envio', novalidate: true },
         el('fieldset', null, el('legend', null, '¿Cómo ha acabado el encuentro?'), radios),
-        cuantos,
-        oficial ? el('p', { class: 'aviso alerta' }, 'Este resultado ya lo ha decidido la mesa de control. Si envías otro, queda como reclamación; lo oficial no cambia hasta que se decida.') : null,
+        cuantos, cajaDelegado,
         el('div', { class: 'acciones' }, boton), msg);
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -284,21 +308,23 @@
         const res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
         if (!res) { msg.className = 'nota caja'; msg.textContent = T.tantos; return; }
         boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Enviando…';
-        const r = await llamar('envio', { codigo, grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });
+        const r = await llamar('envio', { clave: acceso.clave, ...(acceso.sello ? { sello: acceso.sello } : {}), ...(delegado.checked ? { delegado: true } : {}), grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });
         if (r.status === 200) { const ok = await cargar('Enviado.'); if (ok !== true) pintarFallo('Enviado, pero no se ha podido volver a leer. ' + ok); return; }
         const err = r.json && r.json.error;
+        if (r.status === 409 && err === 'elegir_persona') { const ok = await cargar(); if (ok !== true) pedirLicencia(ok); return; }
         if (r.status === 409 || r.status === 403) {   // algo cambió: se vuelve a leer y se explica
+          if (err === 'ya_enviado') { const ok = await cargar(T.yaEnviado); if (ok !== true) pintarFallo(ok); return; }
           const txt = err === 'version_vieja' ? 'Tu envío había cambiado desde otro sitio. Mira lo que hay ahora y, si quieres cambiarlo, vuelve a enviarlo.'
             : err === 'jornada_cerrada' ? 'La mesa de control ha cerrado la jornada: este envío no ha entrado.' : err === 'jornada_no_abierta' ? 'La jornada no está abierta: este envío no ha entrado.' : 'Tu mesa ha cambiado: este envío no ha entrado.';
           const ok = await cargar(txt); if (ok !== true) pintarFallo(ok); return;
         }
-        if (r.status === 401) { pedirCodigo(T.codigoMalo); return; }
+        if (r.status === 401) { pedirLicencia(T.licenciaMala); return; }
         boton.disabled = false; msg.className = 'nota caja'; msg.textContent = textoFallo(r);
       });
-      return el('section', { class: 'envio-bloque', 'aria-labelledby': 't-form' }, el('h2', { id: 't-form' }, e ? 'Cambiar mi resultado' : 'Enviar el resultado'), form);
+      return el('section', { class: 'envio-bloque', 'aria-labelledby': 't-form' }, el('h2', { id: 't-form' }, 'Enviar el resultado'), form);
     }
 
-    pedirCodigo();
+    pedirLicencia();
   }
 
   raiz.document.addEventListener('resultado-listo', (ev) => {
