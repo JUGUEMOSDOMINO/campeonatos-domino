@@ -1,0 +1,163 @@
+{
+ "bloque": "A\t1\t9001\tLola Soler\t46/ 9002\tToni Serra\t\t\t\t\t\t\nA\t2\t9003\tRosa María Mas\tNO\tJoan Ferrer\t\t\t\t\t\t\nA\t3\t9005\tMarta Puig\t9006\tXavi Bosch\t\t9007\tElena Sala\t2\t3\tE\nA\t4\t9008\tNuria Pons\t9009\tPep Ribes\t6\t\t\t\t\t10",
+ "json": {
+  "clasificacion": [
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 800,
+    "gan": 7,
+    "grupo": "A",
+    "id": 7,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 1,
+    "tc": 1300,
+    "tf": 2100
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 500,
+    "gan": 6,
+    "grupo": "A",
+    "id": 3,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 2,
+    "tc": 1400,
+    "tf": 1900
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 100,
+    "gan": 4,
+    "grupo": "A",
+    "id": 12,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 3,
+    "tc": 1500,
+    "tf": 1600
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -700,
+    "gan": 0,
+    "grupo": "A",
+    "id": 5,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 4,
+    "tc": 1500,
+    "tf": 800
+   }
+  ],
+  "emparejamientos": [],
+  "jornada": {
+   "completa": true,
+   "emparejamiento": null,
+   "mesas_pendientes": 0,
+   "numero": 5,
+   "plazo_desde": null,
+   "plazo_hasta": null,
+   "sin_sortear": false,
+   "sorteo": null
+  },
+  "participantes": [
+   {
+    "corto": "Mas-Ferrer",
+    "grupo": "A",
+    "id": 3,
+    "j1_apellido1": "Mas",
+    "j1_nombre": "Rosa María",
+    "j2_apellido1": "Ferrer",
+    "j2_nombre": "Joan",
+    "ret": false,
+    "ret_desde": null,
+    "zona": "MIX"
+   },
+   {
+    "corto": "Pons-Ribes",
+    "grupo": "A",
+    "id": 5,
+    "j1_apellido1": "Pons",
+    "j1_nombre": "Nuria",
+    "j2_apellido1": "Ribes",
+    "j2_nombre": "Pep",
+    "ret": true,
+    "ret_desde": 6,
+    "zona": "ZZZ"
+   },
+   {
+    "corto": "Soler-Serra",
+    "grupo": "A",
+    "id": 7,
+    "j1_apellido1": "Soler",
+    "j1_nombre": "Lola",
+    "j2_apellido1": "Serra",
+    "j2_nombre": "Toni",
+    "ret": false,
+    "ret_desde": null,
+    "zona": "AAA"
+   },
+   {
+    "corto": "Puig-Bosch",
+    "grupo": "A",
+    "id": 12,
+    "j1_apellido1": "Puig",
+    "j1_nombre": "Marta",
+    "j2_apellido1": "Bosch",
+    "j2_nombre": "Xavi",
+    "ret": false,
+    "ret_desde": null,
+    "zona": "BBB"
+   }
+  ],
+  "publicado": "2027-01-01T00:00:00Z",
+  "sustituciones": [],
+  "torneo": {
+   "contacto": "Jesús Eduardo Elián C.",
+   "criterios": [],
+   "estado": "terminado",
+   "fecha": "2027-02-06",
+   "hay_b": false,
+   "id": "1-campeonato-de-ejemplo-de-parejas-2027-02-06",
+   "jornada_b": null,
+   "lugar": "Sala de ejemplo",
+   "n_b": null,
+   "n_jornadas": 5,
+   "n_participantes": 4,
+   "nombre": "1º CAMPEONATO DE EJEMPLO DE PAREJAS",
+   "normativa_url": null,
+   "organizador": "Asociación de ejemplo",
+   "puntos_ausencia": null,
+   "tantos_meta": null,
+   "temporada": null,
+   "tipo": "parejas"
+  },
+  "version": "1.0"
+ },
+ "vals": [
+  [
+   "R06",
+   "bloquea",
+   "Hay cuentas que no cuadran: Grupo A, fila 6: P.G. (7) es mayor que las partidas jugadas (5); Grupo A, fila 7: P.G. (6) es mayor que las partidas jugadas (5)."
+  ],
+  [
+   "R10",
+   "bloquea",
+   "Grupo A, fila 9: la retirada tiene que ser una partida de 1 a 5."
+  ]
+ ]
+}

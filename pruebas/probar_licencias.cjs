@@ -81,4 +81,50 @@ const abierto = K.descifrar(clave, JSON.parse(cerrado)).toString('utf8');
 assert(LIC_CAMP.test(abierto) && JSON.parse(abierto).participantes[0].j2_licencia === '99/9001', 'descifrado, las licencias están');
 bien('contrato 1.2: j1_licencia y j2_licencia con valor fallan en claro (también en un sobre con la clave añadida fuera) y valen dentro de un sobre cifrado');
 
+// 6. Las licencias de PRUEBA de los archivos del repositorio público (pruebas/oro/ y pruebas/tabla_ejemplo.cjs) tienen que llevar la marca de ficticio: vacía o NO, de 90001 a 99999, o
+//    «46/ 9001» a «46/ 9999» (con o sin espacio tras la barra; también «99/ 9001»). MANTENER IGUAL que es_ficticio de pruebas/probar_sin_personas_reales.cjs (que además juzga los nombres).
+//    Una licencia fuera de TODAS las marcas, aunque sea inventada, hace fallar la prueba: podría ser la de una persona real.
+const ficticia = (v) => {
+  if (v === null || v === undefined) return true;
+  const l = String(v).trim();
+  return l === '' || /^no$/i.test(l) || (/^\d{5}$/.test(l) && +l >= 90001) || (/^(46|99)\/ ?9\d{3}$/.test(l) && +l.slice(-4) >= 9001);
+};
+const FORMA_LIC = /^\d{2}\s*\/\s*\d{3,4}$/, CLAVE_LIC = /^(j[12]_)?licencia|^lic[12]?$|licorig/i;
+// Todas las licencias que se ven en un valor: lo que cuelga de una clave «licencia…» y cualquier texto con la forma NN/NNNN
+function licenciasDe(x, clave, out) {
+  out = out || [];
+  if (Array.isArray(x)) x.forEach((y) => licenciasDe(y, clave, out));
+  else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) licenciasDe(v, k, out);
+  else if (x !== null && x !== undefined && (CLAVE_LIC.test(clave || '') || (typeof x === 'string' && FORMA_LIC.test(x.trim())))) out.push(x);
+  return out;
+}
+const fueraDeMarca = (x) => licenciasDe(x).filter((v) => !ficticia(v));
+for (const v of [90001, '99999', '46/ 9001', '46/9999', '99/ 9001', '', null, 'NO']) assert(ficticia(v), 'tiene que valer: ' + v);
+for (const v of ['46/ 9000', '46/ 0101', 12345, 90000, 100000, '12/ 9001', '46/ 12345', 'ABC']) assert(!ficticia(v), 'no tiene que valer: ' + v);
+assert.deepStrictEqual(fueraDeMarca({ participantes: [{ j1_licencia: '46/ 9001', j2_licencia: 90001 }, { j1_licencia: 12345, licOrig: ['', '46/ 9000'], nota: '46/ 0101' }] }), [12345, '46/ 9000', '46/ 0101'], 'la trampa: tres licencias de prueba fuera de todas las marcas');
+let oros = 0;
+for (const f of json(path.join(__dirname, 'oro'))) {
+  const j = JSON.parse(fs.readFileSync(f, 'utf8')), rel = path.relative(raiz, f);
+  assert.deepStrictEqual(fueraDeMarca(j), [], rel + ': una licencia de prueba sin marca de ficticia (campos: licencia, j1_licencia, j2_licencia, licOrig)');
+  oros++;
+}
+assert(oros > 0, 'no hay pruebas/oro');
+// pruebas/tabla_ejemplo.cjs: los literales con la forma NN/NNNN, y las celdas de las columnas «Licencia…» de todos los libros que fabrica
+const XLSX = require('../assets/xlsx.mini.min.js'), T = require('./tabla_ejemplo.cjs');
+const fuente = fs.readFileSync(path.join(__dirname, 'tabla_ejemplo.cjs'), 'utf8');
+const literales = (fuente.match(/(?<![\d/])\d{2}\s*\/\s*\d{3,4}(?![\d/])/g) || []);
+assert.deepStrictEqual(literales.filter((v) => !ficticia(v)), [], 'pruebas/tabla_ejemplo.cjs: un literal con forma de licencia sin marca de ficticia');
+assert.deepStrictEqual(['const l = "46/ 9000";', 'const l = "12/ 9001";'].flatMap((t) => t.match(/(?<![\d/])\d{2}\s*\/\s*\d{3,4}(?![\d/])/g)).filter((v) => !ficticia(v)), ['46/ 9000', '12/ 9001'], 'la trampa: un literal sin marca se ve');
+const celdasLic = (libro) => libro.SheetNames.flatMap((h) => {
+  const filas = XLSX.utils.sheet_to_json(libro.Sheets[h], { header: 1, raw: true, defval: null }), cab = filas[0] || [];
+  return cab.flatMap((c, j) => (/licencia/i.test(String(c)) ? filas.slice(1).map((f) => f[j]) : []));
+});
+const libros = [T.plantilla(), T.plantilla({ puestos: { 1: 1 } }), T.libroVarios(), T.libroVarios({ formaJug: 'jugador' }), T.libro(T.CAB_PP, T.filasPP())];
+let celdas = 0;
+for (const l of libros) { const c = celdasLic(l); celdas += c.length; assert.deepStrictEqual(c.filter((v) => !ficticia(v)), [], 'pruebas/tabla_ejemplo.cjs: una celda de licencia sin marca de ficticia'); }
+assert(celdas > 100, 'la prueba tiene que mirar las licencias de los libros de ejemplo');
+const malo = T.libro(['Pareja', 'Licencia 1', 'Jugador 1'], [[1, '46/ 9000', 'Aino Aomar Aorda'], [2, 12345, 'Bino Bomar Borda'], [3, '46/ 9001', 'Cino Comar Corda']]);
+assert.deepStrictEqual(celdasLic(malo).filter((v) => !ficticia(v)), ['46/ 9000', 12345], 'la trampa: una celda de licencia fuera de las marcas se ve');
+bien(`pruebas/oro (${oros}) y pruebas/tabla_ejemplo.cjs (${celdas} celdas): toda licencia de prueba lleva la marca de ficticio; una fuera de todas las marcas falla`);
+
 console.log(`\n${ok} comprobaciones bien`);

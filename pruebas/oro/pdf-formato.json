@@ -1,0 +1,185 @@
+{
+ "bloque": "A\t1\t\tAino Aomar Aorda\t\tBino Bomar Borda\t\t\t\t\t\t\nA\t2\t\tCino Comar\t\tDino Domar Dorda\t\t\t\t\t\t\nA\t3\t\tEino Eomar Eorda\t\tFino Fomar Forda\t\t\t\t\t\t\nB\t1\t\tGino Gomar\t\tHino Homar\t\t\t\t\t\t\nB\t2\t\tIino Iomar\t\tJino Jomar Jorda\t\t\t\t\t\t",
+ "json": {
+  "clasificacion": [
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 1500,
+    "gan": 6,
+    "grupo": "A",
+    "id": 5,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 1,
+    "tc": 600,
+    "tf": 2100
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -2100,
+    "gan": 5,
+    "grupo": "A",
+    "id": 3,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 2,
+    "tc": 4094,
+    "tf": 1994
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 12,
+    "gan": 4,
+    "grupo": "A",
+    "id": 7,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 3,
+    "tc": 1188,
+    "tf": 1200
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": 480,
+    "gan": 3,
+    "grupo": "B",
+    "id": 12,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 1,
+    "tc": 420,
+    "tf": 900
+   },
+   {
+    "desempate": null,
+    "dp": null,
+    "dt": -5,
+    "gan": 2,
+    "grupo": "B",
+    "id": 14,
+    "jug": null,
+    "pendiente": false,
+    "pg": null,
+    "pp": null,
+    "puesto": 2,
+    "tc": 705,
+    "tf": 700
+   }
+  ],
+  "emparejamientos": [],
+  "jornada": {
+   "completa": true,
+   "emparejamiento": null,
+   "mesas_pendientes": 0,
+   "numero": 7,
+   "plazo_desde": null,
+   "plazo_hasta": null,
+   "sin_sortear": false,
+   "sorteo": null
+  },
+  "participantes": [
+   {
+    "corto": "Comar-Dorda",
+    "grupo": "A",
+    "id": 3,
+    "j1_apellido1": "Comar",
+    "j1_nombre": "Cino",
+    "j2_apellido1": "Dorda",
+    "j2_nombre": "Dino Domar",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Aorda-Borda",
+    "grupo": "A",
+    "id": 5,
+    "j1_apellido1": "Aorda",
+    "j1_nombre": "Aino Aomar",
+    "j2_apellido1": "Borda",
+    "j2_nombre": "Bino Bomar",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Eorda-Forda",
+    "grupo": "A",
+    "id": 7,
+    "j1_apellido1": "Eorda",
+    "j1_nombre": "Eino Eomar",
+    "j2_apellido1": "Forda",
+    "j2_nombre": "Fino Fomar",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Gomar-Homar",
+    "grupo": "B",
+    "id": 12,
+    "j1_apellido1": "Gomar",
+    "j1_nombre": "Gino",
+    "j2_apellido1": "Homar",
+    "j2_nombre": "Hino",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   },
+   {
+    "corto": "Iomar-Jorda",
+    "grupo": "B",
+    "id": 14,
+    "j1_apellido1": "Iomar",
+    "j1_nombre": "Iino",
+    "j2_apellido1": "Jorda",
+    "j2_nombre": "Jino Jomar",
+    "ret": false,
+    "ret_desde": null,
+    "zona": null
+   }
+  ],
+  "publicado": "2027-01-01T00:00:00Z",
+  "sustituciones": [],
+  "torneo": {
+   "contacto": "Jesús Eduardo Elián C.",
+   "criterios": [],
+   "estado": "terminado",
+   "fecha": "2027-03-12",
+   "hay_b": true,
+   "id": "campeonato-de-ejemplo-villa-inventada-2027-03-12",
+   "jornada_b": null,
+   "lugar": null,
+   "n_b": 2,
+   "n_jornadas": 7,
+   "n_participantes": 5,
+   "nombre": "Campeonato de Ejemplo - Villa Inventada",
+   "normativa_url": null,
+   "organizador": null,
+   "puntos_ausencia": null,
+   "tantos_meta": null,
+   "temporada": null,
+   "tipo": "parejas"
+  },
+  "version": "1.0"
+ },
+ "vals": [
+  [
+   "P03",
+   "avisa",
+   "En el grupo B cada pareja jugó 3 partidas y el campeonato tuvo 7. Si no es lo que esperabas, mira el archivo."
+  ]
+ ]
+}
