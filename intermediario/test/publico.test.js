@@ -33,7 +33,7 @@ describe('consulta pública por campeonato y jornada', () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', 'J|3-1'); await w.enviar('P3', 'J|3-1');
     const t = (await w.publico()).texto;
-    for (const p of Object.values(w.personas)) expect(t).not.toContain(p.codigo);
+    for (const p of Object.values(w.personas)) expect(t).not.toContain(p.clave);
     expect(t).not.toMatch(/"hora"|"version"|CP-/);
   });
 

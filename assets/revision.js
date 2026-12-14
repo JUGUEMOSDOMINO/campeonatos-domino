@@ -21,7 +21,7 @@
   'use strict';
   const nodo = typeof module !== 'undefined' && module.exports;
   const E = () => (nodo ? require('./envios.js') : raiz.Envios), Ju = () => (nodo ? require('./juicio.js') : raiz.Juicio);
-  const MOTIVO = { descartar: 'Descartado por la mesa de control', otro: 'Se aceptó otro envío de esta mesa', corregido: 'Lo ha corregido la mesa de control' };
+  const MOTIVO = { descartar: 'Descartado por la mesa de control', otro: 'Se aceptó otro envío de esta mesa', corregido: 'Lo ha corregido la mesa de control', suplantado: 'suplantado' };   // «suplantado» es exacto: el servidor deja reenviar a quien tiene un envío descartado con ese motivo
   const clave = (m) => m.grupo + '|' + m.mesa;
   const unicos = (l) => [...new Set(l)];
 
@@ -95,8 +95,9 @@
     if (!e.resultado) throw new Error('Ese envío no se puede leer, así que no se puede aceptar.');
     return { titulo: `Aceptar un envío de ${nombre(f)}`, j: f.j, visto: visto(f, e.resultado), pasos: [paso(f, e, 'aceptado'), ...contados(f).filter((x) => x !== e).map((x) => paso(f, x, 'descartado', MOTIVO.otro))] };
   }
-  function planDescartar(f, sello) {
-    return { titulo: `Descartar un envío de ${nombre(f)}`, j: f.j, visto: null, pasos: [paso(f, elegir(f, sello), 'descartado', MOTIVO.descartar)] };
+  // `suplantado`: alguien envió en nombre de esa persona. El envío se descarta con el motivo exacto «suplantado» y esa persona puede volver a enviar el suyo.
+  function planDescartar(f, sello, suplantado = false) {
+    return { titulo: `${suplantado ? 'Descartar como suplantado' : 'Descartar'} un envío de ${nombre(f)}`, j: f.j, visto: null, pasos: [paso(f, elegir(f, sello), 'descartado', suplantado ? MOTIVO.suplantado : MOTIVO.descartar)] };
   }
   // La mesa de control escribe el resultado ella misma (va al bloque de la hoja P.k): todos los envíos de la mesa se descartan, SIN `visto`. Si el jugador reenviara sin parar, cada descarte con `visto`
   // daría 409 y no se podría apuntar el resultado; lo escrito a mano manda sobre cualquier envío, también sobre uno que la mesa de control no ha visto. Aceptar sí manda siempre `visto`.

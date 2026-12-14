@@ -11,7 +11,7 @@ describe('enviar el resultado de la mesa', () => {
     expect(yo.status).toBe(200);
     expect(yo.json.jornada).toBe('abierta');
     expect(yo.json).toMatchObject({ sello: w.personas.P1.sello, grupo: 'A', mesa: '1', lado: 'i' });
-    expect(yo.json.envio).toMatchObject({ version: 1, estado: 'revision', motivo: 'falta_pareja', reclamacion: false });
+    expect(yo.json.envio).toMatchObject({ version: 1, estado: 'revision', motivo: 'falta_pareja' });
     expect(await w.abrir(yo.json.envio.sobre, 1, 'A', '1', w.personas.P1.sello)).toBe('J|3-1|180-120');
     expect(yo.json.envio.marca).toBe(await w.marca(1, 'A', '1', 'J|3-1|180-120'));
   });
@@ -21,26 +21,17 @@ describe('enviar el resultado de la mesa', () => {
     await w.enviar('P1', 'RESULTADO-EN-CLARO-3-1');
     const v = await w.volcado();
     expect(v).not.toContain('RESULTADO-EN-CLARO');
-    for (const p of Object.values(w.personas)) { expect(v).not.toContain(p.codigo); expect(v).not.toContain(p.codigo.toLowerCase()); }
+    for (const p of Object.values(w.personas)) { expect(v).not.toContain(p.clave); expect(v).not.toContain(p.cuatro); }
     expect(v).not.toContain('CP-P1');
   });
 
-  it('un envío nuevo sustituye al anterior (una fila por mesa y jugador) y sube la versión', async () => {
+  it('un segundo envío de la misma persona se rechaza (ya_enviado) y no cambia nada', async () => {
     const w = await mundo(); await w.escenario();
     expect((await w.enviar('P1', 'J|3-1')).json.version).toBe(1);
-    expect((await w.enviar('P1', 'J|3-2')).json.version).toBe(2);
+    const r = await w.enviar('P1', 'J|3-2', { version: 1 });
+    expect(r.status).toBe(409); expect(r.json.error).toBe('ya_enviado');
     expect((await w.filas('envios')).filter((f) => f.sello === w.personas.P1.sello)).toHaveLength(1);
-  });
-
-  it('envío repetido con la versión vieja: se rechaza, dice cuál es la vigente y no cambia nada', async () => {
-    const w = await mundo(); await w.escenario();
-    await w.enviar('P1', 'J|3-1');                       // versión 1
-    await w.enviar('P1', 'J|3-2');                       // versión 2
-    const r = await w.enviar('P1', 'J|0-3', { version: 1 });
-    expect(r.status).toBe(409); expect(r.json.error).toBe('version_vieja'); expect(r.json.version_vigente).toBe(2);
-    const otra = await w.enviar('P1', 'J|0-3', { version: 0 });
-    expect(otra.status).toBe(409);
-    expect((await w.yo('P1')).json.envio.marca).toBe(await w.marca(1, 'A', '1', 'J|3-2'));
+    expect((await w.yo('P1')).json.envio.marca).toBe(await w.marca(1, 'A', '1', 'J|3-1'));
   });
 
   it('la primera vez hay que decir versión 0; mandar otra cosa se rechaza', async () => {
@@ -60,7 +51,7 @@ describe('enviar el resultado de la mesa', () => {
 
   it('cuerpo enorme: se corta sin leerlo entero', async () => {
     const w = await mundo(); await w.escenario();
-    const r = await w.llamar('POST', `/v1/t/${w.torneo}/j/1/envio`, { crudo: JSON.stringify({ codigo: 'AA0000', basura: 'x'.repeat(50000) }) });
+    const r = await w.llamar('POST', `/v1/t/${w.torneo}/j/1/envio`, { crudo: JSON.stringify({ clave: 'AA0000', basura: 'x'.repeat(50000) }) });
     expect(r.status).toBe(413); expect(r.json.error).toBe('cuerpo_grande');
   });
 
@@ -100,16 +91,16 @@ describe('mesa y sello', () => {
     expect(await w.filas('envios')).toHaveLength(0);
   });
 
-  it('sello ajeno con código válido: el código de uno no sirve para la mesa de otro', async () => {
+  it('sello ajeno con clave válida: la clave de uno no sirve para la mesa de otro', async () => {
     const w = await mundo(); await w.escenario();
     // P5 (mesa 2) con su código válido intenta mandar a la mesa 1, y con el sobre y marca de la mesa 1.
     const r = await w.enviar('P5', 'J|3-1', { mesa: '1' });
     expect(r.status).toBe(403); expect(r.json.error).toBe('mesa_ajena');
-    // Y con un sobre que dice ser del sello de P1: el servidor no usa el sello del cuerpo, usa el del código.
+    // Y con un sobre que dice ser del sello de P1: el servidor no usa el sello del cuerpo sin más: tiene que ser de la clave.
     const c = await w.cuerpoEnvio('P5', 'J|3-1', { mesa: '2' });
     c.sobre = await w.sobre(1, 'A', '2', w.personas.P1.sello, 'J|3-1');
-    c.sello = w.personas.P1.sello;
-    expect((await w.llamar('POST', `/v1/t/${w.torneo}/j/1/envio`, { cuerpo: c })).status).toBe(400);   // campo desconocido
+    c.sello = w.personas.P1.sello;                                                                      // elegir a otra persona que no comparte las cuatro cifras: es un fallo
+    expect((await w.llamar('POST', `/v1/t/${w.torneo}/j/1/envio`, { cuerpo: c })).status).toBe(401);
     expect(await w.filas('envios')).toHaveLength(0);
   });
 
@@ -135,12 +126,13 @@ describe('jornada abierta, cerrada o sin abrir', () => {
     const w = await mundo(); await w.escenario();
     await w.enviar('P1', 'J|3-1');
     expect((await w.admin('POST', '/j/1/cierre', { cerrada: true })).status).toBe(200);
-    const r = await w.enviar('P1', 'J|3-2');
+    const r = await w.enviar('P3', 'J|3-2');
     expect(r.status).toBe(409); expect(r.json.error).toBe('jornada_cerrada');
     const yo = await w.yo('P1');
     expect(yo.json.jornada).toBe('cerrada'); expect(yo.json.envio.marca).toBe(await w.marca(1, 'A', '1', 'J|3-1'));
     expect((await w.admin('POST', '/j/1/cierre', { cerrada: false })).status).toBe(200);
-    expect((await w.enviar('P1', 'J|3-2')).status).toBe(200);
+    expect((await w.enviar('P1', 'J|3-2', { version: 1 })).json.error).toBe('ya_enviado');   // reabierta, quien ya envió sigue sin poder corregir
+    expect((await w.enviar('P3', 'J|3-1')).status).toBe(200);                                 // su compañero o la otra pareja sí pueden enviar
   });
 
   it('no se puede cambiar la lista de mesas de una jornada cerrada', async () => {
@@ -151,17 +143,7 @@ describe('jornada abierta, cerrada o sin abrir', () => {
   });
 });
 
-describe('topes por código válido', () => {
-  it('20 envíos al día; el 21.º espera, y a las 24 h vuelve', async () => {
-    const w = await mundo({ limiteMinuto: 1000 }); await w.escenario();
-    for (let i = 0; i < 20; i++) expect((await w.enviar('P1', 'J|3-' + (i % 3))).status).toBe(200);
-    const r = await w.enviar('P1', 'J|1-3');
-    expect(r.status).toBe(429); expect(r.json.error).toBe('limite_diario');
-    expect((await w.enviar('P2', 'J|3-0')).status).toBe(200);        // otro código, otro cupo
-    w.reloj.avanzar(24 * 3600000 + 1);
-    expect((await w.enviar('P1', 'J|1-3')).status).toBe(200);
-  });
-
+describe('topes por entrada válida', () => {
   it('usado desde más de 3 redes en 24 h: aviso, sin bloquear', async () => {
     const w = await mundo({ limiteMinuto: 1000 }); await w.escenario();
     for (let red = 1; red <= 3; red++) expect((await w.yo('P1', { ip: w.ip(red) })).status).toBe(200);
@@ -193,17 +175,4 @@ describe('un sello que cambia de grupo con el mismo número de mesa', () => {
     expect((await w.publico()).json.mesas.map((m) => `${m.grupo}/${m.mesa}`)).toEqual(['B/1']);
   });
 
-  it('las reclamaciones también son por grupo: una en A/1 y otra en B/1 del mismo sello no chocan', async () => {
-    const w = await mundo(); await w.escenario(); await w.registrar('P9');
-    const aceptar = (grupo, nombre) => w.decidir(nombre, 'aceptado', {}, { grupo });
-    await w.enviar('P1', 'J|3-1'); await w.enviar('P3', 'J|3-1');
-    await aceptar('A', 'P1');
-    expect((await w.enviar('P1', 'J|3-2', { version: (await w.yo('P1')).json.envio.version })).json.motivo).toBe('reclamacion');
-    await w.subirMesas(1, lista());
-    await w.enviar('P1', 'J|3-1', { grupo: 'B', mesa: '1', version: 0 }); await w.enviar('P9', 'J|3-1', { grupo: 'B', mesa: '1', version: 0 });
-    await aceptar('B', 'P1');
-    const r = await w.enviar('P1', 'J|1-3', { grupo: 'B', mesa: '1', version: (await w.yo('P1')).json.envio.version });
-    expect(r.status).toBe(200); expect(r.json.motivo).toBe('reclamacion');
-    expect((await w.filas('reclamaciones')).map((f) => f.grupo).sort()).toEqual(['A', 'B']);
-  });
 });

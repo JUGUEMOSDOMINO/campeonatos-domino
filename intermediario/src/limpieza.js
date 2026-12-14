@@ -1,7 +1,7 @@
 // Borrados: todo un campeonato (a mano, a los 60 días de cerrarlo o a los 365 días sin actividad) y la limpieza diaria de contadores.
 import { LIMITES } from './limites.js';
 
-const TABLAS_POR_TORNEO = ['envios', 'reclamaciones', 'mesas', 'jornadas', 'codigos', 'usos', 'redes', 'avisos', 'fallos'];
+const TABLAS_POR_TORNEO = ['envios', 'reclamaciones', 'mesas', 'jornadas', 'codigos', 'entradas', 'usos', 'redes', 'avisos', 'fallos'];
 
 export const borrarTorneo = (db, torneo) => db.batch([
   ...TABLAS_POR_TORNEO.map((t) => db.prepare(`DELETE FROM ${t} WHERE torneo = ?1`).bind(torneo)),
@@ -9,12 +9,13 @@ export const borrarTorneo = (db, torneo) => db.batch([
 ]);
 
 // Última señal de vida de un campeonato: cuando se creó, la última lista de mesas o cierre de jornada, el último envío o reclamación,
-// el último código dado de alta o la última reanudación.
+// la última entrada o código dado de alta o la última reanudación.
 const ULTIMA_ACTIVIDAD = `MAX(t.creado, t.reanudado_en,
   COALESCE((SELECT MAX(actualizada) FROM jornadas WHERE torneo = t.id), 0),
   COALESCE((SELECT MAX(hora) FROM envios WHERE torneo = t.id), 0),
   COALESCE((SELECT MAX(hora) FROM reclamaciones WHERE torneo = t.id), 0),
-  COALESCE((SELECT MAX(creado) FROM codigos WHERE torneo = t.id), 0))`;
+  COALESCE((SELECT MAX(creado) FROM codigos WHERE torneo = t.id), 0),
+  COALESCE((SELECT MAX(creado) FROM entradas WHERE torneo = t.id), 0))`;
 
 // Los contadores se borran a las 24 h de su hora, pero esto solo corre una vez al día: un registro puede durar hasta 48 h.
 export async function limpiezaDiaria(db, ahora) {

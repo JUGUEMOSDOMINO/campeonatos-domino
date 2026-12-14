@@ -1,4 +1,4 @@
-// assets/envios.js sin navegador: el código personal (cifra de control, igual que el del servidor), el resultado canónico, la marca y el sobre.
+// assets/envios.js sin navegador: las 4 últimas cifras de la licencia y la clave de entrada, el resultado canónico, la marca y el sobre.
 // Todo inventado. El servidor (intermediario/src) se importa solo para comparar su cálculo con el del navegador; no se llama a ninguna red.
 const assert = require('assert');
 const crypto = require('crypto');
@@ -9,31 +9,24 @@ const E = require('../assets/envios.js');
 let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
 
 (async () => {
-  const srv = await import(pathToFileURL(path.join(__dirname, '../intermediario/src/codigo.js')).href);
   const cripto = await import(pathToFileURL(path.join(__dirname, '../intermediario/src/cripto.js')).href);
 
-  // --- la cifra de control ---
-  for (let i = 0; i < 3000; i++) {
-    const c = srv.nuevo();
-    assert(E.esCodigo(c) && E.normalizar(c) === c && E.normalizar(c.toLowerCase()) === c, c);
-    assert.strictEqual(E.normalizar(` ${c.slice(0, 2).toLowerCase()}-${c.slice(2)} `), c, 'espacios, guion y minúsculas');
-  }
-  bien('3000 códigos del servidor: todos valen en el navegador, también en minúsculas y con espacios o guion');
-  const letras = srv.LETRAS; assert.strictEqual(E.LETRAS, letras);
-  let malos = 0;
-  for (let i = 0; i < 20000; i++) {   // lo que vale aquí vale en el servidor y al revés, con cualquier texto de la forma de un código
-    const t = letras[crypto.randomInt(23)] + letras[crypto.randomInt(23)] + String(crypto.randomInt(10000)).padStart(4, '0');
-    assert.strictEqual(E.esCodigo(t), srv.esCodigo(t), t); if (!E.esCodigo(t)) malos++;
-  }
-  assert(malos > 15000, 'la mayoría de los códigos al azar no pasan la cifra de control');
-  bien('20000 textos con forma de código: el navegador y el servidor aceptan y rechazan exactamente los mismos');
-  const bueno = srv.nuevo();
-  for (let i = 2; i < 6; i++) for (const d of '0123456789') {   // cambiar una cifra siempre se nota
-    if (d !== bueno[i]) assert(!E.esCodigo(bueno.slice(0, i) + d + bueno.slice(i + 1)), `${bueno} con ${d} en la posición ${i + 1}`);
-  }
-  for (const t of ['', 'AB123', 'AB12345', 'A11234', 'AI1234', 'AL1234', 'AO1234', 'AÑ1234', '123456', 'ABCDEF', null, undefined, 12, 'x'.repeat(41), bueno + 'x']) assert.strictEqual(E.normalizar(t), null, String(t));
-  assert.strictEqual(E.normalizar(' '.repeat(50) + bueno), null, 'más de 40 caracteres, igual que en el servidor');
-  bien('una cifra cambiada, letras prohibidas (I, L, O, Ñ), otra longitud y entradas que no son texto: todo se rechaza');
+  // --- las 4 últimas cifras de la licencia y la clave de entrada (todo con licencias inventadas) ---
+  for (const [crudo, esperado] of [['46/1234', '1234'], ['90001', '0001'], [90001, '0001'], ['99/9001', '9001'], [123, '0123'], ['  46 / 1234  ', '1234'], ['1234', '1234'], [7, '0007'], ['00/0042', '0042']])
+    assert.strictEqual(E.cuatroCifras(crudo), esperado, String(crudo));
+  for (const malo of [null, undefined, '', '   ', 'sin licencia', '/', 0, -5, 1.5, {}, [], true]) assert.strictEqual(E.cuatroCifras(malo), null, String(malo));
+  bien('las 4 últimas cifras de una licencia: 46/1234 → 1234, 90001 → 0001, 123 → 0123; sin cifras, vacío o con otra cosa → null');
+  for (const [escrito, esperado] of [['1234', '1234'], [' 1234 ', '1234'], ['\t1234\n', '1234'], ['0001', '0001']]) assert.strictEqual(E.normalizar4(escrito), esperado, JSON.stringify(escrito));
+  for (const malo of ['12 34', '123', '12345', '12a4', '', '  ', 'abcd', '١٢٣٤', '12-34', null, undefined, 1234, '1234'.repeat(20)]) assert.strictEqual(E.normalizar4(malo), null, String(malo));
+  bien('lo que escribe el jugador: exactamente 4 cifras; los espacios de alrededor se quitan (dentro no); menos, más, letras u otra cosa se rechazan');
+  const kBytes0 = crypto.randomBytes(32), k0 = await E.claves(new Uint8Array(kBytes0)), tc = 'sp-prueba-abcd';
+  const c4 = await E.clave4(k0, tc, '1234');
+  assert(cripto.esB64url16(c4), 'la clave es de 16 bytes en base64url (22 caracteres), la forma que acepta el Worker');
+  assert.strictEqual(c4, crypto.createHmac('sha256', kBytes0).update(`l|${tc}|1234`).digest().subarray(0, 16).toString('base64url'), 'HMAC(K_env, "l|t|cuatro")[0..16]');
+  assert.notStrictEqual(c4, await E.clave4(k0, tc, '1235'), 'otras cifras, otra clave'); assert.notStrictEqual(c4, await E.clave4(k0, 'sp-prueba-otro', '1234'), 'otro campeonato, otra clave');
+  assert.notStrictEqual(c4, await E.clave4(await E.claves(new Uint8Array(crypto.randomBytes(32))), tc, '1234'), 'otra K_env, otra clave');
+  for (const mal of ['123', '12345', 'abcd', null, 1234]) await assert.rejects(() => E.clave4(k0, tc, mal), String(mal));
+  bien('clave4 = HMAC(K_env, "l|" + t + "|" + cuatro)[0..16] en base64url: la calcula el navegador (pantalla y panel con el mismo código) y el Worker nunca ve las cifras');
 
   // --- el resultado ---
   assert.strictEqual(E.resultado('2-1', 640, 590), 'J|2-1|640-590');

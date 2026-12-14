@@ -55,10 +55,10 @@ describe('visto: obligatorio para aceptar, opcional para lo demás', () => {
 });
 
 describe('visto: lo que cambió desde la lectura no se acepta', () => {
-  it('el jugador reenvía entre la lectura del árbitro y su clic: 409 «cambiado», nada se escribe y el envío nuevo sigue en revisión', async () => {
+  it('el envío cambia entre la lectura del árbitro y su clic: 409 «cambiado», nada se escribe y el envío nuevo sigue en revisión', async () => {
     const w = await mundo(); await parEnviada(w);
     const visto = await w.versionEnPanel('P1');                        // lo que vio el árbitro
-    const reenvio = await w.enviar('P1', R2);                          // P1 cambia su envío (sustituye al anterior: la versión sube)
+    const reenvio = await w.reenvio('P1', R2);                         // el envío de P1 cambia (la lista lo descartó y lo sustituye: la versión sube)
     expect(reenvio.status).toBe(200);
     const antes = await w.volcado();
     const r = await w.decidir('P1', 'aceptado', {}, { visto });
@@ -73,7 +73,7 @@ describe('visto: lo que cambió desde la lectura no se acepta', () => {
   it('un reenvío con el MISMO resultado también cuenta como cambiado (la versión es la del envío exacto que se vio)', async () => {
     const w = await mundo(); await parEnviada(w);
     const visto = await w.versionEnPanel('P1');
-    await w.enviar('P1', R1);
+    await w.reenvio('P1', R1);
     expect((await w.decidir('P1', 'aceptado', {}, { visto })).status).toBe(409);
   });
 
@@ -96,26 +96,10 @@ describe('visto: lo que cambió desde la lectura no se acepta', () => {
     expect(await w.versionEnPanel('P1')).toBe(visto + 1);              // se aplicó una sola vez
   });
 
-  it('el jugador reenvía y el árbitro acepta A LA VEZ: nunca queda como oficial algo que el árbitro no vio', async () => {
-    for (let i = 0; i < 8; i++) {
-      const w = await mundo(); await parEnviada(w);
-      const visto = await w.versionEnPanel('P1'), vigente = (await w.yo('P1')).json.envio.version;
-      const [acepta, envia] = await Promise.all([w.decidir('P1', 'aceptado', {}, { visto }), w.enviar('P1', R2, { version: vigente })]);
-      const fila = (await w.admin('GET', '/j/1/envios')).json.envios.find((e) => e.sello === w.personas.P1.sello);
-      if (acepta.status === 200) {                                     // ganó el árbitro: lo oficial es R1 y lo nuevo es una reclamación
-        expect(fila).toMatchObject({ estado: 'aceptado', marca: await w.marca(1, 'A', '1', R1) });
-        expect(envia.status === 200 ? envia.json.motivo : envia.json.error).toBe(envia.status === 200 ? 'reclamacion' : 'version_vieja');   // la aceptación subió la versión: el reenvío va a reclamaciones o pide mirar otra vez
-      } else {                                                         // ganó el jugador: no se aceptó nada
-        expect(acepta.status).toBe(409); expect(acepta.json.error).toBe('cambiado');
-        expect(fila.estado).not.toBe('aceptado'); expect(fila.marca).toBe(await w.marca(1, 'A', '1', R2));
-      }
-    }
-  });
-
   it('descartar con un `visto` viejo (si se manda) no descarta nada; sin `visto` sigue descartando', async () => {
     const w = await mundo(); await parEnviada(w);
     const visto = await w.versionEnPanel('P3');
-    await w.enviar('P3', R3);
+    await w.reenvio('P3', R3);
     const antes = await w.volcado();
     const r = await w.decidir('P3', 'descartado', { motivo: 'Se aceptó otro envío de esta mesa' }, { visto });
     expect(r.status).toBe(409); expect(r.json.error).toBe('cambiado');
@@ -126,7 +110,7 @@ describe('visto: lo que cambió desde la lectura no se acepta', () => {
   it('devolver a revisión con un `visto` viejo tampoco cambia nada', async () => {
     const w = await mundo(); await parEnviada(w);
     const visto = await w.versionEnPanel('P3');
-    await w.enviar('P3', R3);
+    await w.reenvio('P3', R3);
     const antes = await w.volcado();
     expect((await w.decidir('P3', 'revision', {}, { visto })).status).toBe(409);
     expect(await w.volcado()).toBe(antes);
@@ -135,7 +119,7 @@ describe('visto: lo que cambió desde la lectura no se acepta', () => {
   it('«aceptar uno»: si el elegido cambió, 409 y los demás no se tocan (el panel no manda los descartes)', async () => {
     const w = await mundo(); await parEnviada(w);
     const vistoP1 = await w.versionEnPanel('P1'), vistoP3 = await w.versionEnPanel('P3');
-    await w.enviar('P1', R2);                                          // el elegido cambia
+    await w.reenvio('P1', R2);                                         // el elegido cambia
     const antes = await w.volcado();
     const a = await w.decidir('P1', 'aceptado', {}, { visto: vistoP1 });
     expect(a.status).toBe(409);
@@ -144,7 +128,7 @@ describe('visto: lo que cambió desde la lectura no se acepta', () => {
     const w2 = await mundo(); await parEnviada(w2);
     const v1 = await w2.versionEnPanel('P1'), v3 = await w2.versionEnPanel('P3');
     expect((await w2.decidir('P1', 'aceptado', {}, { visto: v1 })).status).toBe(200);
-    await w2.enviar('P3', R2);
+    await w2.reenvio('P3', R2);
     const d = await w2.decidir('P3', 'descartado', { motivo: 'Se aceptó otro envío de esta mesa' }, { visto: v3 });
     expect(d.status).toBe(409);
     expect((await w2.admin('GET', '/j/1/envios')).json.envios.find((e) => e.sello === w2.personas.P3.sello)).toMatchObject({ estado: 'revision', marca: await w2.marca(1, 'A', '1', R2) });
@@ -156,7 +140,7 @@ describe('visto con reclamaciones', () => {
   const conReclamacion = async () => {
     const w = await mundo(); await parEnviada(w);
     await w.decidir('P1', 'aceptado'); await w.decidir('P3', 'aceptado');
-    await w.enviar('P1', R2, { version: (await w.yo('P1')).json.envio.version });     // reclamación de P1
+    await w.sembrarReclamacion('P1', R2);                                              // reclamación de P1 (de antes de «no se corrige»)
     return w;
   };
 
@@ -167,10 +151,10 @@ describe('visto con reclamaciones', () => {
     expect((await w.admin('GET', '/j/1/envios')).json.envios.find((e) => e.sello === w.personas.P1.sello)).toMatchObject({ estado: 'aceptado', marca: await w.marca(1, 'A', '1', R2) });
   });
 
-  it('la reclamación cambia (el jugador manda otra) entre la lectura y el clic: 409, la reclamación nueva NO se borra y lo oficial no cambia', async () => {
+  it('la reclamación cambia (otra de antes) entre la lectura y el clic: 409, la reclamación nueva NO se borra y lo oficial no cambia', async () => {
     const w = await conReclamacion();
     const visto = await w.versionEnPanel('P1');
-    await w.enviar('P1', R3, { version: (await w.yo('P1')).json.envio.version });     // la reclamación se sustituye por R3
+    await w.sembrarReclamacion('P1', R3);                                              // la reclamación se sustituye por R3
     const antes = await w.volcado();
     const r = await w.decidir('P1', 'aceptado', { reclamacion: true }, { visto });
     expect(r.status).toBe(409); expect(r.json.error).toBe('cambiado');
@@ -184,7 +168,7 @@ describe('visto con reclamaciones', () => {
   it('descartar la reclamación con un `visto` viejo no la descarta', async () => {
     const w = await conReclamacion();
     const visto = await w.versionEnPanel('P1');
-    await w.enviar('P1', R3, { version: (await w.yo('P1')).json.envio.version });
+    await w.sembrarReclamacion('P1', R3);
     const antes = await w.volcado();
     expect((await w.decidir('P1', 'descartado', { reclamacion: true, motivo: 'No procede' }, { visto })).status).toBe(409);
     expect(await w.volcado()).toBe(antes);
@@ -223,7 +207,7 @@ describe('visto: lo demás de POST /estado sigue igual', () => {
 
   it('el `visto` de otro envío de la misma mesa no vale para este (es el de cada fila)', async () => {
     const w = await mundo(); await parEnviada(w);
-    await w.enviar('P1', R2);                                           // la versión de P1 sube a 2; la de P3 sigue en 1
+    await w.reenvio('P1', R2);                                          // la versión de P1 sube; la de P3 no
     const vP1 = await w.versionEnPanel('P1'), vP3 = await w.versionEnPanel('P3');
     expect(vP1).not.toBe(vP3);
     expect((await w.decidir('P1', 'aceptado', {}, { visto: vP3 })).status).toBe(409);

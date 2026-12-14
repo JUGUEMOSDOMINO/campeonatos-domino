@@ -14,7 +14,7 @@ const oficial = async (w) => {
 const lectura = async (w) => ({ envios: (await w.admin('GET', '/j/1/envios')).json.envios, publico: (await w.publico()).json });
 
 describe('B: cambiar la lista de mesas nunca toca los envíos aceptados', () => {
-  it('aceptado → lista cambiada → lista restaurada → envío nuevo = reclamación, y lo aceptado queda intacto', async () => {
+  it('aceptado → lista cambiada → lista restaurada → quien ya envió no puede mandar otro, y lo aceptado queda intacto', async () => {
     const w = await mundo(); await w.escenario();
     const antes = await oficial(w);
     expect((await w.subirMesas(1, CAMBIADA)).status).toBe(200);
@@ -23,13 +23,11 @@ describe('B: cambiar la lista de mesas nunca toca los envíos aceptados', () => 
     expect(await lectura(w)).toEqual(antes);
     const version = (await w.yo('P1')).json.envio.version;
     const r = await w.enviar('P1', R2, { version });
-    expect(r.status).toBe(200); expect(r.json).toMatchObject({ estado: 'revision', motivo: 'reclamacion' });
+    expect(r.status).toBe(409); expect(r.json.error).toBe('ya_enviado');
     const despues = await lectura(w);
     expect(despues.publico).toEqual(antes.publico);
     expect(despues.envios.find((x) => x.sello === w.personas.P1.sello)).toMatchObject({ estado: 'aceptado', motivo: null, marca: await w.marca(1, 'A', '1', R1) });
-    const lista = (await w.admin('GET', '/j/1/envios')).json;
-    expect(lista.reclamaciones).toHaveLength(1);
-    expect(lista.reclamaciones[0]).toMatchObject({ estado: 'revision', motivo: 'reclamacion', marca: await w.marca(1, 'A', '1', R2) });
+    expect((await w.admin('GET', '/j/1/envios')).json.reclamaciones).toHaveLength(0);
   });
 
   it('con la mesa sin restaurar: lo aceptado sigue oficial y público, la mesa vieja ya no es suya y enviar desde la nueva no lo sustituye', async () => {
@@ -93,6 +91,6 @@ describe('C: el panel no puede poner el motivo «lista_cambiada»', () => {
     await w.enviar('P1', R1);
     expect((await cambiar(w, 'P1', 'descartado', { motivo: 'Resultado ilegible' })).status).toBe(200);
     const r = await w.enviar('P1', R2, { version: (await w.yo('P1')).json.envio.version });
-    expect(r.json).toMatchObject({ estado: 'revision', motivo: 'reclamacion' });
+    expect(r.status).toBe(409); expect(r.json.error).toBe('ya_enviado');
   });
 });

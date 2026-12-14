@@ -1,5 +1,5 @@
 // Intermediario de resultados (Cloudflare Workers + D1). Ver API.md.
-// Nunca ve resultados, nombres, códigos de persona ni la clave de envíos: solo sobres cifrados, marcas opacas y huellas.
+// Nunca ve resultados, nombres, licencias (ni sus cuatro cifras) ni la clave de envíos: solo sobres cifrados, marcas opacas y huellas.
 import { LIMITES } from './limites.js';
 import { Rechazo, enError, previa, respuesta } from './http.js';
 import * as jugador from './jugador.js';
@@ -20,9 +20,8 @@ const RUTAS = [
   ADMIN('GET', '/j/' + J + '/envios', num(admin.listarEnvios)),
   ADMIN('POST', '/j/' + J + '/estado', num(admin.cambiarEstado)),
   ADMIN('POST', '/j/' + J + '/cierre', num(admin.cerrarJornada)),
-  ADMIN('GET', '/codigos', admin.listarSellos),
-  ADMIN('POST', '/codigos', admin.registrarCodigos),
-  ADMIN('POST', '/codigos/revocar', admin.revocarCodigos),
+  ADMIN('GET', '/licencias', admin.listarEntradas),
+  ADMIN('PUT', '/licencias', admin.subirEntradas),
   ADMIN('POST', '/cierre', admin.cerrarCampeonato),
   ADMIN('GET', '/avisos', admin.avisos),
   ADMIN('POST', '/reanudar', admin.reanudar),

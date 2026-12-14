@@ -1,8 +1,7 @@
-// Administración (el panel de la mesa de control, con token). Los códigos llegan una sola vez y solo se guarda su huella.
+// Administración (el panel de la mesa de control, con token). Las claves de entrada llegan ya mezcladas con K_env y solo se guarda su huella.
 import { LIMITES } from './limites.js';
 import { rechazar, respuesta, leerJson, objeto } from './http.js';
 import { esB64url16, huella } from './cripto.js';
-import { normalizar } from './codigo.js';
 import { autenticarAdmin, huellaDeRed, estaPausado } from './guardia.js';
 import { recalcular, ESTADOS_DEL_ARBITRO } from './estados.js';
 import { borrarTorneo } from './limpieza.js';
@@ -63,54 +62,40 @@ export async function subirMesas(c, torneo, jornada) {
   return ok(c, { mesas: new Set(filas.map((f) => f.g + '|' + f.m)).size, sellos: filas.length });
 }
 
-// ---------- códigos ----------
-export async function registrarCodigos(c, torneo) {
-  const { codigos } = await cuerpo(c, ['codigos']);
-  if (!Array.isArray(codigos) || codigos.length < 1 || codigos.length > 200) invalida();
-  const items = [];
-  for (const [i, x] of codigos.entries()) {
-    objeto(x, ['codigo', 'sello'], ['regenerar']);
-    const cod = normalizar(x.codigo);
-    if (!cod || !esB64url16(x.sello) || (x.regenerar !== undefined && typeof x.regenerar !== 'boolean')) invalida({ posicion: i });
-    items.push({ h: await huella(c.env.PEPPER, 'c|' + torneo + '|' + cod), sello: x.sello, regenerar: x.regenerar === true });
+// ---------- entradas (las cuatro últimas cifras de la licencia) ----------
+// El panel manda la lista COMPLETA del campeonato: [{ sello, clave, pareja, puesto }]. `clave` = HMAC(K_env, "l|t|cuatro cifras")[0..16], calculada en el navegador:
+// aquí no llegan ni la licencia ni sus cuatro cifras, y solo se guarda su huella con el PEPPER. Dos personas pueden compartir clave (las cuatro cifras).
+// Sustituye todo lo anterior de ese campeonato en un solo lote; quien no está en la lista deja de poder entrar.
+export async function subirEntradas(c, torneo) {
+  const { entradas } = await cuerpo(c, ['entradas']);
+  if (!Array.isArray(entradas) || entradas.length < 1 || entradas.length > 1200) invalida();
+  const filas = [], vistos = new Set();
+  for (const [i, x] of entradas.entries()) {
+    objeto(x, ['sello', 'clave', 'pareja', 'puesto']);
+    if (!esB64url16(x.sello) || !esB64url16(x.clave) || !Number.isInteger(x.pareja) || x.pareja < 1 || x.pareja > 9999 || (x.puesto !== 1 && x.puesto !== 2) || vistos.has(x.sello)) invalida({ posicion: i });
+    vistos.add(x.sello);
+    filas.push({ s: x.sello, h: await huella(c.env.PEPPER, 'l|' + torneo + '|' + x.clave), p: x.pareja, u: x.puesto });
   }
-  if (new Set(items.map((x) => x.h)).size !== items.length) invalida();
-  const previos = await c.db.prepare('SELECT huella, sello, estado FROM codigos WHERE huella IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(items.map((x) => x.h))).all();
-  const hay = new Map(previos.results.map((f) => [f.huella, f]));
-  const lote = [asegurarTorneo(c, torneo)];
-  let nuevos = 0, yaEstaban = 0;
-  for (const x of items) {
-    const f = hay.get(x.h);
-    if (f) { if (f.sello === x.sello && f.estado === 'activo') { yaEstaban++; continue; } rechazar(409, 'codigo_repetido'); }
-    if (x.regenerar) lote.push(c.db.prepare("UPDATE codigos SET estado = 'revocado' WHERE torneo = ?1 AND sello = ?2 AND estado = 'activo'").bind(torneo, x.sello));
-    lote.push(c.db.prepare("INSERT INTO codigos (huella, torneo, sello, estado, creado) VALUES (?1, ?2, ?3, 'activo', ?4)").bind(x.h, torneo, x.sello, c.ahora));
-    nuevos++;
-  }
-  try { await c.db.batch(lote); } catch (e) {
-    if (/UNIQUE/i.test(String(e?.message))) rechazar(409, 'sello_con_codigo');
-    throw e;
-  }
-  return respuesta(c, 200, { registrados: nuevos, ya_estaban: yaEstaban });
+  await c.db.batch([
+    asegurarTorneo(c, torneo),
+    c.db.prepare('DELETE FROM entradas WHERE torneo = ?1').bind(torneo),
+    c.db.prepare(`INSERT INTO entradas (torneo, sello, huella, pareja, puesto, creado)
+      SELECT ?1, json_extract(value, '$.s'), json_extract(value, '$.h'), json_extract(value, '$.p'), json_extract(value, '$.u'), ?2 FROM json_each(?3)`).bind(torneo, c.ahora, JSON.stringify(filas)),
+  ]);
+  return respuesta(c, 200, { registradas: filas.length });
 }
 
-// Solo los sellos con código activo y cuándo se creó el código. Ni huellas ni estado: nada que sirva para deducir un código.
-export async function listarSellos(c, torneo) {
-  const r = await c.db.prepare("SELECT sello, creado FROM codigos WHERE torneo = ?1 AND estado = 'activo' ORDER BY creado, sello").bind(torneo).all();
-  return respuesta(c, 200, { sellos: r.results.map((f) => ({ sello: f.sello, creado: f.creado })) });
-}
-
-export async function revocarCodigos(c, torneo) {
-  const { sellos } = await cuerpo(c, ['sellos']);
-  if (!Array.isArray(sellos) || sellos.length < 1 || sellos.length > 500 || !sellos.every(esB64url16)) invalida();
-  const r = await c.db.prepare("UPDATE codigos SET estado = 'revocado' WHERE torneo = ?1 AND estado = 'activo' AND sello IN (SELECT value FROM json_each(?2))").bind(torneo, JSON.stringify(sellos)).run();
-  return respuesta(c, 200, { revocados: r.meta.changes });
+// Solo los sellos con entrada y cuándo se registró. Ni huellas ni nada que sirva para deducir las cifras de nadie.
+export async function listarEntradas(c, torneo) {
+  const r = await c.db.prepare('SELECT sello, creado FROM entradas WHERE torneo = ?1 ORDER BY pareja, puesto, sello').bind(torneo).all();
+  return respuesta(c, 200, { entradas: r.results.map((f) => ({ sello: f.sello, creado: f.creado })) });
 }
 
 // ---------- envíos ----------
 export async function listarEnvios(c, torneo, jornada) {
   const [j, e, r] = await c.db.batch([
     c.db.prepare('SELECT cerrada FROM jornadas WHERE torneo = ?1 AND jornada = ?2').bind(torneo, jornada),
-    c.db.prepare('SELECT grupo, mesa, lado, sello, version, estado, motivo, hora, sobre, marca FROM envios WHERE torneo = ?1 AND jornada = ?2 ORDER BY grupo, CAST(mesa AS INTEGER), lado, sello').bind(torneo, jornada),
+    c.db.prepare('SELECT grupo, mesa, lado, sello, version, estado, motivo, hora, sobre, marca, delegado FROM envios WHERE torneo = ?1 AND jornada = ?2 ORDER BY grupo, CAST(mesa AS INTEGER), lado, sello').bind(torneo, jornada),
     c.db.prepare('SELECT grupo, mesa, sello, estado, motivo, hora, sobre, marca FROM reclamaciones WHERE torneo = ?1 AND jornada = ?2 ORDER BY grupo, CAST(mesa AS INTEGER), sello').bind(torneo, jornada),
   ]);
   const abre = (f) => ({ ...f, sobre: JSON.parse(f.sobre) });

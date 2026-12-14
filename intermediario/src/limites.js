@@ -1,15 +1,22 @@
 // Todos los topes en un sitio. Los de «por minuto» están en wrangler.toml (límites de Cloudflare: LIMITE_RED, 60 en las rutas de jugador, y LIMITE_PUBLICO, 300 en /publico).
 export const LIMITES = Object.freeze({
   origen: 'https://juguemosdomino.github.io',
-  // Fallos de código (un código que no vale) o de token. Topes móviles: un intento se rechaza (429) si ya hay tantos fallos apuntados en la ventana.
-  fallosHora: 10,                       // por red (/64 IPv6, /32 IPv4): 10 fallos en 1 h
-  fallosDia: 30,                        // por red: 30 en 24 h
-  fallosZonaDia: 40,                    // por zona (/48 IPv6, /24 IPv4): 40 en 24 h. Ninguna zona puede, sola, gastar ni la mitad del tope global
-  globalDia: 100,                       // por campeonato: a los 100 fallos en 24 h se pausa la entrada con código (503)
-  fallosRedEnPausa: 3,                  // en pausa, una red admitida (con código válido de las últimas 24 h) falla como mucho 3 veces desde que empezó la pausa
-  topeDuroDia: 200,                     // por campeonato, para TODOS (admitidas incluidas): a los 200 fallos en 24 h nadie entra con código hasta que baje. Reanudar no lo levanta
-  enviosDia: 20,                        // envíos aceptados al día por código válido
-  redesPorCodigo: 3,                    // más de 3 redes en 24 h → aviso (no bloquea)
+  // Fallos de entrada de JUGADORES (cuatro cifras que no corresponden a nadie del campeonato). Topes móviles: un intento se rechaza (429) si ya hay tantos fallos apuntados en la ventana.
+  // «Red» = la dirección que ve Cloudflare (IPv4 entera, o el /64 de IPv6): en el local casi todos comparten la misma wifi o los mismos datos móviles, así que son UNA red.
+  // Por eso estos topes son holgados (una ronda con 15 personas fallando una vez no se nota) y siempre menores que el global: una red sola no puede pausar el campeonato.
+  fallosHora: 20,                       // por red: 20 fallos en 1 h
+  fallosDia: 40,                        // por red: 40 en 24 h
+  fallosZonaDia: 40,                    // por zona (/48 IPv6, /24 IPv4): 40 en 24 h, menos que el global (una zona sola no pausa)
+  globalDia: 60,                        // por campeonato: a los 60 fallos en 24 h se pausa la entrada (503). Un día malo legítimo da ~25 (erratas, datos mal copiados)
+  fallosRedEnPausa: 5,                  // en pausa, una red admitida (con entrada válida de las últimas 24 h) falla como mucho 5 veces desde que empezó la pausa (el local entero es una red)
+  topeDuroDia: 120,                     // por campeonato, para TODOS (admitidas incluidas): a los 120 fallos en 24 h nadie entra hasta que baje. Reanudar no lo levanta
+  // Fallos del token del panel: contador PROPIO (red de clase 'a', sin zona, sin campeonato). No comparte nada con los de los jugadores, y al revés.
+  adminFallosHora: 4,                   // por red: 4 fallos de token en 1 h
+  adminFallosDia: 10,                   // por red: 10 en 24 h
+  // Envíos aceptados al día por persona. Cada jugador envía UNA vez por ronda y no puede corregir; los campeonatos de parejas de los sábados juegan 7 u 8 rondas
+  // en un día, así que 10 deja margen sin abrir la puerta a un abuso (un solo sitio: aquí).
+  enviosDia: 10,
+  redesPorCodigo: 3,                    // más de 3 redes en 24 h con la misma licencia → aviso (no bloquea)
   horaMs: 3600000,
   ventanaMs: 86400000,
   cuerpoMax: 4096,                      // bytes de una petición de jugador
