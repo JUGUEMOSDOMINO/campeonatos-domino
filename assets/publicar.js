@@ -8,7 +8,7 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, MO = window.Modelo, NM = window.Nombres;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, MO = window.Modelo, DT = window.Detector, NM = window.Nombres;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
@@ -475,7 +475,11 @@
         return tabla ? { tipo: 'columnas', tabla } : { tipo: 'access', o: CA.origen(libro, XLSX) };
       }
       if (RS.es({ SheetNames: hojas })) return { tipo: 'hoja', wb: XLSX.read(bytes, { type: 'array', ...LEER }) };
-      if (!hojas.includes('WEB')) { const tabla = CC.tablaExcel(XLSX.read(bytes, { type: 'array', ...LEER }), XLSX); return tabla ? { tipo: 'columnas', tabla } : { tipo: 'otro' }; }
+      if (!hojas.includes('WEB')) {
+        const libro = XLSX.read(bytes, { type: 'array', ...LEER }), dt = DT.reconocer(libro, XLSX);      // una fila por mesa o por pareja y partida, con las columnas que sean (assets/detector.js)
+        if (dt) return { tipo: 'tabla', ...dt };
+        const tabla = CC.tablaExcel(libro, XLSX); return tabla ? { tipo: 'columnas', tabla } : { tipo: 'otro' };
+      }
       const wb = XLSX.read(bytes, { type: 'array', sheets: 'WEB', ...LEER }), ws = wb.Sheets && wb.Sheets.WEB;
       if (!ws) return { tipo: 'otro' };
       const rg = XLSX.utils.decode_range(ws['!ref'] || 'A1'), esRanking = RK.es(ws);     // el del ranking tiene una fila por jugador: hasta la 603
@@ -506,6 +510,7 @@
     else if (r.tipo === 'detalle') await revisarDetalle(r);
     else if (r.tipo === 'access' || r.tipo === 'pdf') await formatoDeUno(r);
     else if (r.tipo === 'columnas') pedirColumnas(r.tabla);
+    else if (r.tipo === 'tabla') pedirTabla(r);
     else if (r.tipo === 'extra') pedirExtra(r);
     else await ofrecerGuardar(r.tipo === 'error' ? `No he podido reconocerlo: ${r.motivo}` : r.motivo ? `No es un archivo que la mesa publique. ${r.motivo}` : 'No es un archivo que la mesa publique: no es un Excel de campeonato ni del ranking, ni una Hoja de resumen, ni lo que sale de Access, ni el PDF «Clasificación Partida».');
   }
@@ -573,6 +578,76 @@
     E.tipo = x.r.origen === 'pdf' ? 'pdf' : 'access';      // desde aquí, igual que si el archivo se hubiera reconocido solo
     E.cols = null;
     await formatoDeUno({ tipo: E.tipo, o: CC.origen(c.tabla, c.asig, c.datos) });
+  }
+
+  /* ---------- una tabla de otra mesa: «Así he entendido el archivo» (assets/detector.js) ---------- */
+  // Columnas con otros nombres o en otro orden, una fila por mesa o por pareja y ronda. Lo que el detector decide solo (0,8 de confianza y 0,2 de ventaja) sale ya marcado; lo demás, vacío,
+  // y no se sigue hasta elegirlo. Antes de seguir se ve qué hay, qué falta, qué avisa y qué bloquea. Nada de esto se guarda: la próxima vez se pregunta otra vez.
+  const FORMAS = [['mesa', 'Una fila por mesa, con las dos parejas'], ['pareja-partida', 'Una fila por pareja y ronda']];
+  const ORDENES = [['', 'Como parezca (lo normal)'], ['n12', 'Nombre Apellido1 Apellido2'], ['apn', 'Apellidos, Nombre'], ['a12n', 'Apellido1 Apellido2 Nombre']];
+  const aIsoEs = (es) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(es || '').trim()); if (!m) return ''; const d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])); return d.getUTCDate() === +m[1] && d.getUTCMonth() === +m[2] - 1 ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+  function pedirTabla(r) {
+    E.modo = 'tabla';
+    const x = E.tab = { tabla: r.tabla, forma: r.det.forma || 'mesa', asig: DT.asignacion(r.det), datos: { nombre: '', fecha: '' }, orden: '', d: null };
+    const pre = DT.leer(x.tabla, x.asig, { forma: x.forma, archivo: E.orig.nombre });      // para dejar escritos el nombre y la fecha que el archivo ya trae
+    if (x.asig.torneo >= 0) x.datos.nombre = pre.datos.nombre || '';
+    if (x.asig.fecha >= 0) x.datos.fecha = aFechaEs(pre.datos.fecha);
+    const t = x.tabla.titulos, cabeza = (j) => `${j + 1}. ${t[j] || '(sin título)'}`;
+    const campo = (rotulo, hijo, id) => el('div', { class: 'campo' }, el('label', { for: id }, rotulo), hijo);
+    const forma = el('select', { id: 'tabla-forma' }, FORMAS.map(([v, tx]) => el('option', { value: v }, tx)));
+    forma.value = x.forma;
+    forma.addEventListener('change', () => { x.forma = forma.value; pintarPapelesTabla(); actualizarTabla(); });
+    const orden = el('select', { id: 'tabla-orden' }, ORDENES.map(([v, tx]) => el('option', { value: v }, tx)));
+    orden.addEventListener('change', () => { x.orden = orden.value; actualizarTabla(); });
+    const texto = (k, id, rotulo, ayuda, area) => {
+      const inp = area ? el('textarea', { id, rows: 2, maxlength: 120, autocomplete: 'off' }, x.datos[k]) : el('input', { type: 'text', id, value: x.datos[k], autocomplete: 'off', maxlength: 20 });
+      inp.addEventListener('input', () => { x.datos[k] = inp.value; actualizarTabla(); });
+      return el('div', { class: 'campo' }, el('label', { for: id }, rotulo), inp, ayuda ? el('span', { class: 'nota sin-margen' }, ayuda) : null);
+    };
+    const crudo = el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'cols-tabla' }, el('caption', { class: 'solo-lector' }, 'Los títulos de columna y las tres primeras filas del archivo, tal como vienen'),
+      el('thead', null, el('tr', null, t.map((_, j) => th(cabeza(j))))), el('tbody', null, x.tabla.filas.slice(0, 3).map((f) => el('tr', null, f.celdas.map((c) => el('td', null, c === '' || c == null ? '' : String(c))))))));
+    poner($('#lectura'), el('div', { class: 'columnas', id: 'tabla' },
+      el('h3', { class: 'subtitulo' }, 'Así he entendido el archivo'),
+      el('p', { class: 'nota' }, r.det.seguro ? 'Lo he reconocido solo. Mira que es lo que esperas y sigue; si algo no es, cámbialo. Esto no se guarda: la próxima vez se pregunta otra vez.'
+        : 'No estoy seguro de todo: lo que he reconocido ya está marcado y lo demás hay que elegirlo. Esto no se guarda: la próxima vez se pregunta otra vez.'),
+      el('p', { class: 'nota sin-margen' }, el('b', null, 'Así viene en el archivo'), ` (hoja «${x.tabla.hoja}», títulos y tres primeras filas):`), crudo,
+      el('div', { class: 'asignar sep-12' }, campo('Cómo son las filas', forma, 'tabla-forma'), el('div', { id: 'tabla-papeles', class: 'asignar' }), campo('Cómo están escritos los nombres', orden, 'tabla-orden'),
+        texto('nombre', 'tabla-nombre', 'Nombre del torneo', 'Si el archivo no lo trae, se usa el nombre del archivo.', true), texto('fecha', 'tabla-fecha', 'Fecha del torneo', 'Como 12/03/2027. El archivo no la trae: hay que escribirla.')),
+      el('div', { id: 'tabla-vista', 'aria-live': 'polite' }),
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'tabla-seguir', disabled: true }, 'Seguir con esto'), el('button', { type: 'button', class: 'boton sec', id: 'tabla-cancelar' }, 'Cancelar'))));
+    $('#tabla-seguir').addEventListener('click', () => Espera.tarea('tabla', 'Preparando la publicación…', aceptarTabla));
+    $('#tabla-cancelar').addEventListener('click', cancelarSubida);
+    pintarPapelesTabla();
+    actualizarTabla();
+  }
+  function pintarPapelesTabla() {
+    const x = E.tab, t = x.tabla.titulos, obl = DT.OBLIGATORIOS[x.forma] || [];
+    poner($('#tabla-papeles'), DT.PAPELES[x.forma].map((rol) => {
+      const sel = el('select', { id: `tabla-col-${rol}` }, [el('option', { value: '' }, obl.includes(rol) ? 'Elige una columna' : 'Ninguna'), ...t.map((_, j) => el('option', { value: String(j) }, `${j + 1}. ${t[j] || '(sin título)'}`))]);
+      sel.value = typeof x.asig[rol] === 'number' && x.asig[rol] >= 0 ? String(x.asig[rol]) : '';
+      sel.addEventListener('change', () => { if (sel.value === '') delete x.asig[rol]; else x.asig[rol] = parseInt(sel.value, 10); actualizarTabla(); });
+      return el('div', { class: 'campo' }, el('label', { for: `tabla-col-${rol}` }, DT.ROTULO[rol].replace(/^./, (c) => c.toUpperCase())), sel);
+    }));
+  }
+  // Lee con lo elegido ahora y enseña qué hay, qué falta, qué avisa y qué bloquea; deja seguir solo si no bloquea nada.
+  function actualizarTabla() {
+    const x = E.tab;
+    if (!x) return;
+    x.d = DT.leer(x.tabla, x.asig, { forma: x.forma, orden: x.orden || undefined, archivo: E.orig.nombre, datos: { nombre: x.datos.nombre, fecha: aIsoEs(x.datos.fecha) } });
+    const l = x.d.lista, li = (c, t) => el('li', { class: c }, t);
+    poner($('#tabla-vista'),
+      el('p', { class: 'nota sin-margen' }, el('b', null, 'Hay: '), l.hay ? l.hay.replace(/^./, (c) => c.toUpperCase()) + '.' : 'nada que publicar todavía.'),
+      el('ul', { class: 'vals', id: 'tabla-lista' }, [...l.bloqueos.map((b) => li('bloquea', b.msg)), ...l.avisos.map((a) => li('avisa', a.msg)),
+        ...l.faltan.map((f) => li(f.gravedad === 'avisa' ? 'avisa' : 'ok', 'Falta: ' + f.texto.replace(/^./, (c) => c.toLowerCase()) + '.')), ...(l.bloqueos.length || l.avisos.length || l.faltan.length ? [] : [li('ok', 'Todo en orden: no falta nada.')])]),
+      el('p', { class: 'nota', id: 'tabla-publicara' }, l.publica));
+    $('#tabla-seguir').disabled = !!l.bloqueos.length || !x.d.partidas.length;
+  }
+  async function aceptarTabla() {
+    const x = E.tab;
+    if (!x || !x.d || !x.d.partidas.length || x.d.lista.bloqueos.length) return;
+    E.tipo = 'access';      // desde aquí, igual que el Excel de Access con todas las rondas
+    E.tab = null;
+    await seguirDetalle(x.d);
   }
 
   /* ---------- «Comprobar el formato»: cómo ha entendido el panel el PDF o el Excel de Access (assets/formato.js) ---------- */
@@ -2207,7 +2282,8 @@
     if (!d) return null;
     const t = DA.textos(d), avisos = d.vals.filter((x) => x.gravedad === 'avisa').map((x) => x.msg);
     return el('div', { class: 'nota caja sep-12', id: 'detalle-access' }, el('p', { class: 'sin-margen' }, el('b', null, t.resumen)), t.hoja ? el('p', { class: 'sin-margen', id: 'detalle-hoja' }, t.hoja) : null,
-      t.notas.length || avisos.length ? el('ul', { class: 'vals', id: 'detalle-notas' }, [...avisos, ...t.notas.map((x) => x.replace(/^./, (c) => c.toUpperCase()) + '.')].map((x) => el('li', null, x))) : null, el('p', { class: 'sin-margen', id: 'detalle-publicara' }, t.publicara));
+      t.notas.length || avisos.length ? el('ul', { class: 'vals', id: 'detalle-notas' }, [...avisos, ...t.notas.map((x) => x.replace(/^./, (c) => c.toUpperCase()) + '.')].map((x) => el('li', null, x))) : null,
+      d.lista && d.lista.faltan.some((f) => f.gravedad !== 'avisa') ? el('ul', { class: 'vals', id: 'detalle-falta' }, d.lista.faltan.filter((f) => f.gravedad !== 'avisa').map((f) => el('li', { class: 'ok' }, 'Falta: ' + f.texto.replace(/^./, (c) => c.toLowerCase()) + '.'))) : null, el('p', { class: 'sin-margen', id: 'detalle-publicara' }, d.lista ? d.lista.publica : t.publicara));
   }
   function pintarResumen() {
     fijarFoco();
@@ -2238,7 +2314,7 @@
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
         cuadro(E.rs.grupos.A.length + E.rs.grupos.B.length, 'parejas'), cuadro(E.rs.grupos.B.length ? 'Con grupo B' : 'Sin grupo B', 'grupos')),
       detalleUI(), entendidoUI(), loteUI(), lista.length ? el('ul', { class: 'vals' }, lista) : null,
-      el('p', { class: 'nota sep-12' }, E.detalle ? 'Es el Excel de Access con todas las partidas. A la web sube un campeonato de parejas con la clasificación y los encuentros de cada partida.' + (E.rs.conLic ? ' Las licencias van solo dentro del archivo cifrado.' : '') + (E.rs.incompleto ? '' : ' El bloque para el ranking sale abajo.')
+      el('p', { class: 'nota sep-12' }, E.detalle ? (E.detalle.fuente === 'tabla' ? 'Es una tabla de resultados de un organizador. ' : 'Es el Excel de Access con todas las partidas. ') + 'A la web sube un campeonato de parejas con la clasificación y los encuentros de cada partida.' + (E.rs.conLic ? ' Las licencias van solo dentro del archivo cifrado.' : '') + (E.rs.incompleto ? '' : ' El bloque para el ranking sale abajo.')
         : (pdf ? 'Es el PDF de la clasificación de un organizador.' : deAccess ? 'Es el Excel exportado de Access por un organizador.' : 'Es la Hoja de resumen de un organizador.') + ' A la web sube un campeonato de parejas con solo la clasificación, sin licencias. El bloque para el ranking sale abajo.'), vista);
     $('#paso-revision').hidden = false;
     $('#paso-publicar').hidden = false;

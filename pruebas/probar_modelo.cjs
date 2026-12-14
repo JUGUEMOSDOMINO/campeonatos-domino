@@ -53,5 +53,13 @@ ok('ordenar: ganadas, diferencia, tantos a favor, aleatorio y número (la regla 
   assert.deepStrictEqual(l.slice().sort(M.ordenar).map((p) => p.num), [5, 3, 8, 7, 6, 4]);
 });
 
+ok('ordenar con empate total: primero el sorteo del archivo, después el orden de la ronda anterior (estable) y, en la primera ronda, el número de pareja', () => {
+  const x = (num, ale, prev) => ({ g: 1, dif: 0, pf: 100, ale, prev, num });
+  assert.deepStrictEqual([x(4, 0, 1), x(2, 0, 3), x(3, 0, 2)].sort(M.ordenar).map((p) => p.num), [4, 3, 2], 'sin sorteo manda la clasificación anterior, no el número');
+  assert.deepStrictEqual([x(4, 5, 1), x(2, 9, 3), x(3, 7, 2)].sort(M.ordenar).map((p) => p.num), [4, 3, 2], 'con sorteo, el sorteo (más bajo primero) va antes');
+  assert.deepStrictEqual([x(4, 9, 1), x(2, 1, 3), x(3, 5, 2)].sort(M.ordenar).map((p) => p.num), [2, 3, 4]);
+  assert.deepStrictEqual([x(4, 0), x(2, 0), x(3, 0)].sort(M.ordenar).map((p) => p.num), [2, 3, 4], 'primera ronda: el número');
+});
+
 console.log(`\n${hechos} bien, ${fallos} mal`);
 process.exit(fallos ? 1 : 0);

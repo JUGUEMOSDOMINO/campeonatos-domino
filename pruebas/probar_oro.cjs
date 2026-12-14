@@ -20,7 +20,10 @@ const ordenado = (x) => (Array.isArray(x) ? x.map(ordenado) : x && typeof x === 
 const texto = (x) => JSON.stringify(ordenado(x), null, 1) + '\n';
 const vistas = (v) => v.map((x) => [x.cod, x.gravedad, x.msg]);
 // Lo que sale de un rs: sus avisos, el JSON de la web y el bloque del ranking
-const publica = (rs, extra) => ({ vals: vistas([...(extra || []), ...R.validar(rs, {})]), json: R.construir(rs, PUBLICADO), bloque: R.bloque(rs).tsv });
+// Las licencias de estos formatos salen del lector como enteros de 1 a 9999 (46/9001 → 9001). En un archivo público solo valen las ficticias de la forma «46/ 9001» o 90001 a 99999
+// (probar_sin_personas_reales.cjs), así que aquí se guardan con esa forma: 9001 → «46/ 9001». Es la misma cifra, sin perder nada.
+const ficticias = (x) => (Array.isArray(x) ? x.map(ficticias) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, /^j[12]_licencia$/.test(k) && Number.isInteger(v) && v <= 9999 ? `46/ ${v}` : ficticias(v)])) : x);
+const publica = (rs, extra) => ({ vals: vistas([...(extra || []), ...R.validar(rs, {})]), json: ficticias(R.construir(rs, PUBLICADO)), bloque: R.bloque(rs).tsv });
 const contra = (nombre, obtenido) => {
   const f = path.join(ORO, nombre + '.json'), t = texto(obtenido);
   if (ESCRIBIR) { fs.mkdirSync(ORO, { recursive: true }); fs.writeFileSync(f, t); return; }

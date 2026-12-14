@@ -21,17 +21,17 @@ const num = (n) => (n < 0 ? '-' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3}
 const filaPdf = (pos, n, pareja, g, p, dif, pf, pc) => `${pos} ${n} ${pareja} ${g} ${p} ${num(dif)} ${num(pf)} ${num(pc)}`;
 const lineasPdf = (textos) => textos.map((t, i) => ({ t, pag: 1, n: i + 1 }));
 const PDF = ['Campeonato de Ejemplo - Villa Inventada', '12/03/2027', 'Clasificación Partida: 7 PDF', 'Posición Pareja Ganadas Perdidas Dif. Puntos P. Favor P. Contra',
-  'Grupo A', filaPdf(1, 5, 'Ana Roig Mas - Pau Vidal Soler', 6, 1, 1500, 2100, 600), filaPdf(2, 3, 'Marta Puig - Toni Serra Vila', 5, 2, -2100, 1994, 4094),
-  filaPdf(3, 7, 'Rosa Mas Gil - Vicent Vila Pons', 4, 3, 12, 1200, 1188), 'Grupo B', filaPdf(1, 12, 'Nuria Pons - Albert Mora', 3, 0, 480, 900, 420),
-  filaPdf(2, 14, 'Elena Roca - Hugo Sanz Vila', 2, 1, -5, 700, 705)];
+  'Grupo A', filaPdf(1, 5, 'Aino Aomar Aorda - Bino Bomar Borda', 6, 1, 1500, 2100, 600), filaPdf(2, 3, 'Cino Comar - Dino Domar Dorda', 5, 2, -2100, 1994, 4094),
+  filaPdf(3, 7, 'Eino Eomar Eorda - Fino Fomar Forda', 4, 3, 12, 1200, 1188), 'Grupo B', filaPdf(1, 12, 'Gino Gomar - Hino Homar', 3, 0, 480, 900, 420),
+  filaPdf(2, 14, 'Iino Iomar - Jino Jomar Jorda', 2, 1, -5, 700, 705)];
 
 const SERIE = 46307;      // 12/10/2026 como número de Excel
 const CAB = ['DET_TORNEO', 'TOR_NOMBRE', 'TOR_LOGO1', 'TOR_LOGO2', 'DET_GRUPO', 'SumaDeDET_GANADAS', 'SumaDeDET_PERDIDAS', 'SumaDeDET_DIFERENCIA', 'SumaDeDET_PUNTOSF',
   'SumaDeDET_PUNTOSC', 'PrimeroDeDET_ALEATORIO', 'DET_PAREJA', 'JUGADORES.JUG_LICENCIA', 'PT_JUGADOR1', 'JUGADORES_1.JUG_LICENCIA', 'PT_JUGADOR2'];
 const f = (g, gan, per, dif, pf, pc, n, l1, n1, l2, n2) => [SERIE, 'Torneo de Ejemplo - Villa Inventada', 'EJE', null, g, gan, per, dif, pf, pc, 1712289161, n, l1, n1, l2, n2];
-const FILAS = [f('A', 6, 1, 1500, 2100, 600, 5, '46/9001', 'Ana Roig Mas', '46/9002', 'Pau Vidal Soler'), f('A', 5, 2, -2100, 1994, 4094, 3, '46/9003', 'Marta Puig', '', 'Toni Serra Vila'),
-  f('A', 4, 3, 12, 1200, 1188, 7, '02/9999', 'Rosa Mas Gil', '46/9005', 'Vicent Vila Pons'), f('B', 3, 0, 480, 900, 420, 12, '46/9006', 'Nuria Pons', '46/9007', 'Albert Mora'),
-  f('B', 2, 1, -5, 700, 705, 14, null, 'Elena Roca', '30/9999', 'Hugo Sanz Vila'), f('A', 0, 7, -2100, 0, 2100, 43, '46/9999', 'XXX XXX', '46/9999', 'ZZZ ZZZ')];
+const FILAS = [f('A', 6, 1, 1500, 2100, 600, 5, '46/9001', 'Aino Aomar Aorda', '46/9002', 'Bino Bomar Borda'), f('A', 5, 2, -2100, 1994, 4094, 3, '46/9003', 'Cino Comar', '', 'Dino Domar Dorda'),
+  f('A', 4, 3, 12, 1200, 1188, 7, '02/9999', 'Eino Eomar Eorda', '46/9005', 'Fino Fomar Forda'), f('B', 3, 0, 480, 900, 420, 12, '46/9006', 'Gino Gomar', '46/9007', 'Hino Homar'),
+  f('B', 2, 1, -5, 700, 705, 14, null, 'Iino Iomar', '30/9999', 'Jino Jomar Jorda'), f('A', 0, 7, -2100, 0, 2100, 43, '46/9999', 'XXX XXX', '46/9999', 'ZZZ ZZZ')];
 const libro = (filas, cab = CAB, hoja = 'PX_05_Clasificacion_Exportar') => ({ SheetNames: [hoja], Sheets: { [hoja]: XLSX.utils.aoa_to_sheet([cab, ...filas]) } });
 // las mismas columnas con otros títulos y en otro orden
 const ORDEN = [11, 13, 12, 15, 14, 4, 5, 6, 8, 9, 7, 1, 0];

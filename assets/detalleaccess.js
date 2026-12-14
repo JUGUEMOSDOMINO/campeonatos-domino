@@ -146,6 +146,7 @@
         // En Access el descanso cuenta como GANADA; los tantos son los de la fila (no se inventa ninguno). Si el archivo no se la cuenta, se avisa.
         s.g += descansa ? 1 : x.g; s.p += descansa ? 0 : x.p; s.pf += x.pf; s.pc += x.pc; s.dif += x.pf - x.pc;
         if (descansa && (x.g !== 1 || x.p !== 0)) aviso('D13', `Partida ${k}: la pareja ${x.num} descansa y el archivo no le cuenta la ganada (trae ganadas ${x.g} y perdidas ${x.p}). Se cuenta como ganada.`);
+        s.prev = puestoAntes.get(x.num);      // el orden de la clasificación anterior decide los empates que quedan
         S.set(x.num, s);
         if ((mesas.get(x.mesa) || []).length === 2) jugadas.set(x.num, (jugadas.get(x.num) || 0) + 1);
       }
