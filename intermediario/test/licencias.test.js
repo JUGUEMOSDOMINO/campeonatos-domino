@@ -1,4 +1,5 @@
 // Entrada por las cuatro últimas cifras de la licencia (todo inventado): lista de entradas, coincidencias, fallos, un solo envío por persona y delegación.
+import { LIMITES as L } from '../src/limites.js';
 import { describe, it, expect } from 'vitest';
 import { mundo, azarTexto, HORA, DIA } from './ayuda.js';
 
@@ -68,10 +69,10 @@ describe('entrar con las cuatro cifras', () => {
     expect(sin.status).toBe(409); expect(sin.json.error).toBe('elegir_persona'); expect((await w.filas('fallos')).length).toBe(1);
     expect((await w.enviar('P1', resultado(), { elegir: true })).status).toBe(200);
   });
-  it('los topes nuevos: 4 fallos por red y hora', async () => {
+  it('los topes de red: fallosHora fallos por red y hora', async () => {
     const w = await w0();
     const clave = await w.claveAjena();
-    for (let i = 0; i < 4; i++) expect((await w.yo('P1', { clave })).status).toBe(401);
+    for (let i = 0; i < L.fallosHora; i++) expect((await w.yo('P1', { clave })).status).toBe(401);
     expect((await w.yo('P1', { clave })).status).toBe(429);
     expect((await w.yo('P1')).status).toBe(429);          // ni con la buena: el tope no dice nada de la clave
     w.reloj.avanzar(HORA + 1);

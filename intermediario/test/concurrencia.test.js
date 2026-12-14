@@ -44,10 +44,10 @@ describe('tope global y de red con peticiones simultáneas', () => {
     expect(cuenta(rs)).toEqual({ 401: L.fallosZonaDia, 429: 150 - L.fallosZonaDia });
   });
 
-  it(`el token del panel: 100 intentos a la vez desde una red, solo ${L.fallosHora} se miran`, async () => {
+  it(`el token del panel: 100 intentos a la vez desde una red, solo ${L.adminFallosHora} se miran`, async () => {
     const w = await mundo({ limiteMinuto: 1000 });
     const rs = await Promise.all(Array.from({ length: 100 }, (_, i) => w.admin('GET', '/avisos', undefined, { token: 'x' + i, ip: w.v6(6, 6, i + 1) })));
-    expect(cuenta(rs)).toEqual({ 401: L.fallosHora, 429: 100 - L.fallosHora });
+    expect(cuenta(rs)).toEqual({ 401: L.adminFallosHora, 429: 100 - L.adminFallosHora });
   });
 });
 

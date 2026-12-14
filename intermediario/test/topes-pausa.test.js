@@ -6,6 +6,7 @@ import { mundo, DIA, MIN } from './ayuda.js';
 import { LIMITES as L } from '../src/limites.js';
 
 const H = L.fallosHora, G = L.globalDia, K = L.fallosRedEnPausa, T = L.topeDuroDia, REDES = G / H;
+const Z = 10;                                       // zonas admitidas del ataque: G + Z × K queda por debajo del tope duro
 const malo = (w, ip) => w.yo('P1', { ip, clave: w.mala });
 const PAUSA = 'La entrada con la licencia está en pausa. Avisa a la mesa de control.';
 const zona = (z) => 100 + z;                        // ip(100 + z): una red y una zona IPv4 distintas por z
@@ -20,24 +21,24 @@ async function enPausa(w, Z) {
 }
 
 describe('A1: en pausa, una red admitida falla como mucho K veces desde que empezó la pausa', () => {
-  it(`el ataque de 20 zonas admitidas no mira más de ${K} claves por zona (${G} + 20 × ${K} fallos en total)`, async () => {
+  it(`el ataque de ${Z} zonas admitidas no mira más de ${K} claves por zona (${G} + ${Z} × ${K} fallos en total)`, async () => {
     const w = await mundo(); await w.escenario();
-    await enPausa(w, 20);
-    for (let z = 1; z <= 20; z++) {
+    await enPausa(w, Z);
+    for (let z = 1; z <= Z; z++) {
       const estados = [];
       for (let i = 0; i < K + 3; i++) { w.reloj.avanzar(1000); const r = await malo(w, w.ip(zona(z))); estados.push(r.status); if (r.status === 503) expect(r.json.mensaje).toBe(PAUSA); }
       expect(estados, 'zona ' + z).toEqual([...Array(K).fill(401), ...Array(3).fill(503)]);
     }
-    expect(await w.filas('fallos')).toHaveLength(G + 20 * K);
+    expect(await w.filas('fallos')).toHaveLength(G + Z * K);
   });
 
   it('lo mismo con todas las peticiones a la vez', async () => {
     const w = await mundo(); await w.escenario();
-    await enPausa(w, 20);
-    const r = await Promise.all(Array.from({ length: 200 }, (_, i) => malo(w, w.ip(zona(1 + (i % 20))))));
-    expect(r.filter((x) => x.status === 401)).toHaveLength(20 * K);
-    expect(r.filter((x) => x.status === 503)).toHaveLength(200 - 20 * K);
-    expect(await w.filas('fallos')).toHaveLength(G + 20 * K);
+    await enPausa(w, Z);
+    const r = await Promise.all(Array.from({ length: 200 }, (_, i) => malo(w, w.ip(zona(1 + (i % Z))))));
+    expect(r.filter((x) => x.status === 401)).toHaveLength(Z * K);
+    expect(r.filter((x) => x.status === 503)).toHaveLength(200 - Z * K);
+    expect(await w.filas('fallos')).toHaveLength(G + Z * K);
   });
 
   it(`los fallos que una red hizo ANTES de la pausa no gastan sus ${K} de la pausa, y una red que ha gastado los ${K} deja de entrar hasta que acabe la pausa`, async () => {

@@ -6,8 +6,8 @@
 //     Contado con el propio intento, equivale a «se pasa del tope si, con él, hay más de N».
 //   - Si no hay sitio, la clave ni se consulta (la consulta lleva el mismo «no hay sitio» dentro) y la respuesta (429 o 503) no dice nada de él.
 //   - Una clave buena no deja fila; un intento rechazado por un tope tampoco (castigarlo más no sirve y alargaría el castigo de quien comparte red).
-//   - Pausa del campeonato (100 fallos desde la última reanudación): solo pasan las redes admitidas (entrada válida en las últimas 24 h), y cada una puede
-//     fallar 3 veces desde que empezó la pausa. Tope duro (200 fallos en 24 h, reanudar no lo levanta): no pasa nadie, ni con una clave buena.
+//   - Pausa del campeonato (60 fallos desde la última reanudación): solo pasan las redes admitidas (entrada válida en las últimas 24 h), y cada una puede
+//     fallar 5 veces desde que empezó la pausa. Tope duro (120 fallos en 24 h, reanudar no lo levanta): no pasa nadie, ni con una clave buena.
 // Ningún fallo revela qué claves existen: clave inexistente o de otro campeonato hacen exactamente el mismo trabajo
 // (una HMAC y el mismo lote) y dan exactamente la misma respuesta.
 import { LIMITES as L } from './limites.js';
@@ -35,8 +35,10 @@ export async function limitarRed(c, limite = 'LIMITE_RED') {
 
 // ---- fragmentos de SQL (parámetros: ?1 red, ?2 zona, ?3 torneo, ?4 ahora, ?5 huella del código) ----
 const n = (donde, ventana) => `(SELECT COUNT(*) FROM fallos WHERE ${donde} AND hora > ?4 - ${ventana})`;
-// La red (o su zona) ya no tiene sitio. En el panel ?2 es NULL y no hay tope de zona.
-const SIN_SITIO_RED = `(${n('red = ?1', L.horaMs)} >= ${L.fallosHora} OR ${n('red = ?1', L.ventanaMs)} >= ${L.fallosDia} OR (?2 IS NOT NULL AND ${n('zona = ?2', L.ventanaMs)} >= ${L.fallosZonaDia}))`;
+// La red (o su zona) ya no tiene sitio.
+const SIN_SITIO_RED = `(${n('red = ?1', L.horaMs)} >= ${L.fallosHora} OR ${n('red = ?1', L.ventanaMs)} >= ${L.fallosDia} OR ${n('zona = ?2', L.ventanaMs)} >= ${L.fallosZonaDia})`;
+// Lo mismo para el token del panel, con sus topes propios y solo sus filas (red 'a|…'): los fallos de los jugadores no llegan aquí ni al revés.
+const SIN_SITIO_ADMIN = `(${n('red = ?1', L.horaMs)} >= ${L.adminFallosHora} OR ${n('red = ?1', L.ventanaMs)} >= ${L.adminFallosDia})`;
 // Fallos del campeonato desde que se reanudó por última vez (reanudar no borra nada: solo marca desde cuándo se cuenta la pausa).
 const FALLOS_PAUSA_DONDE = `torneo = ?3 AND hora > MAX(?4 - ${L.ventanaMs}, COALESCE((SELECT reanudado_en FROM torneos WHERE id = ?3), 0))`;
 const FALLOS_PAUSA = `(SELECT COUNT(*) FROM fallos WHERE ${FALLOS_PAUSA_DONDE})`;
@@ -54,7 +56,7 @@ const EN_PAUSA = `(${TOPE_DURO} OR (${FALLOS_PAUSA} >= ${L.globalDia} AND (
 const ENTRADA = `entradas WHERE torneo = ?3 AND huella = ?5 AND (?6 IS NULL OR sello = ?6)`;
 const HAY_ENTRADA = `EXISTS (SELECT 1 FROM ${ENTRADA})`;
 
-// Lo que dice el panel: pausa por 100 fallos (desde la última reanudación) o tope duro de 200 en 24 h.
+// Lo que dice el panel: pausa por 60 fallos (desde la última reanudación) o tope duro de 120 en 24 h.
 export async function estaPausado(c, torneo) {
   return (await c.db.prepare(`SELECT (${FALLOS_PAUSA} >= ${L.globalDia} OR ${TOPE_DURO}) AS p`).bind(null, null, torneo, c.ahora).first()).p === 1;
 }
@@ -89,14 +91,14 @@ export async function autenticar(c, torneo, clave, sello = null) {
   return candidatos;
 }
 
-// Token del panel: contadores propios (red 'a|…', sin zona, torneo ''). La comparación del token se hace antes, sin tocar la base de datos.
+// Token del panel: contador propio (red 'a|…', sin zona, torneo '') y topes propios (adminFallosHora/Dia). La comparación del token se hace antes, sin tocar la base de datos.
 export async function autenticarAdmin(c) {
   const m = /^Bearer (\S{1,200})$/.exec(c.request.headers.get('Authorization') || '');
   const bueno = (await tokenValido(m ? m[1] : '', c.env.HUELLA_TOKEN_ADMIN)) && !!m;     // siempre se calcula, haya o no cabecera
   const p = [c.red, null, '', c.ahora];
   const [r] = await c.db.batch([
-    c.db.prepare(`SELECT ${SIN_SITIO_RED} AS rojo`).bind(...p),
-    c.db.prepare(`INSERT INTO fallos (red, zona, torneo, hora) SELECT ?1, NULL, '', ?4 WHERE ?5 = 0 AND NOT ${SIN_SITIO_RED}`).bind(...p, bueno ? 1 : 0),
+    c.db.prepare(`SELECT ${SIN_SITIO_ADMIN} AS rojo`).bind(...p),
+    c.db.prepare(`INSERT INTO fallos (red, zona, torneo, hora) SELECT ?1, NULL, '', ?4 WHERE ?5 = 0 AND NOT ${SIN_SITIO_ADMIN}`).bind(...p, bueno ? 1 : 0),
   ]);
   if (r.results[0].rojo) throw tope();
   if (!bueno) rechazar(401, 'token_no_valido');

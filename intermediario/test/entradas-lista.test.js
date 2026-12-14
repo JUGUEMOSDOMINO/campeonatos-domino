@@ -85,10 +85,10 @@ describe('lista de sellos con entrada', () => {
     expect(new Set([a.texto, b.texto, c.texto]).size).toBe(1);
   });
 
-  it(`los fallos de token cuentan como los del resto del panel: ${LIMITES.fallosHora} en una hora bloquean la red`, async () => {
+  it(`los fallos de token cuentan como los del resto del panel: ${LIMITES.adminFallosHora} en una hora bloquean la red`, async () => {
     const w = await mundo();
     await w.registrar('P1');
-    for (let i = 0; i < LIMITES.fallosHora; i++) expect((await w.admin('GET', '/licencias', undefined, { token: azarTexto(32), ip: w.ip(9) })).status).toBe(401);
+    for (let i = 0; i < LIMITES.adminFallosHora; i++) expect((await w.admin('GET', '/licencias', undefined, { token: azarTexto(32), ip: w.ip(9) })).status).toBe(401);
     const r = await w.admin('GET', '/licencias', undefined, { ip: w.ip(9) });          // con el token bueno, pero desde la red bloqueada
     expect(r.status).toBe(429);
     expect(r.texto).not.toContain(w.personas.P1.sello);

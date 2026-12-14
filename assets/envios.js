@@ -137,7 +137,21 @@
     const kEnv = await claveEnvios(det.leer, `${det.base}/${t}/envios.json`);   // la clave aleatoria del campeonato; sin ella, nada se envía
     if (!kEnv) return aviso(T.sinAbrir(j));
     const K = await claves(kEnv);
-    let acceso = null;                                   // { cuatro, clave, sello? }: solo en memoria; se borra al salir
+    let acceso = null;                                   // { cuatro, clave, sello? }: lo que se manda al intermediario
+
+    /* ---- lo único que se guarda en el móvil: las 4 cifras y, si hubo que elegir, el sello de la persona elegida (nunca el nombre ni ningún resultado) ---- */
+    const LS = 'tumesa.licencia.' + t, SELLO = /^[A-Za-z0-9_-]{22}$/;
+    function guardado() {
+      try {
+        const o = JSON.parse(raiz.localStorage.getItem(LS));
+        const claves = o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o) : [];
+        if (!claves.length || claves.some((k) => k !== 'c' && k !== 'p') || typeof o.c !== 'string' || !/^\d{4}$/.test(o.c)) return null;
+        if (o.p !== undefined && !(typeof o.p === 'string' && SELLO.test(o.p))) return null;
+        return o;
+      } catch (e) { return null; }
+    }
+    function guardar() { try { raiz.localStorage.setItem(LS, JSON.stringify(acceso.sello ? { c: acceso.cuatro, p: acceso.sello } : { c: acceso.cuatro })); } catch (e) { /* sin almacenamiento: se pide cada vez */ } }
+    function olvidar() { try { raiz.localStorage.removeItem(LS); } catch (e) { /* nada que borrar */ } }
 
     /* ---- red ---- */
     async function llamar(ruta, cuerpo) {
@@ -160,7 +174,7 @@
 
     /* ---- pantalla 1: la licencia (cuatro últimas cifras) ---- */
     function pedirLicencia(mensaje) {
-      acceso = null;
+      acceso = null; olvidar();                           // «No soy yo» (o unas cifras que ya no valen): se olvida lo guardado
       const campo = el('input', { id: 'licencia', type: 'text', class: 'campo-codigo', maxlength: '12', inputmode: 'numeric', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', 'aria-describedby': 'ayuda-licencia', required: true });
       const msg = el('p', { id: 'licencia-msg', class: 'nota', role: 'status', 'aria-live': 'polite' });
       const boton = el('button', { type: 'submit', class: 'boton' }, 'Entrar');
@@ -219,12 +233,14 @@
     // Pide a /yo lo mío y lo pinta. Devuelve true, o el texto del fallo (lo pinta quien llama).
     async function cargar(antes) {
       const r = await llamar('yo', { clave: acceso.clave, ...(acceso.sello ? { sello: acceso.sello } : {}) });
+      if (r.status === 401) olvidar();                                  // esas cifras (o esa persona) ya no valen en este campeonato
       if (r.status !== 200 || !r.json || typeof r.json !== 'object' || Array.isArray(r.json)) return textoFallo(r.status === 200 ? { status: 0 } : r);
       if (r.json.eleccion !== undefined) {
         const l = r.json.eleccion;
         if (!Array.isArray(l) || !l.length || l.length > 20 || !l.every((x) => x && typeof x.sello === 'string' && Number.isInteger(x.pareja) && (x.puesto === 1 || x.puesto === 2))) return T.red;
         elegirPersona(l); return true;
       }
+      guardar();                                                        // entró: la próxima vez no hace falta teclearlas
       try { await pintar(r.json, antes); } catch (err) { return T.red; }   // un Worker que devuelve algo que no se puede pintar: el aviso de siempre, nunca un «Comprobando…» eterno
       return true;
     }
@@ -324,7 +340,12 @@
       return el('section', { class: 'envio-bloque', 'aria-labelledby': 't-form' }, el('h2', { id: 't-form' }, 'Enviar el resultado'), form);
     }
 
-    pedirLicencia();
+    // Con las cifras guardadas se entra solo; si ya no valen, se vuelve a pedir. Un fallo de conexión no borra nada: se puede actualizar.
+    const g = guardado();
+    if (!g) return pedirLicencia();
+    acceso = { cuatro: g.c, clave: await clave4(K, t, g.c), sello: g.p || null };
+    const ok = await cargar();
+    if (ok !== true) { if (acceso && guardado()) pintarFallo(ok); else pedirLicencia(ok); }
   }
 
   raiz.document.addEventListener('resultado-listo', (ev) => {

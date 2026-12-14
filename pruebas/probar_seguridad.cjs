@@ -117,7 +117,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     if (f !== 'mesa.js') {
       assert(!/api\.github\.com|tumesa\.token\b(?!env)/.test(s), f + ': toca el token o la API de GitHub fuera de mesa.js');
       assert(f === 'buzon.js' || !/Authorization/.test(s), f + ': pone una cabecera Authorization fuera de mesa.js (GitHub) y buzon.js (el Worker)');
-      if (f !== 'cifra.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token) y cifra.js (clave)');
+      if (f !== 'cifra.js' && f !== 'envios.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token), cifra.js (clave) y envios.js (las 4 cifras de la licencia, comprobado aparte)');
       if (!['web.js', 'envios.js', 'buzon.js'].includes(f)) assert(!/\bfetch\(/.test(s), f + ': usa fetch');
     }
   }
@@ -141,8 +141,12 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   const envios = fs.readFileSync(path.join(raiz, 'assets/envios.js'), 'utf8');
   assert.strictEqual((envios.match(/\bfetch\(/g) || []).length, 1, 'envios.js: más de un fetch');
   assert(/querySelector\('meta\[name=intermediario\]'\)\.content/.test(envios) && /fetch\(`\$\{base\}\/v1\/t\//.test(envios) && /credentials: 'omit'/.test(envios) && /cache: 'no-store'/.test(envios) && /referrerPolicy: 'no-referrer'/.test(envios), 'envios.js: el fetch no va solo al intermediario, sin credenciales');
-  assert(!/workers\.dev|https?:\/\//.test(envios.replace(/\/\*[\s\S]*?\*\//, '')) && !/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|XMLHttpRequest|sendBeacon|WebSocket/.test(envios), 'envios.js: lleva una dirección escrita o guarda algo en el navegador');
-  bien('envios.js: un solo fetch, al intermediario de la <meta>, sin credenciales ni caché, sin direcciones escritas en el código y sin guardar nada en el navegador');
+  assert(!/workers\.dev|https?:\/\//.test(envios.replace(/\/\*[\s\S]*?\*\//, '')) && !/sessionStorage|indexedDB|document\.cookie|caches\.|XMLHttpRequest|sendBeacon|WebSocket/.test(envios), 'envios.js: lleva una dirección escrita o guarda algo fuera de lo permitido');
+  // Lo único que guarda (desde la fase 3, en lugar de «el código vive en una variable»): localStorage con UNA clave, «tumesa.licencia.<campeonato>», con las 4 cifras y, si hubo que elegir, el sello; se valida al leerlo.
+  assert.deepStrictEqual((envios.match(/raiz\.localStorage\.\w+/g) || []).sort(), ['raiz.localStorage.getItem', 'raiz.localStorage.removeItem', 'raiz.localStorage.setItem'], 'envios.js: solo getItem, setItem y removeItem de localStorage');
+  assert((envios.match(/localStorage/g) || []).length === 3 && /const LS = 'tumesa\.licencia\.' \+ t/.test(envios) && /getItem\(LS\)/.test(envios) && /setItem\(LS, JSON\.stringify\(acceso\.sello \? \{ c: acceso\.cuatro, p: acceso\.sello \} : \{ c: acceso\.cuatro \}\)\)/.test(envios) && /removeItem\(LS\)/.test(envios), 'envios.js: guarda otra cosa o con otra clave');
+  assert(/!\/\^\\d\{4\}\$\/\.test\(o\.c\)/.test(envios) && /SELLO = \/\^\[A-Za-z0-9_-\]\{22\}\$\//.test(envios), 'envios.js: no valida lo guardado al leerlo');
+  bien('envios.js: un solo fetch, al intermediario de la <meta>, sin credenciales ni caché, sin direcciones escritas en el código; solo guarda en localStorage («tumesa.licencia.<campeonato>»: 4 cifras y sello) y lo valida al leerlo');
   // buzon.js es el cliente del panel: el único sitio que pone el token del intermediario en una cabecera, con un único fetch hacia la dirección de la <meta> (validada como un Worker de Cloudflare),
   // sin credenciales ni caché ni referer, sin direcciones escritas y sin guardar nada. mesa.js solo guarda y quita ese token: nunca lo lee para mandarlo; y panel.js (la pantalla) no habla con nadie.
   const buzon = fs.readFileSync(path.join(raiz, 'assets/buzon.js'), 'utf8'), codigoBuzon = buzon.replace(/\/\*[\s\S]*?\*\//, '');
