@@ -117,7 +117,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     if (f !== 'mesa.js') {
       assert(!/api\.github\.com|tumesa\.token\b(?!env)/.test(s), f + ': toca el token o la API de GitHub fuera de mesa.js');
       assert(f === 'buzon.js' || !/Authorization/.test(s), f + ': pone una cabecera Authorization fuera de mesa.js (GitHub) y buzon.js (el Worker)');
-      if (f !== 'cifra.js' && f !== 'envios.js' && f !== 'huella.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token), cifra.js (clave) y envios.js (las 4 cifras de la licencia, comprobado aparte)');
+      if (f !== 'cifra.js' && f !== 'envios.js' && f !== 'huella.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token), cifra.js (clave), envios.js (las 4 cifras de la licencia, comprobado aparte) y huella.js (huella SHA-256)');
       if (!['web.js', 'envios.js', 'buzon.js'].includes(f)) assert(!/\bfetch\(/.test(s), f + ': usa fetch');
     }
   }

@@ -75,7 +75,7 @@
       const activos = await cliente.licencias();
       modelo = await R.preparar({ t, actual, personas: await leerPersonas(), kEnv, activos, mesas: J.mesasPendientes(actual.emparejamientos, actual.torneo && actual.torneo.tipo === 'parejas' ? 'parejas' : undefined) });
       huella = await huellaDe(await R.entradas(modelo, kEnv));
-      const guardada = raiz.Huella.leer(t);   // sin almacenamiento: solo se comparan los sellos
+      const guardada = raiz.Huella.leer(t);   // la huella que este navegador guardó al registrar; si no hay (otro navegador, almacenamiento bloqueado), solo se comparan los sellos
       cambiadas = !!guardada && guardada !== huella;
       pintarLicencias();
     }
