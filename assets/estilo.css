@@ -684,7 +684,22 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .enlace-envios-torneo { margin: 12px 0 0; }
 .enlace-envios-torneo .boton { max-width: 100%; box-sizing: border-box; white-space: normal; }
 /* BANNER COMPACTO CALENDARIO 2027 */
+#lista {
+  display: flex;
+  flex-direction: column;
+}
+
+#lista > * {
+  order: 1;
+}
+
+/* Mueve el último elemento de #lista (el botón rojo del libro) debajo del banner */
+#lista > :last-child {
+  order: 3;
+}
+
 .banner-cal {
+  order: 2;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -714,11 +729,11 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 }
 
 .banner-cal-logo img {
-  width: 390px;
+  width: 340px;
   height: auto;
   max-width: none;
-  margin-left: -16px;
-  margin-top: -16px;
+  margin-left: -22px;
+  margin-top: -19px;
   display: block;
 }
 
