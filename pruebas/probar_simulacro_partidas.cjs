@@ -123,10 +123,10 @@ async function sabado(N, semillaN) {
   {
     const porJugador = 3, jugadores = 100, total = jugadores * porJugador;
     const minutos = (m) => Math.ceil(total / m);
-    console.log(`      peticiones al Worker por partida con los 100 en la misma wifi: ${total} (3 por jugador). Repartidas en 5 min: ${minutos(5)} por minuto; en 2 min: ${minutos(2)}; todas a la vez: ${total}. Tope por red: 600 por minuto (LIMITE_RED; antes 60).`);
+    console.log(`      peticiones al Worker por partida con los 100 en la misma wifi: ${total} (3 por jugador). Repartidas en 5 min: ${minutos(5)} por minuto; en 2 min: ${minutos(2)}; todas a la vez: ${total}. Tope por red: 300 por minuto (LIMITE_RED; antes 60).`);
     assert.strictEqual(total, 300);
-    assert(total / 2 < 600, 'con 600 por minuto y red, hasta 300 peticiones en 30 segundos caben');
-    bien('cuenta de peticiones por red: 300 por partida; con 60 por minuto el sábado iba justo en una sola wifi; con 600 hay margen');
+    assert(minutos(2) <= 300 && minutos(5) <= 300, 'con 300 por minuto y red, una partida repartida en 2 o más minutos cabe');
+    bien('cuenta de peticiones por red: 300 por partida; con 60 por minuto el sábado iba justo en una sola wifi; con 300 cabe una partida repartida en 2 minutos o más');
   }
   console.log(`\n${ok} comprobaciones del simulacro, todas bien.`);
 })().catch((e) => { console.error(e); process.exit(1); });
