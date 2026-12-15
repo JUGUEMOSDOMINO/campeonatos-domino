@@ -683,36 +683,8 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .boton-enviar { margin-top: 6px; padding: 8px 14px; }
 .enlace-envios-torneo { margin: 12px 0 0; }
 .enlace-envios-torneo .boton { max-width: 100%; box-sizing: border-box; white-space: normal; }
+
 /* BANNER COMPACTO CALENDARIO 2027 */
-main {
-  display: flex;
-  flex-direction: column;
-}
-
-main > * {
-  order: 5;
-}
-
-main > .banner-fed {
-  order: 1;
-}
-
-#lista {
-  display: contents;
-}
-
-#lista > * {
-  order: 2;
-}
-
-main > .banner-cal {
-  order: 3;
-}
-
-#lista > :last-child {
-  order: 4;
-}
-
 .banner-cal {
   display: flex;
   align-items: center;
@@ -742,12 +714,12 @@ main > .banner-cal {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
-.banner-cal-logo img {
-  width: 340px;
-  height: auto;
-  max-width: none;
-  margin-left: -27px;
-  margin-top: -19px;
+.banner-cal-logo .logo-de {
+  width: 340px !important;
+  height: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+  transform: translate(-18px, -19px);
   display: block;
 }
 
@@ -770,24 +742,4 @@ main > .banner-cal {
 .banner-cal-sub {
   font-size: 0.85rem;
   color: #e2f7ed;
-}
-/* CENTRADO DEFINITIVO LOGO D/E */
-.banner-cal-logo {
-  width: 54px;
-  height: 54px;
-  border-radius: 10px;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: #f5f3ea;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  position: relative;
-}
-
-.banner-cal-logo .logo-de {
-  width: 340px !important;
-  height: auto !important;
-  max-width: none !important;
-  margin: 0 !important;
-  transform: translate(-29px, -19px);
-  display: block;
 }
