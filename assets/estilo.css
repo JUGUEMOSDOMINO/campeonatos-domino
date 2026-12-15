@@ -747,9 +747,12 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .visor-calendario { margin: 18px 0; text-align: center; }
 .visor-calendario img { max-width: 100%; height: auto; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.15); }
 .acciones-calendario { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 16px 0 24px; }
-/* BOTÓN + VER LIBRO MÁS ALTO */
-#lista + .boton {
-  padding-top: 20px;
-  padding-bottom: 20px;
-  font-size: 1.08rem;
+
+/* BOTÓN + VER LIBRO MÁS ALTO Y CON LETRA MÁS GRANDE */
+.banner-cal + .boton {
+  padding-top: 22px;
+  padding-bottom: 22px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
 }
