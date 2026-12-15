@@ -130,8 +130,8 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
   assert(/Actualizar la lista de mesas/.test(await pg.textContent('#jornada-abrir')), 'abierta: el botón actualiza la lista');
   const putAntes = w.peticiones.filter((x) => x.metodo === 'PUT').length; await pg.click('#jornada-abrir');
   await pg.waitForTimeout(300); assert.strictEqual(w.peticiones.filter((x) => x.metodo === 'PUT').length, putAntes + 1, 'actualizar la lista vuelve a mandar las mesas');
-  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#confirmar:not([hidden])'); assert(/jugadores no podrán enviar/i.test(await pg.textContent('#confirmar-texto')), await pg.textContent('#confirmar-texto'));
-  await pg.click('#confirmar-si'); await pg.waitForSelector('#jornada-estado:has-text("cerrada")');
+  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#confirmar:not([hidden])'); assert(/jugadores ya no podrán enviar/i.test(await pg.textContent('#confirmar-texto')) && /Reabrir los envíos/.test(await pg.textContent('#confirmar-texto')), await pg.textContent('#confirmar-texto'));
+  await pg.click('#confirmar-si'); await pg.waitForFunction(() => /Última comprobación/.test(document.querySelector('#confirmar-texto').textContent)); await pg.click('#confirmar-si'); await pg.waitForSelector('#jornada-estado:has-text("cerrada")');
   assert.strictEqual(w.jornadas.get(3).cerrada, true); assert(/Reabrir/.test(await pg.textContent('#jornada-cerrar')), 'cerrada: se puede reabrir'); assert(await pg.isHidden('#jornada-abrir'), 'cerrada no se cambia la lista');
   await pg.click('#jornada-cerrar'); await pg.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")'); assert.strictEqual(w.jornadas.get(3).cerrada, false);
   bien('jornada: actualizar la lista de mesas, cerrar (avisa de que los jugadores ya no podrán enviar) y reabrir');

@@ -64,6 +64,7 @@
     const ESTADOS = ['aceptado', 'descartado', 'revision'];
     return {
       avisos: async () => llamar('GET', '/avisos'),
+      estadoCampeonato: async () => llamar('GET', '/estado'),   // { creado, abierto, cerrado, jornadas, jornadas_cerradas, licencias }: solo cuentas y banderas
       // → [{ sello, creado }]: los sellos con entrada registrada
       licencias: async () => { const r = await llamar('GET', '/licencias'); if (!Array.isArray(r.entradas)) throw new ErrorBuzon(0, 'respuesta_rara', 'El intermediario ha contestado algo que no entiendo.'); return r.entradas; },
       // entradas: [{ sello, clave, pareja, puesto }], de 1 a 1200: la lista COMPLETA del campeonato (sustituye a la anterior). `clave` ya viene mezclada con K_env (22 caracteres): ni la licencia ni sus cuatro cifras salen del navegador. → { registradas }

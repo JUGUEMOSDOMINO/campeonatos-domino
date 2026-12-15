@@ -169,6 +169,17 @@ export async function cerrarCampeonato(c, torneo) {
   return ok(c);
 }
 
+// Estado del campeonato para el panel: solo cuentas y banderas, nada de personas. No crea nada.
+export async function estado(c, torneo) {
+  const [t, j, e] = await c.db.batch([
+    c.db.prepare('SELECT cerrado_en FROM torneos WHERE id = ?1').bind(torneo),
+    c.db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(cerrada), 0) AS c FROM jornadas WHERE torneo = ?1').bind(torneo),
+    c.db.prepare('SELECT COUNT(*) AS n FROM entradas WHERE torneo = ?1').bind(torneo),
+  ]);
+  const fila = t.results[0], creado = !!fila, cerrado = creado && fila.cerrado_en !== null;
+  return respuesta(c, 200, { creado, abierto: creado && !cerrado, cerrado, jornadas: j.results[0].n, jornadas_cerradas: j.results[0].c, licencias: e.results[0].n });
+}
+
 export async function avisos(c, torneo) {
   const r = await c.db.prepare('SELECT id, tipo, detalle, hora FROM avisos WHERE torneo = ?1 ORDER BY id DESC LIMIT 200').bind(torneo).all();
   return respuesta(c, 200, { pausada: await estaPausado(c, torneo), avisos: r.results });

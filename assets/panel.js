@@ -64,9 +64,20 @@
     async function leerPersonas() {
       try { const l = Pe.leer(await det.leer(`${det.base}/personas.json`, true)); return l.error ? Pe.vacio() : l.datos; } catch (e) { return Pe.vacio(); }
     }
+    /* Huella de lo que se registraría (sello, clave ya mezclada con K_env, pareja, puesto): el intermediario solo devuelve sellos, así que así se nota que una licencia ha cambiado con el mismo sello. Vive solo en este navegador. */
+    const CLAVE_HUELLA = 'tumesa.lic.';
+    let huella = null, cambiadas = false;
+    async function huellaDe(lista) {
+      const txt = lista.map((x) => [x.sello, x.clave, x.pareja, x.puesto].join('|')).sort().join('\n');
+      const h = new Uint8Array(await raiz.crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)));
+      return Array.from(h, (x) => x.toString(16).padStart(2, '0')).join('');
+    }
     async function refrescar() {   // vuelve a mirar qué licencias hay registradas en el intermediario y recalcula quién falta
       const activos = await cliente.licencias();
       modelo = await R.preparar({ t, actual, personas: await leerPersonas(), kEnv, activos, mesas: J.mesasPendientes(actual.emparejamientos, actual.torneo && actual.torneo.tipo === 'parejas' ? 'parejas' : undefined) });
+      huella = await huellaDe(await R.entradas(modelo, kEnv));
+      let guardada = null; try { guardada = raiz.localStorage.getItem(CLAVE_HUELLA + t); } catch (e) { /* sin almacenamiento: solo se comparan los sellos */ }
+      cambiadas = !!guardada && guardada !== huella;
       pintarLicencias();
     }
     async function elegir(id) {
@@ -101,13 +112,17 @@
     function pintarLicencias() {
       const m = modelo, quien = (j) => `${j.nombre || 'Jugador ' + j.puesto} (pareja ${j.pareja})`, ocupadoAhora = ocupado;
       const sinPersona = m.sinPersona.filter((j) => !j.repetido), repetidos = m.sinPersona.filter((j) => j.repetido);
+      const todoBien = m.registrables.length > 0 && !m.faltan.length && !m.huerfanos.length && !cambiadas;
       estado('#licencias-resumen', [m.faltan.length ? `${nj(m.faltan.length, 'jugador sin registrar', 'jugadores sin registrar')}.` : (m.registrables.length ? 'Todas las licencias están registradas.' : 'No hay ninguna licencia que registrar.'),
+        todoBien ? 'Coinciden con las publicadas, por eso «Registrar licencias» está en gris. Si publicas licencias distintas, se encenderá. Para registrarlas otra vez a la fuerza, usa «Modificar licencias».' : '',
+        cambiadas && !m.faltan.length ? 'Las licencias publicadas han cambiado desde la última vez que las registraste desde este navegador: pulsa «Registrar licencias».' : '',
         m.sinLicencia.length ? `${nj(m.sinLicencia.length, 'jugador sin licencia en los datos', 'jugadores sin licencia en los datos')} (sin identificar): ${m.sinLicencia.map(quien).join(', ')}. No pueden enviar; envía su compañero o la otra pareja.` : '',
         sinPersona.length ? `${nj(sinPersona.length, 'jugador sin código de persona', 'jugadores sin código de persona')}: no se les puede registrar hasta identificarlos.` : '',
         repetidos.length ? `${repetidos.map(quien).join(' y ')}: mismo código de persona. No se registra a ninguno hasta que lo corrijas en el paso 6 de la mesa de control.` : '',
         m.compartidas.length ? `${nj(m.compartidas.length, 'grupo de jugadores comparte', 'grupos de jugadores comparten')} las 4 cifras (${m.compartidas.map((g) => g.map(quien).join(' y ')).join('; ')}): al entrar elegirán su nombre.` : '',
         m.huerfanos.length ? `Hay ${nj(m.huerfanos.length, 'entrada registrada que no es', 'entradas registradas que no son')} de nadie de esta lista (alguien se ha cambiado de código de persona). Vuelve a registrar las licencias.` : ''].filter(Boolean).join(' '));
-      $('#licencias-registrar').disabled = !m.registrables.length || ocupadoAhora;
+      $('#licencias-registrar').disabled = !m.registrables.length || ocupadoAhora || todoBien;
+      $('#licencias-modificar').disabled = !m.registrables.length || ocupadoAhora;
       poner($('#licencias-tabla tbody'), m.parejas.map((p) => el('tr', null,
         el('td', { class: 'celda-pareja', 'data-etiqueta': 'Pareja' }, el('b', null, `${p.id} · ${p.corto}`)),
         el('td', { class: 'celda-jugadores', 'data-etiqueta': 'Jugadores' }, p.jugadores.map((j) => el('div', { class: 'jugador-fila' },
@@ -139,10 +154,18 @@
       let r;
       try { r = await R.enviar(cliente, await R.entradas(modelo, kEnv)); } finally { ocupado = false; pintarLicencias(); }
       if (r.error && r.error.estado === 401) pintarConexion();
+      if (!r.error) { try { raiz.localStorage.setItem(CLAVE_HUELLA + t, await huellaDe(await R.entradas(modelo, kEnv))); } catch (e) { /* no pasa nada */ } }
       estado('#licencias-estado', r.error ? `${r.error.message || 'No se ha podido registrar.'} Prueba otra vez antes de dar el enlace a los jugadores.` : `Registradas ${r.registradas} licencias.`, !!r.error);
       try { await refrescar(); } catch (e) { pintarLicencias(); }
     }
     $('#licencias-registrar').addEventListener('click', () => { registrar().catch(() => { ocupado = false; estado('#licencias-estado', 'No se ha podido registrar. Prueba otra vez.', true); }); });
+    async function modificar() {
+      if (ocupado || !modelo) return;
+      if (!(await confirmar('Vas a volver a registrar las licencias de todos los jugadores, aunque ya estén registradas. Quien ya ha enviado conserva sus envíos y su sello no cambia (sale de su código de persona, no de la licencia). Lo que cambia: quien tenga ahora otra licencia tendrá que entrar con las 4 últimas cifras nuevas, y las antiguas dejan de valer; las entradas que ya no son de nadie de la lista se borran. Se puede deshacer volviendo a registrar las licencias anteriores.', '', 'Sí, seguir'))) return;
+      if (!(await confirmar('Última comprobación: se sustituye la lista entera de entradas de este campeonato en el intermediario.', 'MODIFICAR', 'Sí, modificar las licencias'))) return;
+      await registrar();
+    }
+    $('#licencias-modificar').addEventListener('click', () => { modificar().catch(() => { ocupado = false; estado('#licencias-estado', 'No se ha podido modificar. Prueba otra vez.', true); }); });
     $('#envio-enlace-copiar').addEventListener('click', async () => {
       try { await raiz.navigator.clipboard.writeText($('#envio-enlace-url').textContent); estado('#envio-enlace-estado', 'Enlace copiado.'); }
       catch (e) { estado('#envio-enlace-estado', 'No he podido copiarlo. Selecciónalo y cópialo a mano.', true); }

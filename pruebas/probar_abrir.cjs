@@ -32,16 +32,29 @@ const RUTA = 'datos/sp-ejemplo/envios.json';
   assert(!(await pg.content()).includes(k.k_env) && !JSON.stringify(api.reqs).includes(k.k_env), 'K_env no se enseña ni viaja en claro');
   bien('«Abrir los envíos» crea envios.json cifrado con una K_env de 32 bytes al azar y no la enseña');
 
+  // ya abiertos: el botón se apaga con su aviso (también al volver a elegir el campeonato) y no se puede pulsar
+  assert(await pg.isDisabled('#envios-abrir'), 'tras abrir, el botón se apaga');
+  await pg.selectOption('#envios-campeonato', ''); assert(await pg.isDisabled('#envios-abrir'));
   const antes = api.reqs.filter((r) => r.method === 'PUT').length;
-  await pg.click('#envios-abrir'); await pg.waitForSelector('#envios-estado:has-text("Ya estaban abiertos")');
+  await pg.selectOption('#envios-campeonato', 'sp-ejemplo'); await pg.waitForSelector('#envios-estado:has-text("ya están abiertos")');
+  assert(/la clave no cambia/i.test(await pg.textContent('#envios-estado')) && /apartado 6/.test(await pg.textContent('#envios-estado')), 'aviso completo');
+  assert(await pg.isDisabled('#envios-abrir'), 'al volver a elegirlo sigue apagado');
+  await pg.click('#envios-abrir', { force: true, timeout: 1500 }).catch(() => {});
   assert.strictEqual(api.reqs.filter((r) => r.method === 'PUT').length, antes, 'no escribe nada'); assert.deepStrictEqual(api.json('web', RUTA), k, 'la K_env sigue siendo la misma');
-  bien('abrirlos otra vez no escribe nada: la K_env es la misma');
+  bien('con los envíos abiertos el botón está en gris con aviso y la K_env no cambia');
 
-  // dañado: no se pisa nunca
+  // otro campeonato sin abrir sigue pudiéndose abrir
+  await pg.selectOption('#envios-campeonato', 'parejas-ejemplo-2026-11-14'); await pg.waitForFunction(() => !document.querySelector('#envios-abrir').disabled);
+  assert(!/ya están abiertos/i.test(await pg.textContent('#envios-estado')));
+  bien('un campeonato sin abrir deja el botón encendido');
+
+  // dañado: existe, así que el botón está apagado y no se pisa nunca
+  await pg.selectOption('#envios-campeonato', 'sp-ejemplo');
   api.poner('web', RUTA, 'esto no es un sobre cifrado'); const raro = api.repos.web.get(RUTA).texto;
-  await pg.click('#envios-abrir'); await pg.waitForSelector('#envios-estado.malo');
-  assert.strictEqual(api.repos.web.get(RUTA).texto, raro, 'un envios.json dañado no se sobrescribe'); assert(/dañado|no se entiende|no lo toco/i.test(await pg.textContent('#envios-estado')), await pg.textContent('#envios-estado'));
-  bien('si envios.json está dañado, para y avisa: no lo sobrescribe');
+  await pg.selectOption('#envios-campeonato', ''); await pg.selectOption('#envios-campeonato', 'sp-ejemplo'); await pg.waitForSelector('#envios-estado:has-text("ya están abiertos")');
+  await pg.click('#envios-abrir', { force: true, timeout: 1500 }).catch(() => {});
+  assert.strictEqual(api.repos.web.get(RUTA).texto, raro, 'un envios.json dañado no se sobrescribe');
+  bien('si envios.json está dañado, el botón sigue apagado: no lo sobrescribe');
   assert.deepStrictEqual(malos, []);
   await b.close(); console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 8).join('\n')); process.exit(1); });

@@ -177,7 +177,9 @@
     $('#restos').hidden = true; pintarEnvios();
   }
   /* Paso 9: abrir los envíos de un campeonato de Super-Prestigio o de parejas (crea datos/<id>/envios.json con la K_env, una sola vez: assets/mesa.js, abrirEnvios). */
-  const ESTADO_ENVIOS = { creado: 'Envíos abiertos. Ya puedes abrir cada jornada o partida en el panel de envíos.', existente: 'Ya estaban abiertos: no he cambiado nada.', adoptado: 'Otra mesa de control los abrió a la vez: uso los suyos. No he cambiado nada.' };
+  const YA_ABIERTOS = 'Los envíos de este campeonato ya están abiertos. No hace falta abrirlos otra vez: la clave no cambia. Para cerrarlos o reabrirlos, usa el apartado 6 del panel de envíos.';
+  const ESTADO_ENVIOS = { creado: 'Envíos abiertos. Ya puedes abrir cada jornada o partida en el panel de envíos.', existente: YA_ABIERTOS, adoptado: 'Otra mesa de control los abrió a la vez: uso los suyos. No he cambiado nada.' };
+  const SIN_SABER_ENVIOS = 'No sé si los envíos de este campeonato ya están abiertos, así que no dejo abrirlos. Comprueba el token (paso 1) y la conexión, y vuelve a elegir el campeonato.';
   function pintarEnvios() {
     const caja = $('#envios-caja');
     if (!M.token.obtener()) return poner(caja, el('p', { class: 'nota' }, 'Pega el token de GitHub en el paso 1 para abrir los envíos.'));
@@ -185,10 +187,19 @@
     if (!sp.length) return poner(caja, el('p', { class: 'nota' }, 'No hay ningún campeonato de Super-Prestigio ni de parejas en juego publicado en la web.'));
     const sel = el('select', { id: 'envios-campeonato', class: 'campo-panel', 'aria-label': 'Campeonato' }, el('option', { value: '' }, 'Elige un campeonato…'), sp.map((x) => el('option', { value: x.id }, x.nombre || x.id)));
     const estado = el('p', { id: 'envios-estado', role: 'status' }), boton = el('button', { type: 'button', id: 'envios-abrir', class: 'boton', disabled: true }, 'Abrir los envíos de este campeonato');
-    sel.addEventListener('change', () => { boton.disabled = !sel.value; estado.textContent = ''; estado.className = ''; });
+    // Con envios.json ya creado el botón se apaga: reabrir no cambia nada, y así no se puede confundir con crear otra clave. Solo se mira que el archivo exista (nunca se lee la K_env).
+    sel.addEventListener('change', async () => {
+      const id = sel.value; boton.disabled = true; estado.textContent = ''; estado.className = '';
+      if (!id) return;
+      let abiertos;
+      try { const l = await M.listar('web', `datos/${id}`); abiertos = !!(l && l.some((f) => f.name === 'envios.json')); }
+      catch (e) { if (sel.value !== id || siCaduco(e)) return; estado.className = 'malo'; estado.textContent = SIN_SABER_ENVIOS; return; }
+      if (sel.value !== id) return;
+      if (abiertos) estado.textContent = YA_ABIERTOS; else boton.disabled = false;
+    });
     boton.addEventListener('click', () => Espera.tarea('abrir-envios', 'Abriendo los envíos…', async () => {
       const id = sel.value; if (!id) return;
-      try { const r = await M.abrirEnvios(id); estado.className = ''; estado.textContent = ESTADO_ENVIOS[r.estado] || ESTADO_ENVIOS.creado; }
+      try { const r = await M.abrirEnvios(id); estado.className = ''; estado.textContent = ESTADO_ENVIOS[r.estado] || ESTADO_ENVIOS.creado; boton.disabled = true; }
       catch (e) { if (!siCaduco(e)) { estado.className = 'malo'; estado.textContent = e.message; } }
     }));
     poner(caja, el('label', { for: 'envios-campeonato' }, 'Campeonato (Super-Prestigio o parejas en juego)'), sel, el('div', { class: 'acciones' }, boton), estado);

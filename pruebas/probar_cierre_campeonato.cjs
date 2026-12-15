@@ -20,7 +20,10 @@ const pagina = async (b, n, total, extra = {}) => {
   await elegir(pg); await pg.waitForSelector('#jornada-abrir'); await pg.click('#jornada-abrir'); await pg.waitForSelector(`#jornada-estado:has-text("jornada ${n} están abiertos")`);
   return { w, r, pg };
 };
-const cerrarLaJornada = async (pg) => { await pg.click('#jornada-cerrar'); await pg.waitForSelector('#confirmar:not([hidden])'); await pg.click('#confirmar-si'); };
+// Cerrar la jornada y cerrar el campeonato llevan SIEMPRE dos confirmaciones (la del campeonato, escribiendo CERRAR).
+const jornadaDoble = async (pg) => { await pg.click('#confirmar-si'); await pg.waitForFunction(() => /Última comprobación/.test(document.querySelector('#confirmar-texto').textContent)); await pg.click('#confirmar-si'); };
+const cerrarLaJornada = async (pg) => { await pg.click('#jornada-cerrar'); await pg.waitForSelector('#confirmar:not([hidden])'); await jornadaDoble(pg); };
+const segundaYCerrar = async (pg) => { await pg.click('#confirmar-si'); await pg.waitForSelector('#confirmar-escribir:not([hidden])'); await pg.fill('#confirmar-escribir', 'CERRAR'); await pg.click('#confirmar-si'); };
 const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
 
 (async () => {
@@ -30,16 +33,16 @@ const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
   {
     const { w, r, pg } = await pagina(b, 14, 14);
     await pg.click('#jornada-cerrar'); await dialogo(pg);
-    assert(/jugadores no podrán enviar ni cambiar/.test(await pg.textContent('#confirmar-texto')), 'la primera pregunta es la de siempre');
-    await pg.click('#confirmar-si');
+    assert(/jugadores ya no podrán enviar ni cambiar/.test(await pg.textContent('#confirmar-texto')), 'la primera pregunta es la de siempre');
+    await jornadaDoble(pg);
     await pg.waitForFunction(() => /última jornada/i.test(document.querySelector('#confirmar-texto').textContent));
     const t = await pg.textContent('#confirmar-texto');
-    assert(/jornada 14 de 14|la 14 de 14/.test(t) && /campeonato/.test(t) && /60 días/.test(t) && /borra/.test(t) && /web y el ranking no se tocan/.test(t) && /reabre una jornada/.test(t), t);
-    assert(await pg.isHidden('#confirmar-escribir'), 'un solo «¿Sí?»: no hay que escribir nada');
-    assert(!(await pg.isDisabled('#confirmar-si')) && /cerrar el campeonato/i.test(await pg.textContent('#confirmar-si')), await pg.textContent('#confirmar-si'));
+    assert(/jornada 14 de 14|la 14 de 14/.test(t) && /campeonato/.test(t) && /60 días/.test(t) && /borra/.test(t) && /web y el ranking no se tocan/.test(t) && /Reabrir el campeonato/.test(t), t);
+    assert(await pg.isHidden('#confirmar-escribir'), 'la primera no pide escribir; la segunda sí (CERRAR)');
+    assert(!(await pg.isDisabled('#confirmar-si')) && /seguir/i.test(await pg.textContent('#confirmar-si')), await pg.textContent('#confirmar-si'));
     assert.deepStrictEqual(cierresCampeonato(w), [], 'hasta decir que sí no se ha cerrado el campeonato');
     assert.strictEqual(w.jornadas.get(14).cerrada, true, 'la jornada ya está cerrada');
-    await pg.click('#confirmar-si');
+    await segundaYCerrar(pg);
     await pg.waitForSelector('#cierre-estado:has-text("cerrado")');
     assert.deepStrictEqual(cierresJornada(w), [['/j/14/cierre', { cerrada: true }]]); assert.deepStrictEqual(cierresCampeonato(w), [{ cerrado: true }]);
     assert.strictEqual(w.cerradoCampeonato, true);
@@ -98,7 +101,7 @@ const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
     const { w, r, pg } = await pagina(b, 14, 14);
     let fallos = 0; w.fallarEn = (m, ruta) => { if (m === 'POST' && /\/cierre$/.test(ruta) && !/\/j\//.test(ruta) && fallos < 1) { fallos++; return true; } return false; };
     await cerrarLaJornada(pg); await pg.waitForFunction(() => /última jornada/i.test(document.querySelector('#confirmar-texto').textContent));
-    await pg.click('#confirmar-si');
+    await segundaYCerrar(pg);
     await pg.waitForSelector('#jornada-mensaje.malo:has-text("todavía no")');
     const m = await pg.textContent('#jornada-mensaje'); assert(/La jornada 14 está cerrada/.test(m) && /campeonato/.test(m) && /Cerrar también el campeonato/.test(m), m);
     assert.strictEqual(w.jornadas.get(14).cerrada, true); assert.strictEqual(w.cerradoCampeonato, false);
@@ -106,7 +109,7 @@ const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
     assert.deepStrictEqual(cierresJornada(w).length, 1);
     await pg.click('#jornada-cerrar-campeonato'); await dialogo(pg);
     assert(/60 días/.test(await pg.textContent('#confirmar-texto')), 'el reintento enseña lo mismo'); assert(await pg.isHidden('#confirmar-escribir'));
-    await pg.click('#confirmar-si'); await pg.waitForSelector('#cierre-estado:has-text("cerrado")');
+    await segundaYCerrar(pg); await pg.waitForSelector('#cierre-estado:has-text("cerrado")');
     assert.strictEqual(w.cerradoCampeonato, true); assert.strictEqual(cierresJornada(w).length, 1, 'la jornada no se vuelve a cerrar: ya lo estaba');
     assert.deepStrictEqual(cierresCampeonato(w), [{ cerrado: true }, { cerrado: true }], 'un intento fallido y uno bueno');
     assert(await pg.isHidden('#jornada-cerrar-campeonato'), 'hecho: el botón se va');
@@ -116,12 +119,12 @@ const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
   {
     const { w, r, pg } = await pagina(b, 14, 14);
     w.fallarEn = (m, ruta) => m === 'POST' && /\/j\/14\/cierre$/.test(ruta);                 // se corta en el primer paso
-    await pg.click('#jornada-cerrar'); await dialogo(pg); await pg.click('#confirmar-si');
+    await pg.click('#jornada-cerrar'); await dialogo(pg); await jornadaDoble(pg);
     await pg.waitForSelector('#jornada-mensaje.malo'); await pg.waitForTimeout(250);
     assert(await pg.isHidden('#confirmar'), 'si la jornada no se cierra no se pregunta por el campeonato'); assert.deepStrictEqual(cierresCampeonato(w), []);
     assert(await pg.isHidden('#jornada-cerrar-campeonato'), 'y no queda nada pendiente');
     w.fallarEn = null;
-    await cerrarLaJornada(pg); await pg.waitForFunction(() => /última jornada/i.test(document.querySelector('#confirmar-texto').textContent)); await pg.click('#confirmar-si');
+    await cerrarLaJornada(pg); await pg.waitForFunction(() => /última jornada/i.test(document.querySelector('#confirmar-texto').textContent)); await segundaYCerrar(pg);
     await pg.waitForSelector('#cierre-estado:has-text("cerrado")'); assert.strictEqual(w.cerradoCampeonato, true);
     await r.cerrar();
   }
@@ -130,7 +133,7 @@ const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
     // el cierre pendiente se olvida si se reabre la jornada, y solo vale para su jornada
     const { w, r, pg } = await pagina(b, 14, 14);
     w.fallarEn = (m, ruta) => m === 'POST' && /\/cierre$/.test(ruta) && !/\/j\//.test(ruta);
-    await cerrarLaJornada(pg); await pg.waitForFunction(() => /última jornada/i.test(document.querySelector('#confirmar-texto').textContent)); await pg.click('#confirmar-si');
+    await cerrarLaJornada(pg); await pg.waitForFunction(() => /última jornada/i.test(document.querySelector('#confirmar-texto').textContent)); await segundaYCerrar(pg);
     await pg.waitForSelector('#jornada-mensaje.malo:has-text("todavía no")'); assert(!(await pg.isHidden('#jornada-cerrar-campeonato')));
     await pg.click('#jornada-cerrar'); await pg.waitForSelector('#jornada-estado:has-text("jornada 14 están abiertos")');
     assert(await pg.isHidden('#jornada-cerrar-campeonato'), 'con la jornada reabierta no hay nada que terminar');
@@ -146,7 +149,7 @@ const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
       return { ancho: document.documentElement.scrollWidth, izq: c.left, dcha: c.right, botones: bs.map((x) => [x.left, x.right]) }; });
     let m = await med(); assert(m.ancho <= 320 && m.izq >= 0 && m.dcha <= 320 && m.botones.every(([i, d]) => i >= 0 && d <= 320), JSON.stringify(m));
     w.fallarEn = (mm, ruta) => mm === 'POST' && /\/cierre$/.test(ruta) && !/\/j\//.test(ruta);
-    await pg.click('#confirmar-si'); await pg.waitForSelector('#jornada-mensaje.malo:has-text("todavía no")');
+    await segundaYCerrar(pg); await pg.waitForSelector('#jornada-mensaje.malo:has-text("todavía no")');
     const caja = await pg.evaluate(() => { const bt = document.querySelector('#jornada-cerrar-campeonato').getBoundingClientRect(), mm = document.querySelector('#jornada-mensaje'); return { ancho: document.documentElement.scrollWidth, izq: bt.left, dcha: bt.right, msg: mm.scrollWidth <= mm.clientWidth + 1 }; });
     assert(caja.ancho <= 320 && caja.izq >= 0 && caja.dcha <= 320 && caja.msg, JSON.stringify(caja));
     await r.cerrar();

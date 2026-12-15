@@ -20,13 +20,13 @@
 <script src="assets/envios.js?v=20261215a" defer></script>
 <script src="assets/juicio.js?v=20261214d" defer></script>
 <script src="assets/jornada.js?v=20261214d" defer></script>
-<script src="assets/buzon.js?v=20261214a" defer></script>
+<script src="assets/buzon.js?v=20261215c" defer></script>
 <script src="assets/reparto.js?v=20261214a" defer></script>
 <script src="assets/revision.js?v=20261215b" defer></script>
 <script src="assets/mesa.js?v=20261207b" defer></script>
 <script src="assets/web.js?v=20261214d" defer></script>
-<script src="assets/panel.js?v=20261214e" defer></script>
-<script src="assets/jornadas.js?v=20261215b" defer></script>
+<script src="assets/panel.js?v=20261215c" defer></script>
+<script src="assets/jornadas.js?v=20261215c" defer></script>
 </head>
 <body data-pagina="panel">
 <header class="barra"><div class="barra-in">
@@ -59,7 +59,8 @@
   <section class="paso" id="paso-licencias" aria-labelledby="t-licencias" hidden>
     <h2 id="t-licencias">3. Licencias de los jugadores</h2>
     <p id="licencias-resumen" role="status"></p>
-    <div class="acciones"><button type="button" class="boton" id="licencias-registrar">Registrar licencias</button></div>
+    <div class="acciones"><button type="button" class="boton" id="licencias-registrar">Registrar licencias</button><button type="button" class="boton sec" id="licencias-modificar">Modificar licencias…</button></div>
+    <p class="nota" id="licencias-corregir">¿Falta una licencia o está mal? Hoy se corrige en el Excel: arregla la hoja, vuelve a publicar con publicar.html y aquí pulsa «Registrar licencias». Así la web cifrada y el intermediario llevan siempre la misma. «Modificar licencias» sirve para registrarlas otra vez aunque ya lo estén.</p>
     <p class="nota">Los jugadores entran con las 4 últimas cifras de su licencia de la FVD Jaume I. El panel las saca de la hoja WEB que ya publicaste (no hay nada que repartir ni imprimir) y las registra mezcladas con la clave del campeonato: el intermediario no ve ninguna licencia. Vuelve a pulsar «Registrar licencias» si cambias a un jugador o publicas licencias nuevas; la lista nueva sustituye a la anterior y los envíos ya hechos no se tocan.</p>
     <p id="licencias-estado" role="status"></p>
     <table id="licencias-tabla" class="tabla-panel"><thead><tr><th scope="col">Pareja</th><th scope="col">Jugadores</th></tr></thead><tbody></tbody></table>
@@ -92,7 +93,8 @@
   <section class="paso" id="paso-cierre" aria-labelledby="t-cierre" hidden>
     <h2 id="t-cierre">6. Cerrar el campeonato</h2>
     <p id="cierre-aviso">Cerrar el campeonato es lo último que se hace, cuando ya no quedan jornadas. Al cerrar la última jornada, el panel pregunta si cierras también el campeonato. Los jugadores dejan de poder enviar y, pasados unos 60 días, el intermediario borra por su cuenta los envíos y los códigos de este campeonato. La web y el ranking no se tocan: lo publicado sigue igual.</p>
-    <div class="acciones"><button type="button" class="boton sec" id="cierre-abrir">Cerrar el campeonato…</button></div>
+    <p id="cierre-situacion" role="status"></p>
+    <div class="acciones"><button type="button" class="boton sec" id="cierre-abrir">Cerrar el campeonato…</button><button type="button" class="boton sec" id="cierre-reabrir">Reabrir el campeonato…</button></div>
     <p id="cierre-estado" role="status"></p>
   </section>
   <div id="confirmar" class="confirmar" role="alertdialog" aria-labelledby="confirmar-texto" hidden>

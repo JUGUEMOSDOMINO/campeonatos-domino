@@ -23,6 +23,7 @@ const RUTAS = [
   ADMIN('GET', '/licencias', admin.listarEntradas),
   ADMIN('PUT', '/licencias', admin.subirEntradas),
   ADMIN('POST', '/cierre', admin.cerrarCampeonato),
+  ADMIN('GET', '/estado', admin.estado),
   ADMIN('GET', '/avisos', admin.avisos),
   ADMIN('POST', '/reanudar', admin.reanudar),
   ADMIN('DELETE', '', admin.borrar),

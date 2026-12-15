@@ -100,7 +100,8 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert(w.peticiones.every((p) => !todasCifras.some((x) => p.ruta.includes(x))), 'ninguna licencia en una dirección');
     bien('ninguna licencia ni sus 4 cifras en localStorage, sessionStorage, cookies, título, dirección, atributos (data-*…) ni consola');
     // volver a registrar: la lista nueva sustituye a la anterior (se puede repetir cuando cambia algo)
-    await pg.click('#licencias-registrar'); await pg.waitForFunction(() => document.querySelectorAll('#licencias-estado').length && /Registradas 6/.test(document.querySelector('#licencias-estado').textContent));
+    assert(await pg.isDisabled('#licencias-registrar'), 'todo registrado: «Registrar licencias» en gris');
+    await pg.click('#licencias-modificar'); await pg.click('#confirmar-si'); await pg.fill('#confirmar-escribir', 'MODIFICAR'); await pg.click('#confirmar-si'); await pg.waitForFunction(() => document.querySelectorAll('#licencias-estado').length && /Registradas 6/.test(document.querySelector('#licencias-estado').textContent));
     assert.strictEqual(w.peticiones.filter((p) => p.ruta.endsWith('/licencias') && p.metodo === 'PUT').length, 2); assert.strictEqual(w.entradas.size, 6);
     bien('«Registrar licencias» se puede repetir: otra llamada con la lista entera, sin duplicar nada');
     // sin recordatorios de copiar o imprimir: el panel no guarda ni deja en el portapapeles nada de los jugadores
