@@ -8,11 +8,13 @@
 
   // → [{ grupo, mesa (texto: el número dentro del grupo, el que usa el intermediario), numero (el número de mesa del Excel), izq: [id de pareja], dcha: [id de pareja], pendiente }]:
   // todas las mesas con dos parejas distintas, pendientes o ya jugadas (un descanso no tiene rival), en el orden de la web. Con ellas se leen los envíos aunque la mesa ya esté publicada.
-  function mesasDeJornada(emparejamientos) {
+  // El número de mesa que usan el intermediario y el Excel. SP: el del grupo (mesa_grupo). Parejas (tipo 'parejas'): el global, porque la mesa de un grupo B sigue la numeración de las del A.
+  const mesaDe = (m, tipo) => (tipo === 'parejas' ? m.mesa : Number.isInteger(m.mesa_grupo) ? m.mesa_grupo : m.mesa);
+  function mesasDeJornada(emparejamientos, tipo) {
     const out = [], vistas = new Set();
     for (const m of Array.isArray(emparejamientos) ? emparejamientos : []) {
       if (!m || typeof m.grupo !== 'string' || !/^[A-Z0-9]{1,4}$/.test(m.grupo) || !ESTADOS.includes(m.estado)) continue;
-      const n = Number.isInteger(m.mesa_grupo) ? m.mesa_grupo : m.mesa;
+      const n = mesaDe(m, tipo);
       if (!Number.isInteger(n) || n < 1 || n > MAX_MESA) continue;
       const izq = ladoDe(m.izq), dcha = ladoDe(m.dcha);
       if (!izq.length || !dcha.length || izq.some((i) => dcha.includes(i))) continue;
@@ -24,7 +26,7 @@
     return out;
   }
   // Las pendientes, sin más: lo que recibe un jugador para enviar su resultado.
-  const mesasPendientes = (emparejamientos) => mesasDeJornada(emparejamientos).filter((m) => m.pendiente).map(({ grupo, mesa, izq, dcha }) => ({ grupo, mesa, izq, dcha }));
+  const mesasPendientes = (emparejamientos, tipo) => mesasDeJornada(emparejamientos, tipo).filter((m) => m.pendiente).map(({ grupo, mesa, izq, dcha }) => ({ grupo, mesa, izq, dcha }));
 
   /* El cuerpo de PUT /j/{j}/mesas: { grupos: { A: { '1': { i: [sello…], d: [sello…] } } } }. Solo las mesas pendientes, y solo las que tienen algún jugador identificado en cada lado.
      sellosDe: { '<id de pareja>': [sello…] } (los jugadores con código de persona de esa pareja). → { grupos, n, sinJugadores: [{ grupo, mesa, lados }], repetidos: [{ grupo, mesa }] }
@@ -45,6 +47,6 @@
     return { grupos, n, sinJugadores, repetidos };
   }
 
-  const API = { mesasDeJornada, mesasPendientes, listaParaWorker };
+  const API = { mesaDe, mesasDeJornada, mesasPendientes, listaParaWorker };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Jornada = API;
 })(typeof window !== 'undefined' ? window : globalThis);

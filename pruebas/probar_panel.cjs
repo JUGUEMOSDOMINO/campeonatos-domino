@@ -51,14 +51,14 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   {
     const r = await abrir(b);
     await r.pg.waitForSelector('#campeonato option[value="' + T + '"]', { state: 'attached' });
-    assert.deepStrictEqual(await r.pg.$$eval('#campeonato option', (o) => o.map((x) => x.value).filter(Boolean)), [T], 'solo los de tipo sp');
+    assert.deepStrictEqual(await r.pg.$$eval('#campeonato option', (o) => o.map((x) => x.value).filter(Boolean)), [T, Z.OTRO], 'los SP y las parejas en juego; las parejas terminadas no');
     await r.cerrar();
     const q = await abrir(b, { envios: null });
     await elegir(q.pg); await q.pg.waitForSelector('#campeonato-estado:has-text("todavía no están abiertos")');
     assert(await q.pg.locator('#campeonato-estado a[href^="publicar.html"]').count() === 1, 'enlace a publicar.html');
     assert.strictEqual(await q.pg.locator('#paso-licencias:visible').count(), 0, 'sin K_env no hay licencias');
     assert.strictEqual(q.w.peticiones.length, 0, 'ni una petición al Worker');
-    bien('solo se pueden elegir campeonatos de tipo sp; sin envios.json «todavía no están abiertos», con enlace a publicar.html, y no se pide nada al Worker');
+    bien('solo se pueden elegir los SP y las parejas en juego (no las terminadas ni otros tipos); sin envios.json «todavía no están abiertos», con enlace a publicar.html, y no se pide nada al Worker');
     await q.cerrar();
     for (const malo of [{ version: 1, k_env: 'corta' }, { version: 2, k_env: kEnv.toString('base64url') }, []]) {
       const m = await abrir(b, { envios: malo }); await elegir(m.pg); await m.pg.waitForSelector('#campeonato-estado:has-text("todavía no están abiertos")'); assert.strictEqual(m.w.peticiones.length, 0); await m.cerrar();

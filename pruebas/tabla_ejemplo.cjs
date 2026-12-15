@@ -30,7 +30,7 @@ function plantilla(o = {}) {
   const res = [];
   E.RES.slice(0, rondas).forEach((r, k) => r.forEach(([w, l, ws, ls], m) => {
     if (descanso && k === 1 && w === 11) { res.push([2, '', w, '', '', ''], [2, '', l, '', '', '']); return; }
-    const medias = aMedias && k === rondas - 1 && m >= 4;
+    const medias = aMedias !== false && aMedias !== 0 || aMedias === 0 ? k === rondas - 1 && m >= (aMedias === true ? 4 : aMedias) : false;   // aMedias: true = desde la mesa 5; un número = desde esa mesa (0: toda la última ronda sin tantos)
     res.push([k + 1, m + 1, w, medias ? '' : ws, l, medias ? '' : ls]);
   }));
   const pareja = (n) => [n, LIC(n, 0), nombre(n, 0), LIC(n, 1), nombre(n, 1), ...(puestos ? [puestos[n]] : [])];

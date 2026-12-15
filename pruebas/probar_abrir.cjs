@@ -1,4 +1,4 @@
-// F3.3 · el paso 9 de publicar.html: «Abrir los envíos de este campeonato» (solo tipo sp). Crea datos/<id>/envios.json (K_env) una vez, cifrado, y no pisa nunca uno que ya existe. GitHub SIMULADO. Todo inventado.
+// F3.3 · el paso 9 de publicar.html: «Abrir los envíos de este campeonato» (sp y parejas en juego). Crea datos/<id>/envios.json (K_env) una vez, cifrado, y no pisa nunca uno que ya existe. GitHub SIMULADO. Todo inventado.
 // Uso: node pruebas/probar_abrir.cjs [url-base, por defecto http://localhost:8765]
 const assert = require('assert');
 const { chromium } = require('playwright');
@@ -20,7 +20,7 @@ const RUTA = 'datos/sp-ejemplo/envios.json';
 
   assert.deepStrictEqual(await pg.$$eval('section.paso > h2', (l) => l.map((x) => x.textContent).slice(-1)), ['9. Envíos de los jugadores'], 'es el paso 9');
   await pg.waitForSelector('#envios-campeonato option[value="sp-ejemplo"]', { state: 'attached' });
-  assert.deepStrictEqual(await pg.$$eval('#envios-campeonato option', (o) => o.map((x) => x.value).filter(Boolean)).then((l) => l.sort()), ['sp-ejemplo', 'sp-ejemplo-anterior'].filter((x) => api.json('web', 'datos/indice.json').torneos.some((y) => y.id === x)).sort(), 'solo los de tipo sp');
+  assert.deepStrictEqual(await pg.$$eval('#envios-campeonato option', (o) => o.map((x) => x.value).filter(Boolean)).then((l) => l.sort()), ['sp-ejemplo', 'sp-ejemplo-anterior', 'parejas-ejemplo-2026-11-14'].filter((x) => api.json('web', 'datos/indice.json').torneos.some((y) => y.id === x)).sort(), 'los sp y las parejas en juego');
   assert.strictEqual(await pg.locator('#envios-enlace[href="envios.html"]').count(), 1, 'enlace a envios.html');
   bien('paso 9: solo se pueden elegir campeonatos de tipo sp y enlaza a envios.html');
 

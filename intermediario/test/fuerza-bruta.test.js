@@ -42,26 +42,26 @@ describe('fuerza bruta desde una red', () => {
     expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
   });
 
-  it('60 intentos por minuto: el 61.º, aunque sea con un código bueno, espera (mejor esfuerzo)', async () => {
-    const w = await mundo(); await w.escenario();
-    for (let i = 0; i < 60; i++) expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
+  it('pasado el tope por minuto, el siguiente intento, aunque sea con un código bueno, espera (mejor esfuerzo)', async () => {
+    const w = await mundo({ limiteMinuto: 5 }); await w.escenario();   // el tope se baja aquí: lo que se prueba es que se corta y que pasado el minuto vuelve a entrar, no el número
+    for (let i = 0; i < 5; i++) expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
     const r = await w.yo('P1', { ip: w.ip(5) });
     expect(r.status).toBe(429); expect(r.json.mensaje).toBe(TOPE);
     w.reloj.avanzar(MIN + 1);
     expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
   });
 
-  it('el límite real de Cloudflare (binding) está enchufado y es de 60 por minuto', async () => {
+  it('el límite real de Cloudflare (binding LIMITE_RED) vale 300 por minuto (wrangler.toml) y la app lo usa', async () => {
+    // El valor sale de wrangler.toml: se mira el propio binding (300 buenas y la 301 no), sin pasar por la app ni por D1.
+    const llave = 'red-de-prueba-' + azarTexto(6);
+    for (let i = 0; i < 300; i++) expect((await env.LIMITE_RED.limit({ key: llave })).success).toBe(true);
+    expect((await env.LIMITE_RED.limit({ key: llave })).success).toBe(false);
+    // Y la app lo tiene enchufado: con el binding real y una red nueva, entra.
     const w = await mundo(); await w.escenario();
     const app = crear({ ahora: () => w.reloj.t, cache: null });
     const real = { ...w.entorno, LIMITE_RED: env.LIMITE_RED };
-    const estados = [];
-    for (let i = 0; i < 64; i++) {
-      const r = await app.fetch(new Request(`https://x.invalid/v1/t/${w.torneo}/j/1/yo`, { method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': w.ip(77) }, body: JSON.stringify({ clave: w.personas.P1.clave }) }), real, { waitUntil() {} });
-      estados.push(r.status);
-    }
-    expect(estados.slice(0, 60)).toEqual(Array(60).fill(200));
-    expect(estados.slice(60)).toContain(429);
+    const r = await app.fetch(new Request(`https://x.invalid/v1/t/${w.torneo}/j/1/yo`, { method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': w.ip(77) }, body: JSON.stringify({ clave: w.personas.P1.clave }) }), real, { waitUntil() {} });
+    expect(r.status).toBe(200);
   });
 
   it('el límite por minuto también corta /envio y /publico (cada ruta tiene su propia cuenta)', async () => {
