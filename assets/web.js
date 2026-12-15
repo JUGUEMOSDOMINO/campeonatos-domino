@@ -243,7 +243,9 @@
         btnLibro.textContent = libro.hidden ? TXT_VER_LIBRO : '- Ocultar libro';
   }
 }, TXT_VER_LIBRO);
-    lista.after(btnLibro, libro);
+   const bannerCal = $('.banner-cal');
+lista.after(bannerCal, btnLibro, libro);
+
  }
   /* ---------- buscador de jugador ---------- */
   // La búsqueda (nombres sin tildes, a medias, con erratas; licencias) es la de assets/buscar.js, la misma que usa el ranking.
