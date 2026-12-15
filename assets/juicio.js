@@ -8,7 +8,7 @@
 
    juzgar({ k, t, j, mesa, envios, mesas }) → Promise de
      { grupo, mesa, veredicto, casos, avisos, envios, grupos, sinEnviar, servidorDifiere }
-   - k: las claves de Envios.claves(K_env). t: campeonato. j: jornada (1 a 99).
+   - k: las claves de Envios.claves(K_env). t: campeonato. j: jornada (1 a 99). tipo: 'parejas' si cada encuentro es una sola partida (resultado «P|izq-dcha»); sin él, el SP.
    - mesa: { grupo, mesa, i: [sello…], d: [sello…] }: la lista de la jornada (un sello por jugador, 1 o 2 por lado). El lado de cada jugador sale de aquí, no del servidor.
    - envios: la lista de envíos de la jornada tal como la da el Worker ({ grupo, mesa, lado, sello, version, estado, motivo, sobre, marca… }); se quedan los de esta mesa.
    - mesas: opcional, [{ grupo, mesa }] de la jornada: sirve para decir de qué mesa es un sobre que no es de esta.
@@ -33,18 +33,22 @@
   const MAL = (txt) => { throw new TypeError(txt); };
 
   // El mismo resultado visto desde el otro lado: cambian las partidas y los tantos de sitio. «No se ha jugado» es igual para los dos.
-  const espejo = (r) => { const m = /^J\|(\d)-(\d)\|(\d+)-(\d+)$/.exec(r); return m ? `J|${m[2]}-${m[1]}|${m[4]}-${m[3]}` : r; };
+  const espejo = (r) => {
+    const p = /^P\|(\d+)-(\d+)$/.exec(r);   // una partida (parejas)
+    if (p) return `P|${p[2]}-${p[1]}`;
+    const m = /^J\|(\d)-(\d)\|(\d+)-(\d+)$/.exec(r); return m ? `J|${m[2]}-${m[1]}|${m[4]}-${m[3]}` : r;
+  };
 
   // Solo para explicar por qué un sobre no abre; jamás para aceptar un resultado. Texto del sobre sin su relleno, o null si no descifra con ese AAD.
   const bytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
   async function descifrar(k, s, aad) {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(await raiz.crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(s.iv), additionalData: new TextEncoder().encode(aad) }, k.aes, bytes(s.ct))).replace(/ +$/, ''); } catch (e) { return null; }
   }
-  async function problemaDe(k, e, t, j, grupo, mesa, mesas) {
+  async function problemaDe(k, e, t, j, grupo, mesa, mesas, tipo) {
     const claro = await descifrar(k, e.sobre, `${t}|${j}|${grupo}|${mesa}|${e.sello}`);
     if (claro !== null) {
-      if (E.leerResultado(claro)) return { problema: 'marca_de_otro_resultado' };   // se abre y es un resultado que vale, pero la marca es de otro
-      return { problema: /^J\|(2-0|2-1|1-2|0-2)\|\d{1,4}-\d{1,4}$/.test(claro) ? 'tantos_fuera_de_cota' : 'envio_ilegible' };
+      if (E.leerResultado(claro, tipo)) return { problema: 'marca_de_otro_resultado' };   // se abre y es un resultado que vale, pero la marca es de otro
+      return { problema: (tipo === 'parejas' ? /^P\|\d{1,4}-\d{1,4}$/ : /^J\|(2-0|2-1|1-2|0-2)\|\d{1,4}-\d{1,4}$/).test(claro) ? 'tantos_fuera_de_cota' : 'envio_ilegible' };
     }
     for (const m of mesas) {
       if (m.grupo === grupo && String(m.mesa) === mesa) continue;
@@ -70,7 +74,7 @@
 
   async function juzgar(entrada) {
     comprobar(entrada || MAL('Falta lo que juzgar'));
-    const { k, t, j, mesa, envios } = entrada, mesas = entrada.mesas || [];
+    const { k, t, j, mesa, envios } = entrada, mesas = entrada.mesas || [], tipo = entrada.tipo === 'parejas' ? 'parejas' : undefined;   // tipo: 'parejas' = una partida por encuentro; sin él, el SP
     const ladoDe = new Map([...mesa.i.map((s) => [s, 'i']), ...mesa.d.map((s) => [s, 'd'])]);
     // Los envíos de esta mesa; de un mismo jugador, el de la versión más alta.
     const suyos = new Map();
@@ -82,10 +86,10 @@
       const lado = ladoDe.get(e.sello) || null;
       if (anterior) avisos.add('envios_anteriores');
       else if (!lado) { avisos.add('jugador_fuera_de_la_lista'); continue; }
-      const abierto = await E.abrir(k, e.sobre, e.marca, t, j, e.grupo, e.mesa, e.sello);   // lo único que da un resultado por bueno
-      const fila = { sello: e.sello, lado, ladoServidor: e.lado === 'i' || e.lado === 'd' ? e.lado : null, resultado: abierto, lectura: abierto ? E.leerResultado(abierto) : null, problema: null, delegado: e.delegado === 1 || e.delegado === true, anterior,
+      const abierto = await E.abrir(k, e.sobre, e.marca, t, j, e.grupo, e.mesa, e.sello, tipo);   // lo único que da un resultado por bueno
+      const fila = { sello: e.sello, lado, ladoServidor: e.lado === 'i' || e.lado === 'd' ? e.lado : null, resultado: abierto, lectura: abierto ? E.leerResultado(abierto, tipo) : null, problema: null, delegado: e.delegado === 1 || e.delegado === true, anterior,
         servidor: { estado: e.estado ?? null, motivo: e.motivo ?? null } };
-      if (!abierto) Object.assign(fila, await problemaDe(k, e, t, j, e.grupo, e.mesa, mesas));
+      if (!abierto) Object.assign(fila, await problemaDe(k, e, t, j, e.grupo, e.mesa, mesas, tipo));
       if (!anterior && lado && fila.ladoServidor && fila.ladoServidor !== lado) avisos.add('lado_distinto_del_servidor');
       filas.push(fila);
       if (!anterior && lado) contados.push(fila);

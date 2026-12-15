@@ -46,16 +46,22 @@
     ocupado = true; aplicarOcupado();
     try { return await fn(); } finally { if (turno === mio) { ocupado = false; aplicarOcupado(); } }
   }
-  const mensaje = (txt, malo) => { const e = $('#jornada-mensaje'); e.textContent = txt || ''; e.classList.toggle('malo', !!malo); };
+  // Parejas: cada encuentro es una partida, y se dice «partida» (nunca «jornada» ni «ronda»). El SP sigue con «jornada».
+  const u = (t) => (tipoP() === 'parejas' ? String(t).replace(/\bjornada(s?)\b/g, 'partida$1').replace(/\bJornada(s?)\b/g, 'Partida$1') : t);
+  const confirmar = (txt, ...resto) => ctx.confirmar(u(txt), ...resto);
+  const mensaje = (txt, malo) => { const e = $('#jornada-mensaje'); e.textContent = u(txt || ''); e.classList.toggle('malo', !!malo); };
 
   const jugadorDe = (sello) => (ctx.modelo().jugadores || []).find((x) => x.sello === sello);
   const quienEs = (sello) => { const jg = jugadorDe(sello); return jg ? `${jg.nombre || 'Jugador ' + jg.puesto} (${jg.corto})` : 'Un jugador'; };   // lo mismo que se enseña de cada envío
   const horaDe = (ms) => (Number.isFinite(ms) ? 'el ' + new Date(ms).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'sin hora');
-  function leible(res, mesa) {                     // «Ríos-Lara gana 2-1 en partidas (640-590 en tantos)» o «No se ha jugado»
-    const lec = res ? raiz.Envios.leerResultado(res) : null;
+  // 'parejas' si el campeonato es de parejas (cada encuentro es una sola partida, resultado «P|izq-dcha»); undefined en el SP.
+  const tipoP = () => (ctx && ctx.actual && ctx.actual.torneo && ctx.actual.torneo.tipo === 'parejas' ? 'parejas' : undefined);
+  function leible(res, mesa) {                     // SP: «Ríos-Lara gana 2-1 en partidas (640-590 en tantos)». Parejas: «Pareja 12 gana 300-287» o «… gana 278-260 · por tiempo». Y «No se ha jugado»
+    const lec = res ? raiz.Envios.leerResultado(res, tipoP()) : null;
     if (!lec) return 'ilegible';
     if (lec.noJugada) return 'No se ha jugado';
     const corto = (ids) => ids.map((i) => (((ctx.modelo().parejas || []).find((p) => p.id === i) || {}).corto) || 'Pareja ' + i).join(' / ');
+    if (lec.tantos && lec.gana !== undefined) return `${corto(lec.gana === 0 ? mesa.izq : mesa.dcha)} gana ${Math.max(...lec.tantos)}-${Math.min(...lec.tantos)}${lec.porTiempo ? ' · por tiempo' : ''}`;
     const gana = lec.partidas[0] === 2 ? mesa.izq : mesa.dcha;
     return `${corto(gana)} gana ${lec.partidas[0]}-${lec.partidas[1]} en partidas (${lec.tantos[0]}-${lec.tantos[1]} en tantos)`;
   }
@@ -68,8 +74,8 @@
     let doc;
     try { doc = await ctx.det.leer(`${ctx.det.base}/${ctx.t}/jornada_${pad(j)}.json`, true); } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(`No encuentro la jornada ${j} publicada en la web.`, true); } return; }
     try {
-      const r = await ctx.cliente.envios(j), mm = raiz.Jornada.mesasDeJornada(doc.emparejamientos);
-      const { filas: f } = await raiz.Revision.leer({ k: await raiz.Envios.claves(ctx.kEnv), t: ctx.t, j, mesas: mm, sellosDe: ctx.modelo().alcances.parejas, envios: r.envios, reclamaciones: r.reclamaciones });
+      const r = await ctx.cliente.envios(j), mm = raiz.Jornada.mesasDeJornada(doc.emparejamientos, tipoP());
+      const { filas: f } = await raiz.Revision.leer({ k: await raiz.Envios.claves(ctx.kEnv), t: ctx.t, j, mesas: mm, sellosDe: ctx.modelo().alcances.parejas, envios: r.envios, reclamaciones: r.reclamaciones, tipo: tipoP() });
       if (mia !== ronda) return;
       mesas = mm; filas = f; envioW = r.jornada; sinLeer = false;
     } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(e && e.message ? e.message : 'No he podido leer los envíos.', true); } return; }
@@ -78,21 +84,34 @@
 
   /* ---------- pintar ---------- */
   function pintar() {
-    const hay = !sinLeer, previa = soloLectura ? `Jornada ${j}, anterior (solo lectura). ` : '';
-    $('#jornada-estado').textContent = !hay ? previa : envioW === 'sin_abrir' ? previa + (soloLectura ? `Los envíos de esta jornada no se abrieron: no hay envíos que ver.` : `Los envíos de la jornada ${j} todavía no están abiertos.`)
-      : envioW === 'cerrada' ? previa + `La jornada ${j} está cerrada: los jugadores ya no pueden enviar.` : previa + `Los envíos de la jornada ${j} están abiertos.`;
+    const hay = !sinLeer, parejas = tipoP() === 'parejas', previa = soloLectura ? `Jornada ${j}, anterior (solo lectura). ` : '';
+    $('#jornada-estado').textContent = u(!hay ? previa : envioW === 'sin_abrir' ? previa + (soloLectura ? `Los envíos de esta jornada no se abrieron: no hay envíos que ver.` : `Los envíos de la jornada ${j} todavía no están abiertos.`)
+      : envioW === 'cerrada' ? previa + (parejas ? `Los envíos de la jornada ${j} están cerrados: los jugadores ya no pueden enviar.` : `La jornada ${j} está cerrada: los jugadores ya no pueden enviar.`) : previa + `Los envíos de la jornada ${j} están abiertos.`);
     const abrir = $('#jornada-abrir'), cerrar = $('#jornada-cerrar');
-    abrir.hidden = soloLectura || !hay || envioW === 'cerrada'; abrir.textContent = envioW === 'abierta' ? 'Actualizar la lista de mesas' : `Abrir los envíos de la jornada ${j}`;
-    cerrar.hidden = soloLectura || !hay || envioW === 'sin_abrir'; cerrar.textContent = envioW === 'cerrada' ? 'Reabrir los envíos' : 'Cerrar la jornada';
+    abrir.hidden = soloLectura || !hay || envioW === 'cerrada'; abrir.textContent = u(envioW === 'abierta' ? 'Actualizar la lista de mesas' : `Abrir los envíos de la jornada ${j}`);
+    cerrar.hidden = soloLectura || !hay || envioW === 'sin_abrir'; cerrar.textContent = parejas ? (envioW === 'cerrada' ? `Reabrir los envíos de la partida ${j}` : `Cerrar los envíos de la partida ${j}`) : envioW === 'cerrada' ? 'Reabrir los envíos' : 'Cerrar la jornada';
     $('#jornada-cerrar-campeonato').hidden = soloLectura || !hay || envioW !== 'cerrada' || !cierrePendiente || cierrePendiente.t !== ctx.t || cierrePendiente.j !== j;
     $('#jornada-leer').hidden = !hay || (soloLectura && envioW === 'sin_abrir');
     const coinciden = filas.filter((f) => f.estado === 'coinciden' && !delegada(f) && !dejadas.has(clave(f)));
     const todas = $('#aceptar-coinciden'); todas.hidden = soloLectura || !coinciden.length; todas.textContent = `Aceptar todas las que coinciden (${coinciden.length})`;
-    poner($('#mesas-lista'), hay && !(soloLectura && envioW === 'sin_abrir') ? filas.map(tarjeta) : null);
+    // Parejas: «solo las que acabaron por tiempo» (la ganadora por debajo de 300) para comprobarlas con las actas.
+    const tiempo = parejas ? filas.filter(porTiempo) : [], soloT = parejas && $('#solo-tiempo').checked;
+    if (parejas) $('label[for=solo-tiempo]').textContent = `Ver solo las que han acabado por tiempo (${tiempo.length})`;
+    poner($('#mesas-lista'), hay && !(soloLectura && envioW === 'sin_abrir') ? (soloT ? tiempo : filas).map(tarjeta) : null);
     pintarExcel();
     aplicarOcupado();
   }
   const clave = (f) => `${f.mesa.grupo}|${f.mesa.mesa}`;
+  // ¿acabó por tiempo? Lo escrito a mano, o el resultado de la mesa, o cualquiera de los envíos que se leen (la ganadora no llegó a 300).
+  const porTiempo = (f) => {
+    const r = mio()[clave(f)] || f.resultado, l = r && raiz.Envios.leerResultado(r, 'parejas');
+    return !!(l && l.porTiempo) || !!(f.juicio && f.juicio.envios.some((e) => e.lectura && e.lectura.porTiempo));
+  };
+  // Aviso suave (nunca bloquea): acabó por tiempo y la ganadora no llega a Envios.AVISO_TIEMPO_BAJO. Mira lo mismo que porTiempo: lo escrito a mano, el resultado de la mesa y cada envío.
+  const tiempoBajo = (f) => {
+    const bajo = (r) => { const l = r && raiz.Envios.leerResultado(r, 'parejas'); return !!(l && l.porTiempo && Math.max(...l.tantos) < raiz.Envios.AVISO_TIEMPO_BAJO); };
+    return bajo(mio()[clave(f)] || f.resultado) || !!(f.juicio && f.juicio.envios.some((e) => bajo(e.resultado)));
+  };
   function tarjeta(f) {
     const manual = mio()[clave(f)], pareja = (ids) => ids.map((i) => (((ctx.modelo().parejas || []).find((p) => p.id === i) || {}).corto) || 'Pareja ' + i).join(' / ');
     const acciones = [], cambio = !manual && raiz.Revision.cambiada(f, vistosDe(j));
@@ -128,6 +147,7 @@
     if (dejadas.has(clave(f)) && !soloLectura) acciones.push(boton('Volver a mirarla', () => { dejadas.delete(clave(f)); pintar(); }));
     const avisos = f.juicio ? f.juicio.avisos.map((a) => el('p', { class: a === 'misma_pareja_delegada' ? 'nota malo aviso-delegado' : 'nota' }, AVISOS[a])) : [];
     const reclamadas = reclamacionesDe(f);
+    if (tipoP() === 'parejas' && tiempoBajo(f)) avisos.push(el('p', { class: 'nota aviso-tiempo-bajo' }, `Acabó por tiempo y la pareja ganadora está por debajo de ${raiz.Envios.AVISO_TIEMPO_BAJO} tantos. Comprueba el acta. Es solo un aviso: puedes aceptarla igualmente.`));
     if (cambio) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoCambio(f)));
     else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
     return el('article', { class: 'mesa-card estado-' + f.estado, 'data-mesa': clave(f) },
@@ -191,31 +211,37 @@
   function formularioMio(f) {
     const hueco = $(`.mesa-card[data-mesa="${clave(f)}"] .mio-hueco`);
     for (const x of raiz.document.querySelectorAll('.mio-form')) x.remove();
-    const sel = el('select', { id: 'mio-partidas', class: 'campo-panel', 'aria-label': 'Partidas' }, PARTIDAS.map((p) => el('option', { value: p }, `${p} en partidas (pareja de la izquierda primero)`)), el('option', { value: 'NO-JUGADA' }, 'No se ha jugado'));
-    const izq = el('input', { type: 'number', id: 'mio-izq', class: 'campo-panel', min: 0, max: 899, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la izquierda' });
-    const dcha = el('input', { type: 'number', id: 'mio-dcha', class: 'campo-panel', min: 0, max: 899, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la derecha' });
+    const parejas = tipoP() === 'parejas', tope = parejas ? 300 : 899;
+    const sel = el('select', { id: 'mio-partidas', class: 'campo-panel', 'aria-label': parejas ? 'Resultado de la partida' : 'Partidas' },
+      parejas ? [el('option', { value: 'P' }, 'Se ha jugado (tantos de la pareja de la izquierda primero)')] : PARTIDAS.map((p) => el('option', { value: p }, `${p} en partidas (pareja de la izquierda primero)`)), el('option', { value: 'NO-JUGADA' }, 'No se ha jugado'));
+    const izq = el('input', { type: 'number', id: 'mio-izq', class: 'campo-panel', min: 0, max: tope, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la izquierda' });
+    const dcha = el('input', { type: 'number', id: 'mio-dcha', class: 'campo-panel', min: 0, max: tope, inputmode: 'numeric', 'aria-label': 'Tantos de la pareja de la derecha' });
     const tantos = el('div', { class: 'mio-tantos' }, el('label', { for: 'mio-izq' }, 'Tantos de la izquierda'), izq, el('label', { for: 'mio-dcha' }, 'Tantos de la derecha'), dcha);
     sel.addEventListener('change', () => { tantos.hidden = sel.value === 'NO-JUGADA'; });
     const guardar = el('button', { type: 'button', id: 'mio-guardar', class: 'boton principal chico' }, 'Guardar mi resultado');
     guardar.addEventListener('click', () => trabajar(async () => {
-      const res = sel.value === 'NO-JUGADA' ? 'NO-JUGADA' : raiz.Envios.resultado(sel.value, izq.value === '' ? NaN : +izq.value, dcha.value === '' ? NaN : +dcha.value);
-      if (!res) return mensaje(raiz.Envios.TEXTO_TANTOS, true);
+      const a = izq.value === '' ? NaN : +izq.value, b = dcha.value === '' ? NaN : +dcha.value;
+      const res = sel.value === 'NO-JUGADA' ? 'NO-JUGADA' : parejas ? raiz.Envios.resultadoPartida(a, b) : raiz.Envios.resultado(sel.value, a, b);
+      if (!res) return mensaje(parejas ? raiz.Envios.TEXTO_TANTOS_PARTIDA : raiz.Envios.TEXTO_TANTOS, true);
       const hay = f.juicio ? f.juicio.envios.filter((e) => !e.anterior && e.lado).length : 0;
-      const si = await ctx.confirmar(`Vas a escribir tú el resultado de esta mesa: ${leible(res, f.mesa)}.${hay ? ` Los ${hay} envíos de los jugadores se descartan (verán «Lo ha corregido la mesa de control»).` : ''} El resultado va al bloque para pegar en el Excel.`, '', 'Sí, escribirlo');
-      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res), (plan) => { mioDe(plan.j)[clave(f)] = res; });
+      const si = await confirmar(`Vas a escribir tú el resultado de esta mesa: ${leible(res, f.mesa)}.${hay ? ` Los ${hay} envíos de los jugadores se descartan (verán «Lo ha corregido la mesa de control»).` : ''} El resultado va al bloque para pegar en el Excel.`, '', 'Sí, escribirlo');
+      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res, tipoP()), (plan) => { mioDe(plan.j)[clave(f)] = res; });
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     hueco.append(el('div', { class: 'mio-form' }, el('label', { for: 'mio-partidas' }, 'Resultado de la mesa'), sel, tantos, el('div', { class: 'acciones' }, guardar, el('button', { type: 'button', class: 'boton sec chico', onclick: () => hueco.replaceChildren() }, 'Cancelar'))));
   }
 
   /* ---------- el bloque para la hoja P.k ---------- */
   function pintarExcel() {
-    const b = raiz.Revision.bloque(filas, mio(), vistosDe(j));
+    const b = raiz.Revision.bloque(filas, mio(), vistosDe(j), tipoP());
     $('#paso-excel').hidden = false;
-    $('#excel-intro').textContent = `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda B de la primera fila libre. Cada línea es una mesa: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
+    const parejas = tipoP() === 'parejas';
+    $('#excel-intro').textContent = parejas
+      ? `${raiz.Revision.instruccionPartida(j)} Cada línea es un acta, ordenada por mesa (el grupo A y el B juntos): mesa, tantos de la pareja de la izquierda y tantos de la pareja de la derecha, en las columnas B, C y D bajo los títulos de la fila 6. No hace falta marcar «por tiempo»: el programa lo detecta.`
+      : `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda B de la primera fila libre. Cada línea es una mesa: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
     const bloque = $('#excel-bloque'); bloque.textContent = b.texto; bloque.hidden = !b.texto; $('#excel-copiar').hidden = !b.texto;
-    $('#excel-vacio').hidden = !!b.texto; $('#excel-vacio').textContent = 'Todavía no hay resultados aceptados ni escritos a mano en esta jornada.';
-    poner($('#excel-notas'), b.noDisputados.map((m) => el('p', { class: 'nota' }, `Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H (grupo ${m.grupo}, mesa ${m.numero}).`)),
-      b.sinResultado ? el('p', { class: 'nota' }, `${b.sinResultado === 1 ? 'Falta 1 mesa' : `Faltan ${b.sinResultado} mesas`} por tener resultado aceptado.`) : null);
+    $('#excel-vacio').hidden = !!b.texto; $('#excel-vacio').textContent = u('Todavía no hay resultados aceptados ni escritos a mano en esta jornada.');
+    poner($('#excel-notas'), b.noDisputados.map((m) => el('p', { class: 'nota' }, parejas ? `La mesa ${m.numero} (grupo ${m.grupo}) no se ha jugado: no lleva línea.` : `Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H (grupo ${m.grupo}, mesa ${m.numero}).`)),
+      b.sinResultado ? el('p', { class: 'nota' }, `${b.sinResultado === 1 ? 'Falta 1 mesa' : `Faltan ${b.sinResultado} mesas`} por tener resultado aceptado${parejas && b.sinAceptar.length ? ': ' + b.sinAceptar.map((m) => m.numero).join(', ') + '. Complétala' + (b.sinAceptar.length === 1 ? '' : 's') + ' desde las actas' : ''}.`) : null);
   }
 
   /* ---------- abrir, actualizar, cerrar, reabrir ---------- */
@@ -237,19 +263,19 @@
     const jj = j;
     if (anterior(jj)) return mensaje('Esa jornada es anterior: solo se puede mirar. No se ha cambiado nada.', true);
     const cerrada = envioW === 'cerrada';
-    if (!cerrada && !(await ctx.confirmar(`Al cerrar la jornada ${jj}, los jugadores no podrán enviar ni cambiar su resultado. Puedes reabrirla cuando quieras.`, '', 'Sí, cerrar la jornada'))) return;
+    if (!cerrada && tipoP() !== 'parejas' && !(await confirmar(`Al cerrar la jornada ${jj}, los jugadores no podrán enviar ni cambiar su resultado. Puedes reabrirla cuando quieras.`, '', 'Sí, cerrar la jornada'))) return;
     let r;
     try { r = await ctx.cliente.cerrarJornada(jj, !cerrada); } catch (e) { return mensaje(e.message, true); }
     cierrePendiente = null;
     await cargar(false, jj);
-    if (cerrada) return mensaje(`Jornada ${jj} reabierta.${r && r.campeonato_reabierto ? ' El campeonato también se ha reabierto en el intermediario.' : ''}`);
-    mensaje(`Jornada ${jj} cerrada.`);
+    if (cerrada) return mensaje(`${tipoP() === 'parejas' ? `Envíos de la partida ${jj} reabiertos.` : `Jornada ${jj} reabierta.`}${r && r.campeonato_reabierto ? ' El campeonato también se ha reabierto en el intermediario.' : ''}`);
+    mensaje(tipoP() === 'parejas' ? `Envíos de la partida ${jj} cerrados.` : `Jornada ${jj} cerrada.`);
     if (esUltima(jj)) await ofrecerCierreDelCampeonato(jj);
   }
   // Lo que se cierra y lo que pasa después, en una sola pregunta (la del cierre a mano, la de CERRAR, sigue en #cierre-abrir).
   const preguntaCierre = (jj, n) => `${n ? `Era la última jornada del campeonato (la ${jj} de ${n}). ` : ''}¿Cierro también el campeonato en el intermediario? Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra por su cuenta lo que enviaron y sus códigos. La web y el ranking no se tocan. Si lo cierras sin querer, reabre una jornada antes de esos 60 días y el campeonato se reabre.`;
   async function ofrecerCierreDelCampeonato(jj) {
-    if (!(await ctx.confirmar(preguntaCierre(jj, ctx.actual.torneo.n_jornadas), '', 'Sí, cerrar el campeonato'))) return;
+    if (!(await confirmar(preguntaCierre(jj, ctx.actual.torneo.n_jornadas), '', 'Sí, cerrar el campeonato'))) return;
     await cerrarElCampeonato(jj);
   }
   // El segundo paso: el campeonato (el intermediario cierra con él todas sus jornadas). Si se corta, la jornada ya está cerrada y se puede terminar con el botón.
@@ -265,28 +291,63 @@
   async function terminarElCierre() {
     const p = cierrePendiente;
     if (!p || p.t !== ctx.t || p.j !== j || envioW !== 'cerrada' || anterior(j)) return;
-    if (!(await ctx.confirmar(preguntaCierre(j, ctx.actual.torneo.n_jornadas), '', 'Sí, cerrar el campeonato'))) return;
+    if (!(await confirmar(preguntaCierre(j, ctx.actual.torneo.n_jornadas), '', 'Sí, cerrar el campeonato'))) return;
     await cerrarElCampeonato(j);
   }
 
   /* ---------- cerrar el campeonato ---------- */
   async function cerrarCampeonato() {
-    if (!(await ctx.confirmar(`Vas a cerrar el campeonato en el intermediario. Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra solo los envíos y los códigos de este campeonato. La web y el ranking no se tocan.`, '', 'Sí, seguir'))) return;
-    if (!(await ctx.confirmar('Última comprobación: esto es lo que se hace al final del campeonato, no al final de una jornada. Si lo haces por error, reabre una jornada y el campeonato se reabre.', 'CERRAR', 'Sí, cerrar el campeonato'))) return;
+    if (!(await confirmar(`Vas a cerrar el campeonato en el intermediario. Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra solo los envíos y los códigos de este campeonato. La web y el ranking no se tocan.`, '', 'Sí, seguir'))) return;
+    if (!(await confirmar('Última comprobación: esto es lo que se hace al final del campeonato, no al final de una jornada. Si lo haces por error, reabre una jornada y el campeonato se reabre.', 'CERRAR', 'Sí, cerrar el campeonato'))) return;
     try { await ctx.cliente.cerrarCampeonato(true); } catch (e) { return ($('#cierre-estado').textContent = e.message); }
     cierrePendiente = null; pintar();
     $('#cierre-estado').textContent = 'El campeonato está cerrado en el intermediario.';
   }
 
+  // El selector de partida o jornada, con sus palabras (parejas: «Partida»), y lo que solo existe en parejas (abrir sola, solo por tiempo).
+  function pintarSelector(n) {
+    const sel = $('#jornada-num'), p = tipoP() === 'parejas', U = p ? 'Partida' : 'Jornada';
+    poner(sel, el('option', { value: String(n) }, `${U} ${n} (la actual)`), Array.from({ length: n - 1 }, (_, i) => n - 1 - i).map((k) => el('option', { value: String(k) }, `${U} ${k} (anterior, solo lectura)`)));
+    $('#t-jornada').textContent = `4. ${U}`; $('label[for=jornada-num]').textContent = U;
+    for (const id of ['#cierre-aviso', '#excel-intro']) { const e = $(id); e.dataset.orig = e.dataset.orig || e.textContent; if (id === '#cierre-aviso') e.textContent = u(e.dataset.orig); }
+    for (const id of ['#abrir-sola-caja', '#solo-tiempo-caja']) $(id).hidden = !p;
+  }
   function mostrar() {
-    const n = ctx.actual.jornada && ctx.actual.jornada.numero, sel = $('#jornada-num');
+    const n = ctx.actual.jornada && ctx.actual.jornada.numero;
     if (!Number.isInteger(n) || n < 1 || n > 99) { $('#paso-jornada').hidden = true; return; }
-    poner(sel, el('option', { value: String(n) }, `Jornada ${n} (la actual)`), Array.from({ length: n - 1 }, (_, i) => n - 1 - i).map((k) => el('option', { value: String(k) }, `Jornada ${k} (anterior, solo lectura)`)));
+    pintarSelector(n);
     for (const id of ['#paso-jornada', '#paso-cierre']) $(id).hidden = false;
     $('#cierre-estado').textContent = '';
     trabajar(() => cargar()).catch(() => {});
+    vigilar();
   }
-  function ocultar() { ronda++; turno++; ocupado = false; ctx = null; cierrePendiente = null; filas = []; mesas = []; for (const id of ['#paso-jornada', '#paso-excel', '#paso-cierre']) $(id).hidden = true; }
+  /* Parejas: cada 15 s se mira lo publicado (un archivo estático: actual.json, nunca el intermediario). Si la mesa de control ha publicado una partida más alta, el panel la pone en el selector y,
+     con «Abrir sola» marcada, manda su lista de mesas: no hay que esperar ni pulsar nada. Solo abre la nueva (nunca cierra ni toca la anterior) y solo si aún no estaba abierta. */
+  let vigilante = null;
+  function vigilar() {
+    raiz.clearTimeout(vigilante);
+    const c = ctx;
+    if (!c || tipoP() !== 'parejas') return;
+    vigilante = raiz.setTimeout(async () => {
+      try {
+        const n = await c.det.leer(`${c.det.base}/${c.t}/actual.json`, true), num = n && n.jornada && n.jornada.numero;
+        if (c === ctx && Number.isInteger(num) && num > c.actual.jornada.numero && num <= 99 && n.torneo && n.torneo.tipo === 'parejas') await partidaNueva(c, n, num);
+      } catch (e) { /* sin red: se vuelve a mirar */ }
+      if (c === ctx) vigilar();
+    }, 15000);
+  }
+  async function partidaNueva(c, n, num) {
+    await trabajar(async () => {
+      if (c !== ctx) return;
+      c.actual = n; pintarSelector(num);
+      await cargar(true, num);
+      if ($('#abrir-sola').checked && !sinLeer && envioW === 'sin_abrir' && mesas.some((m) => m.pendiente)) {
+        await abrirLista();
+        if (envioW === 'abierta') mensaje(`Abierta sola al publicarse la partida ${num}. ${$('#jornada-mensaje').textContent}`);
+      }
+    });
+  }
+  function ocultar() { raiz.clearTimeout(vigilante); ronda++; turno++; ocupado = false; ctx = null; cierrePendiente = null; filas = []; mesas = []; for (const id of ['#paso-jornada', '#paso-excel', '#paso-cierre']) $(id).hidden = true; }
 
   raiz.document.addEventListener('panel-campeonato', (ev) => { ctx = ev.detail; if (!ctx) return ocultar(); mostrar(); });
   raiz.document.addEventListener('DOMContentLoaded', () => {
@@ -301,6 +362,7 @@
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     $('#jornada-cerrar-campeonato').addEventListener('click', () => { trabajar(terminarElCierre).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)); });
     $('#cierre-abrir').addEventListener('click', () => { trabajar(cerrarCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido cerrar. Prueba otra vez.')); });
+    $('#solo-tiempo').addEventListener('change', () => pintar());
     $('#excel-copiar').addEventListener('click', async () => {
       try { await raiz.navigator.clipboard.writeText($('#excel-bloque').textContent); mensaje('Copiado. Pégalo en la hoja del Excel.'); } catch (e) { mensaje('Este navegador no me deja copiar. Selecciona el texto y cópialo a mano.', true); }
     });

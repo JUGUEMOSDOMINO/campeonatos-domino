@@ -10,7 +10,7 @@ const cif = (o) => ({ status: 200, contentType: 'application/json', body: JSON.s
 const tor = (id, nombre, tipo, estado) => ({ id, nombre, tipo, estado, temporada: '2026-27', n_jornadas: 14, jornada_actual: 3, n_participantes: 12 });
 const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
   tor('sp-uno', 'SP UNO DE PRUEBA', 'sp', 'en_juego'), tor('sp-dos', 'SP DOS DE PRUEBA', 'sp', 'en_juego'), tor('sp-viejo', 'SP VIEJO', 'sp', 'terminado'),
-  tor('sp-futuro', 'SP FUTURO', 'sp', 'proximo'), tor('parejas-uno', 'PAREJAS UNO', 'parejas', 'en_juego'), tor('indiv-uno', 'INDIVIDUAL UNO', 'individual', 'en_juego')] };
+  tor('sp-futuro', 'SP FUTURO', 'sp', 'proximo'), tor('parejas-uno', 'PAREJAS UNO', 'parejas', 'en_juego'), tor('parejas-dos', 'PAREJAS DOS', 'parejas', 'en_juego'), tor('indiv-uno', 'INDIVIDUAL UNO', 'individual', 'en_juego')] };
 (async () => {
   const b = await chromium.launch();
   // ---- panel ----
@@ -47,17 +47,21 @@ const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
     pg.on('pageerror', (e) => malos.push(e.message)); pg.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && malos.push(m.text()));
     await pg.route('**/datos/_prueba/indice.json*', (rt) => rt.fulfill(cif(INDICE)));
     await pg.route('**/datos/_prueba/**/actual.json*', (rt) => rt.fulfill({ status: 404, body: 'no' }));
+    // parejas: el botón solo sale si el campeonato tiene sus envíos abiertos (existe envios.json). parejas-dos los tiene; parejas-uno no.
+    await pg.route('**/datos/_prueba/parejas-dos/envios.json*', (rt) => rt.fulfill({ status: 200, body: 'x' }));
+    await pg.route('**/datos/_prueba/parejas-uno/envios.json*', (rt) => rt.fulfill({ status: 404, body: 'no' }));
     await pg.goto(`${base}/index.html?d=datos/_prueba`); await pg.waitForSelector('.tarjeta');
+    await pg.waitForFunction(() => document.querySelectorAll('#lista li .boton-enviar').length === 3);
     const botones = await pg.locator('#lista li .boton-enviar').evaluateAll((l) => l.map((e) => ({ href: e.getAttribute('href'), txt: e.textContent.trim(), titulo: e.closest('li').querySelector('h3').textContent, dentro: !!e.closest('a.tarjeta'), anidado: e.closest('a') !== e })));
-    assert.deepStrictEqual(botones.map((x) => x.titulo), ['SP UNO DE PRUEBA', 'SP DOS DE PRUEBA'], 'solo los SP en juego');
-    assert.deepStrictEqual(botones.map((x) => x.href), ['resultado.html?t=sp-uno&d=datos%2F_prueba', 'resultado.html?t=sp-dos&d=datos%2F_prueba']);
+    assert.deepStrictEqual(botones.map((x) => x.titulo), ['SP UNO DE PRUEBA', 'SP DOS DE PRUEBA', 'PAREJAS DOS'], 'los SP en juego y las parejas en juego con los envíos abiertos');
+    assert.deepStrictEqual(botones.map((x) => x.href), ['resultado.html?t=sp-uno&d=datos%2F_prueba', 'resultado.html?t=sp-dos&d=datos%2F_prueba', 'resultado.html?t=parejas-dos&d=datos%2F_prueba']);
     assert(botones.every((x) => x.txt === 'Enviar resultado' && !x.dentro && !x.anidado), 'sin enlaces anidados');
-    assert.strictEqual(await pg.locator('.tarjeta').count(), 6, 'las tarjetas siguen igual');
+    assert.strictEqual(await pg.locator('.tarjeta').count(), 7, 'las tarjetas siguen igual');
     assert.strictEqual(await pg.locator('a.tarjeta a, a a').count(), 0);
     assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'desborda a ' + ancho);
     assert.strictEqual(await pg.evaluate(() => document.querySelectorAll('#lista [style]').length), 0);
     assert.deepStrictEqual(malos, []);
-    bien(`portada a ${ancho} px: «Enviar resultado» solo en los SP en juego, fuera del enlace de la tarjeta, sin desbordar`);
+    bien(`portada a ${ancho} px: «Enviar resultado» en los SP en juego y en las parejas en juego con envíos abiertos (no en las que no los tienen), fuera del enlace de la tarjeta, sin desbordar`);
     await ctx.close();
   }
   // ---- torneo.html: pestaña Resumen, justo debajo de «¿Quién eres?», siempre visible en los tipos con envíos ----
@@ -78,9 +82,17 @@ const INDICE = { version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos: [
       const c = await e.boundingBox(); assert(c.x >= 0 && c.x + c.width <= ancho, `${id}: se corta a ${ancho} px`);
     }
     for (const id of ['parejas-ejemplo-2026-11-14', 'individual-ejemplo-2026-11-14']) assert.strictEqual(await (await enlace(id)).count(), 0, `${id}: sin envíos, sin enlace`);
+    {   // contexto nuevo: sin service worker del anterior, que se salta las rutas de la prueba
+      const c2 = await b.newContext({ viewport: { width: ancho, height: 800 }, serviceWorkers: 'block' }); await K.recordarPrueba(c2);
+      const p2 = await c2.newPage();
+      await p2.route('**/datos/_prueba/parejas-ejemplo-2026-11-14/envios.json*', (rt) => rt.fulfill({ status: 200, body: 'x' }));
+      await p2.goto(`${base}/torneo.html?t=parejas-ejemplo-2026-11-14&d=datos/_prueba`); await p2.waitForSelector('.enlace-envios-torneo', { timeout: 5000 });
+      assert.strictEqual(await p2.locator('.enlace-envios-torneo a').getAttribute('href'), 'resultado.html?t=parejas-ejemplo-2026-11-14&d=datos%2F_prueba', 'parejas con los envíos abiertos: un enlace');
+      await c2.close();
+    }
     assert.strictEqual(await pg.evaluate(() => document.querySelectorAll('#contenido [style]').length), 0);
     assert.deepStrictEqual(malos, []);
-    bien(`torneo.html a ${ancho} px: enlace de envíos bajo «¿Quién eres?» en SP (en juego, terminado, sin empezar) y ninguno en parejas ni individual`);
+    bien(`torneo.html a ${ancho} px: enlace de envíos bajo «¿Quién eres?» en SP (en juego, terminado, sin empezar) y en parejas solo con los envíos abiertos (nunca en individual)`);
     await ctx.close();
   }
   // ---- un solo sitio decide qué tipos reciben envíos: ni panel.js ni envios.js llevan ya un 'sp' fijo ----

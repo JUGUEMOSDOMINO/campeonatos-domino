@@ -372,8 +372,8 @@ function sembrar(w, n, res, extra = {}) {
     const p5 = await abrirPagina(b, w5, { datosActual: d5 }); await p5.pg.waitForSelector('#licencia'); await entrar(p5.pg, w5.personas.P1.codigo); await p5.pg.waitForSelector('#app > .acciones');
     const tt = await texto(p5.pg); assert(/Tu mesa \(grupo A, mesa 1\) no sale en los emparejamientos publicados\. Avisa a la Mesa de Control Informático\./.test(tt) && await p5.pg.locator('#form-envio').count() === 0, tt); await p5.cerrar(); }
   { const w6 = await mundo(), p6 = await abrirPagina(b, w6, { url: `resultado.html?d=datos/_prueba` }); await p6.pg.waitForSelector('#app .aviso'); assert(/Falta el campeonato/.test(await texto(p6.pg))); assert.deepStrictEqual(w6.peticiones, []); await p6.cerrar(); }
-  { const w7 = await mundo(), p7 = await abrirPagina(b, w7, { datosActual: datos({ torneo: { ...datos().torneo, tipo: 'parejas' } }) }); await p7.pg.waitForSelector('#app .aviso'); assert(/todavía no recibe resultados desde aquí/.test(await texto(p7.pg))); await p7.cerrar(); }
-  bien('sin mesa en la jornada, partida que ya tiene resultado, mesa que no sale en lo publicado (nada que enviar), nombres larguísimos a 320 px, sin campeonato en la dirección y campeonato que no es Súper Prestigio');
+  { const w7 = await mundo(), p7 = await abrirPagina(b, w7, { datosActual: datos({ torneo: { ...datos().torneo, tipo: 'individual' } }) }); await p7.pg.waitForSelector('#app .aviso'); assert(/todavía no recibe resultados desde aquí/.test(await texto(p7.pg))); await p7.cerrar(); }
+  bien('sin mesa en la jornada, partida que ya tiene resultado, mesa que no sale en lo publicado (nada que enviar), nombres larguísimos a 320 px, sin campeonato en la dirección y campeonato que no recibe envíos (individual)');
 
   // --- «No soy yo»: no queda nada del anterior; y nada en el navegador ---
   await pg.click('button:has-text("No soy yo")'); await pg.waitForSelector('#licencia');

@@ -46,8 +46,24 @@
   function resultado(partidas, izq, dcha) {
     return PARTIDAS.includes(partidas) && tantosValen(partidas, izq, dcha, MINIMO_GANA) ? `J|${partidas}|${izq}-${dcha}` : null;
   }
-  function leerResultado(texto) {
+
+  /* Campeonatos de PAREJAS (los sábados): cada encuentro es UNA sola partida. Resultado canónico, por lados:  P|<tantos izq>-<tantos dcha>  (sin ceros delante).
+     De 0 a 300 cada pareja y nunca un empate (si va igualada se juega otra vez y vale la que decide). La ganadora llega a 300, salvo que la partida acabe por tiempo: entonces gana con menos.
+     «Por tiempo» no viaja en el sobre ni en la marca (dos envíos con los mismos tantos nunca discrepan por eso): se deduce, ganadora por debajo de 300.
+     Un P| solo se lee diciendo que el campeonato es de parejas, y un J| solo en el SP: así nunca se mezclan. «No se ha jugado» vale en los dos. */
+  const CANONICO_P = /^P\|(0|[1-9]\d{0,2})-(0|[1-9]\d{0,2})$/, TOPE_PARTIDA = 300;
+  // PROVISIONAL (aprobado como provisional): si una partida acaba por tiempo y la ganadora no llega a este número de tantos, el panel avisa a la mesa de control para que mire el acta.
+  // Es solo un aviso, nunca bloquea ni cambia lo que se acepta. Es el único sitio donde vive este valor.
+  const AVISO_TIEMPO_BAJO = 250;
+  const TEXTO_TANTOS_PARTIDA = 'Resultado incorrecto. Cada pareja puede tener de 0 a 300 tantos y no hay empates: si va igualada se juega otra vez, y vale el resultado de la partida que decide.';   // un solo texto, para la pantalla y para el panel
+  const tantosPartidaValen = (izq, dcha) => Number.isInteger(izq) && Number.isInteger(dcha) && izq >= 0 && dcha >= 0 && izq <= TOPE_PARTIDA && dcha <= TOPE_PARTIDA && izq !== dcha;
+  const resultadoPartida = (izq, dcha) => (tantosPartidaValen(izq, dcha) ? `P|${izq}-${dcha}` : null);
+  function leerResultado(texto, tipo) {
     if (texto === NO_JUGADA) return { noJugada: true };
+    if (tipo === 'parejas') {
+      const p = typeof texto === 'string' ? CANONICO_P.exec(texto) : null, a = p && +p[1], b = p && +p[2];
+      return p && tantosPartidaValen(a, b) ? { tantos: [a, b], gana: a > b ? 0 : 1, porTiempo: Math.max(a, b) < TOPE_PARTIDA } : null;
+    }
     const m = CANONICO.exec(texto || '');
     return m && tantosValen(m[1], +m[2], +m[3]) ? { partidas: m[1].split('-').map(Number), tantos: [+m[2], +m[3]] } : null;
   }
@@ -74,10 +90,10 @@
     return { v: 1, iv: aB64(iv), ct: aB64(ct) };
   }
   // El resultado de un sobre, o null si no es de esta clave o no cuadra con su marca (la web descarta lo que no descifre o cuya marca no recalcule).
-  async function abrir(k, s, marcaDada, t, j, grupo, mesa, sello) {
+  async function abrir(k, s, marcaDada, t, j, grupo, mesa, sello, tipo) {
     try {
       const res = new TextDecoder('utf-8', { fatal: true }).decode(await sutil.decrypt({ name: 'AES-GCM', iv: deB64(s.iv), additionalData: enc.encode(`${t}|${j}|${grupo}|${mesa}|${sello}`) }, k.aes, deB64(s.ct))).replace(/ +$/, '');
-      return leerResultado(res) && (await marca(k, t, j, grupo, mesa, res)) === marcaDada ? res : null;
+      return leerResultado(res, tipo) && (await marca(k, t, j, grupo, mesa, res)) === marcaDada ? res : null;
     } catch (e) { return null; }
   }
 
@@ -87,7 +103,7 @@
     return aB64url(new Uint8Array(await sutil.sign('HMAC', k.hmac, enc.encode(`l|${t}|${cuatro}`))).slice(0, 16));
   }
 
-  const Envios = { NO_JUGADA, TEXTO_TANTOS, normalizar4, cuatroCifras, clave4, resultado, leerResultado, claves, claveEnvios, marca, sobre, abrir };
+  const Envios = { NO_JUGADA, AVISO_TIEMPO_BAJO, TEXTO_TANTOS, TEXTO_TANTOS_PARTIDA, normalizar4, cuatroCifras, clave4, resultado, resultadoPartida, leerResultado, claves, claveEnvios, marca, sobre, abrir };
   if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
   if (!raiz.document) return;
 
@@ -111,8 +127,37 @@
     sinAbrir: (j) => `La mesa de control todavía no ha abierto los envíos de la jornada ${j}. Vuelve más tarde, o dale el resultado a la Mesa de Control Informático.`,
   };
 
+  // Campeonatos de parejas (una sola partida por encuentro): siempre «partida», nunca «jornada» ni «ronda». TIEMPO no cierra nada: los envíos los cierra la mesa de control cuando decide.
+  const TP = {
+    Unidad: 'Partida',
+    yaEnviado: (j) => `Ya has enviado el resultado y no se puede cambiar. Tu compañero o la otra pareja pueden enviar el resultado correcto mientras la mesa de control no cierre los envíos de la partida ${j}.`,
+    sinAbrir: (j) => `La mesa de control todavía no ha abierto los envíos de la partida ${j}. Vuelve más tarde, o entrega el acta a la mesa de control.`,
+    cerrada: (j) => `Los envíos de la partida ${j} están cerrados. Si algo no está bien, entrega el acta a la mesa de control.`,
+    tarde: (j) => `Los envíos de la partida ${j} están cerrados y este resultado no ha entrado. Entrega el acta a la mesa de control.`,
+    noAbierta: (j) => `Los envíos de la partida ${j} no están abiertos: este resultado no ha entrado. Entrega el acta a la mesa de control.`,
+    sinEmparejar: (j) => `La mesa de control todavía no ha publicado los emparejamientos de la partida ${j}. Cuando los publique, podrás enviar aquí el resultado de tu mesa.`,
+    sinMesa: (j) => `Tu licencia es correcta, pero no estás en ninguna mesa de la partida ${j}. Avisa a la Mesa de Control Informático.`,
+    provisional: 'Los emparejamientos de esta partida todavía no están fijados y pueden cambiar.',
+    espera: 'Cuando la mesa de control publique la siguiente partida, aparecerá aquí.',
+    cifras: 'Escribe los tantos de las dos parejas (solo cifras).',
+    pedirTiempo: 'Ninguna pareja ha llegado a 300. Si la partida ha terminado por tiempo, marca la casilla; si no, revisa los tantos.',
+  };
+  // El SP, con los textos de siempre.
+  const TS = {
+    Unidad: 'Jornada', yaEnviado: () => T.yaEnviado, sinAbrir: T.sinAbrir,
+    cerrada: () => 'La Mesa de Control Informático ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo.',
+    tarde: () => 'La mesa de control ha cerrado la jornada: este envío no ha entrado.', noAbierta: () => 'La jornada no está abierta: este envío no ha entrado.',
+    sinEmparejar: (j) => `La mesa de control todavía no ha publicado los emparejamientos de la jornada ${j}. Cuando los publique, podrás enviar aquí el resultado de tu mesa.`,
+    sinMesa: (j) => `Tu licencia es correcta, pero no estás en ninguna mesa de la jornada ${j}. Avisa a la Mesa de Control Informático.`,
+    provisional: 'Los emparejamientos de esta jornada todavía no están fijados y pueden cambiar.',
+  };
+  // Mientras la pantalla espera (parejas), mira de vez en cuando lo ya publicado (un archivo estático: nunca el intermediario, que tiene tope por red). Un solo reloj en toda la página.
+  let vigila = null;
+  const ESPERA_MS = () => 20000 + Math.floor(Math.random() * 10000);   // de 20 a 30 s, con azar: ni cien móviles a la vez ni un tope por red
+
   async function pantalla(det) {
     const { el, poner, instante } = raiz.TuMesa, $ = (s) => raiz.document.querySelector(s);
+    raiz.clearTimeout(vigila);
     const qs = new URLSearchParams(raiz.location.search), t = qs.get('t'), app = $('#app');
     const aviso = (txt, clase) => poner(app, el('p', { class: clase || 'aviso alerta', role: 'status' }, txt));
     if (raiz.top !== raiz.self) return aviso(T.marco);   // dentro de otra página (clickjacking): ni formulario ni nada que enviar
@@ -125,17 +170,32 @@
     if (!a.torneo || !raiz.TuMesa.TIPOS_CON_ENVIOS.includes(a.torneo.tipo)) return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado a la Mesa de Control Informático.');
     const j = a.jornada && a.jornada.numero;   // va a la ruta del intermediario: solo un entero de 1 a 99
     if (!Number.isInteger(j) || j < 1 || j > 99) return aviso(T.jornada);
+    const parejas = a.torneo.tipo === 'parejas', tipo = parejas ? 'parejas' : undefined, X = parejas ? TP : TS;   // parejas: una sola partida por encuentro; si no, el SP de siempre
     const partidas = a.emparejamientos || [], porId = new Map((a.participantes || []).map((p) => [p.id, p]));
+    const firma = (x) => `${x.jornada && x.jornada.numero}|${(x.emparejamientos || []).length}|${x.jornada && x.jornada.sin_sortear}`;
+    // Esperar a que la mesa publique (parejas): cada 20-30 s se mira actual.json (y envios.json si aún no existe); si algo cambió, la pantalla se rehace entera.
+    function esperarCambio(conClave) {
+      raiz.clearTimeout(vigila);
+      if (!parejas) return;
+      vigila = raiz.setTimeout(async () => {
+        try {
+          const n = await det.leer(`${det.base}/${t}/actual.json`, true);
+          if (firma(n) !== firma(a) || (conClave && await claveEnvios(det.leer, `${det.base}/${t}/envios.json`))) return pantalla(det).catch(() => {});
+        } catch (e) { /* sin red: se vuelve a mirar */ }
+        esperarCambio(conClave);
+      }, ESPERA_MS());
+    }
     const cab = $('#cab-resultado');
-    poner(cab, el('p', { class: 'linea' }, `${a.torneo.nombre} · Jornada ${j}`),
+    poner(cab, el('p', { class: 'linea' }, `${a.torneo.nombre} · ${X.Unidad} ${j}`),
       el('p', { class: 'linea' }, el('a', { href: 'torneo.html?t=' + t + (det.base !== 'datos' ? '&d=' + det.base : '') }, 'Ver el campeonato')));
 
     if (!partidas.length || a.jornada.sin_sortear) {
-      return aviso(`La mesa de control todavía no ha publicado los emparejamientos de la jornada ${j}. Cuando los publique, podrás enviar aquí el resultado de tu mesa.`);
+      esperarCambio(false);
+      return aviso(X.sinEmparejar(j));
     }
-    const aviso0 = a.jornada.emparejamiento === 'provisional' ? el('p', { class: 'nota' }, 'Los emparejamientos de esta jornada todavía no están fijados y pueden cambiar.') : null;
+    const aviso0 = a.jornada.emparejamiento === 'provisional' ? el('p', { class: 'nota' }, X.provisional) : null;
     const kEnv = await claveEnvios(det.leer, `${det.base}/${t}/envios.json`);   // la clave aleatoria del campeonato; sin ella, nada se envía
-    if (!kEnv) return aviso(T.sinAbrir(j));
+    if (!kEnv) { esperarCambio(true); return aviso(X.sinAbrir(j)); }
     const K = await claves(kEnv);
     let acceso = null;                                   // { cuatro, clave, sello? }: lo que se manda al intermediario
 
@@ -266,19 +326,25 @@
         el('button', { type: 'button', class: 'enlace-chico', onclick: () => pedirLicencia() }, 'No soy yo'));
     }
 
+    let reintentado = false;   // parejas: si los envíos aún no están abiertos, un único reintento solo
     async function pintar(info, antes) {
+      raiz.clearTimeout(vigila);
       const hecho = [antes ? el('p', { class: 'aviso', role: 'status' }, antes) : null, aviso0];
       const fin = (...kids) => poner(app, hecho, kids, botones());
-      if (info.jornada === 'sin_abrir') return fin(el('p', { class: 'aviso alerta' }, T.sinAbrir(j)));
+      if (info.jornada === 'sin_abrir') {
+        if (parejas && !reintentado) { reintentado = true; vigila = raiz.setTimeout(() => cargar().then((ok) => { if (ok !== true) pintarFallo(ok); }).catch(() => {}), ESPERA_MS()); }
+        return fin(el('p', { class: 'aviso alerta' }, X.sinAbrir(j)));
+      }
       if (info.mesa != null && !(typeof info.mesa === 'string' && typeof info.grupo === 'string' && typeof info.sello === 'string' && (info.lado === 'i' || info.lado === 'd'))) throw new Error('respuesta rara');
-      if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, `Tu licencia es correcta, pero no estás en ninguna mesa de la jornada ${j}. Avisa a la Mesa de Control Informático.`));
-      const m = partidas.find((x) => x.grupo === info.grupo && String(x.mesa_grupo != null ? x.mesa_grupo : x.mesa) === info.mesa);
+      if (!info.mesa) return fin(el('p', { class: 'aviso alerta' }, X.sinMesa(j)));
+      // El número de mesa del intermediario: en parejas el global (la B sigue la numeración de la A); en el SP, el del grupo.
+      const m = partidas.find((x) => x.grupo === info.grupo && String(parejas ? x.mesa : x.mesa_grupo != null ? x.mesa_grupo : x.mesa) === info.mesa);
       if (!m) return fin(el('p', { class: 'aviso alerta' }, `Tu mesa (grupo ${info.grupo}, mesa ${info.mesa}) no sale en los emparejamientos publicados. Avisa a la Mesa de Control Informático.`));
       const mios = info.lado === 'i' ? m.izq : m.dcha, otros = info.lado === 'i' ? m.dcha : m.izq;
       const tarjeta = el('section', { class: 'envio-bloque', 'aria-labelledby': 't-mesa' },
         el('h2', { id: 't-mesa' }, 'Encuentro'),
         el('dl', { class: 'envio-datos' },
-          el('dt', null, 'Jornada'), el('dd', null, String(j)),
+          el('dt', null, X.Unidad), el('dd', null, String(j)),
           el('dt', null, 'Grupo y mesa'), el('dd', null, `${info.grupo}, mesa ${info.mesa}`),
           el('dt', null, 'Tu pareja'), el('dd', null, nombres(mios)),
           el('dt', null, 'Contra'), el('dd', null, nombres(otros))));
@@ -286,14 +352,15 @@
       let actual = null;
       const bloques = [tarjeta];
       if (e) {
-        const res = await abrir(K, e.sobre, e.marca, t, j, info.grupo, info.mesa, info.sello);
-        const lec = res && leerResultado(res);
+        const res = await abrir(K, e.sobre, e.marca, t, j, info.grupo, info.mesa, info.sello, tipo);
+        const lec = res && leerResultado(res, tipo);
         actual = lec;
         const [etq, txt, alerta] = textoEstado(e);
         const yo = info.lado === 'i' ? 0 : 1;
         bloques.push(el('section', { class: 'envio-bloque', 'aria-labelledby': 't-envio' },
           el('h2', { id: 't-envio' }, 'Lo que has enviado'),
           lec && lec.noJugada ? el('p', { class: 'envio-res' }, 'No se ha jugado.')
+            : lec && parejas ? el('p', { class: 'envio-res' }, `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`, lec.porTiempo ? ' La partida terminó por tiempo.' : null)
             : lec ? el('p', { class: 'envio-res' }, `Partidas: ${dosPartes(lec.partidas[yo], lec.partidas[1 - yo])}.`, el('br'), `Tantos: ${dosPartes(lec.tantos[yo], lec.tantos[1 - yo])}.`)
             : el('p', { class: 'nota' }, 'No se puede leer lo que enviaste desde este navegador. Puedes enviarlo otra vez.'),
           el('p', alerta ? { class: 'aviso alerta', role: 'status' } : null, el('span', { class: 'etq' + (e.estado === 'descartado' || alerta ? ' alerta' : '') }, etq), ' ', txt),
@@ -303,11 +370,64 @@
       } else if (m.estado !== 'pendiente') {
         return fin(tarjeta, el('p', { class: 'aviso' }, 'Este encuentro ya tiene resultado en la web. Si no es correcto, díselo a la Mesa de Control Informático.'));
       }
-      if (info.jornada === 'cerrada') return fin(...bloques, el('p', { class: 'aviso' }, 'La Mesa de Control Informático ha cerrado esta jornada y ya no se puede cambiar nada desde aquí. Si algo no está bien, díselo.'));
+      if (info.jornada === 'cerrada') {
+        esperarCambio(false);   // parejas: al publicarse la siguiente partida, la pantalla pasa sola a ella
+        return fin(...bloques, el('p', { class: 'aviso' }, X.cerrada(j)), parejas ? el('p', { class: 'nota' }, TP.espera) : null);
+      }
       // Quien ya envió no corrige (salvo si la lista de mesas cambió y el servidor descartó su envío): su compañero o la otra pareja pueden enviar hasta que acabe la jornada.
-      if (e && !(e.estado === 'descartado' && (e.motivo === 'lista_cambiada' || e.motivo === 'suplantado'))) return fin(...bloques, el('p', { class: 'aviso', role: 'status' }, T.yaEnviado));
-      bloques.push(formulario(info, e, actual));
+      if (e && !(e.estado === 'descartado' && (e.motivo === 'lista_cambiada' || e.motivo === 'suplantado'))) return fin(...bloques, el('p', { class: 'aviso', role: 'status' }, X.yaEnviado(j)));
+      bloques.push(parejas ? formularioPartida(info, e, actual) : formulario(info, e, actual));
       fin(...bloques);
+    }
+
+    // Parejas: una sola partida. Dos números (a favor y en contra, de 0 a 300, sin empate) y, si la ganadora no llega a 300, la casilla «por tiempo». «Por tiempo» no viaja: se deduce de los tantos.
+    function formularioPartida(info, e, actual) {
+      const yo = info.lado === 'i' ? 0 : 1;
+      const num = (id) => el('input', { id, type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '3', autocomplete: 'off', class: 'campo-tantos', required: true });
+      const tmio = num('tantos-mios'), totro = num('tantos-otros');
+      const cuantos = el('div', { class: 'tantos' },
+        el('div', null, el('label', { for: 'tantos-mios' }, 'Tantos a favor'), tmio),
+        el('div', null, el('label', { for: 'tantos-otros' }, 'Tantos en contra'), totro));
+      if (actual && !actual.noJugada && actual.tantos) { tmio.value = String(actual.tantos[yo]); totro.value = String(actual.tantos[1 - yo]); }
+      const porTiempo = el('input', { type: 'checkbox', id: 'por-tiempo' });
+      const cajaTiempo = el('p', { class: 'opcion-chica', hidden: true }, porTiempo, el('label', { for: 'por-tiempo' }, 'La partida ha terminado por tiempo: la pareja ganadora no ha llegado a 300.'));
+      const msg = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
+      const boton = el('button', { type: 'submit', class: 'boton' }, 'Enviar resultado');
+      const delegado = el('input', { type: 'checkbox', id: 'delegado' });
+      const cajaDelegado = el('p', { class: 'opcion-chica' }, delegado, el('label', { for: 'delegado' }, 'La otra pareja no puede enviar y me ha pedido que lo envíe yo.'));
+      const form = el('form', { id: 'form-envio', novalidate: true },
+        el('fieldset', null, el('legend', null, 'Tantos de la partida'), cuantos, el('p', { class: 'nota' }, 'De 0 a 300 tantos cada pareja. No hay empates: si va igualada se juega otra vez y vale la partida que decide.'), cajaTiempo),
+        cajaDelegado,
+        el('div', { class: 'acciones' }, boton), msg);
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const vale = (c) => /^\d{1,4}$/.test(c.value.trim()), aviso1 = (txt) => { msg.className = 'nota caja'; msg.textContent = txt; };
+        if (!vale(tmio) || !vale(totro)) return aviso1(TP.cifras);
+        const [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
+        const res = yo === 0 ? resultadoPartida(xm, xo) : resultadoPartida(xo, xm);
+        if (!res) return aviso1(TEXTO_TANTOS_PARTIDA);
+        cajaTiempo.hidden = Math.max(xm, xo) >= 300;
+        if (cajaTiempo.hidden) porTiempo.checked = false; else if (!porTiempo.checked) return aviso1(TP.pedirTiempo);
+        await mandar(info, e, res, delegado, boton, msg);
+      });
+      return el('section', { class: 'envio-bloque', 'aria-labelledby': 't-form' }, el('h2', { id: 't-form' }, 'Enviar el resultado'), form);
+    }
+
+    // El envío en sí, igual para el SP y para parejas: lo manda y, si algo cambió, lo vuelve a leer y lo explica.
+    async function mandar(info, e, res, delegado, boton, msg) {
+      boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Enviando…';
+      const r = await llamar('envio', { clave: acceso.clave, ...(acceso.sello ? { sello: acceso.sello } : {}), ...(delegado.checked ? { delegado: true } : {}), grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });
+      if (r.status === 200) { const ok = await cargar('Enviado.'); if (ok !== true) pintarFallo('Enviado, pero no se ha podido volver a leer. ' + ok); return; }
+      const err = r.json && r.json.error;
+      if (r.status === 409 && err === 'elegir_persona') { const ok = await cargar(); if (ok !== true) pedirLicencia(ok); return; }
+      if (r.status === 409 || r.status === 403) {   // algo cambió: se vuelve a leer y se explica
+        if (err === 'ya_enviado') { const ok = await cargar(X.yaEnviado(j)); if (ok !== true) pintarFallo(ok); return; }
+        const txt = err === 'version_vieja' ? 'Tu envío había cambiado desde otro sitio. Mira lo que hay ahora y, si quieres cambiarlo, vuelve a enviarlo.'
+          : err === 'jornada_cerrada' ? X.tarde(j) : err === 'jornada_no_abierta' ? X.noAbierta(j) : 'Tu mesa ha cambiado: este envío no ha entrado.';
+        const ok = await cargar(txt); if (ok !== true) pintarFallo(ok); return;
+      }
+      if (r.status === 401) { pedirLicencia(T.licenciaMala); return; }
+      boton.disabled = false; msg.className = 'nota caja'; msg.textContent = textoFallo(r);
     }
 
     function formulario(info, e, actual) {
@@ -338,19 +458,7 @@
         const [pm, po] = p.value.split('-').map(Number), [xm, xo] = [+tmio.value.trim(), +totro.value.trim()];
         const res = yo === 0 ? resultado(`${pm}-${po}`, xm, xo) : resultado(`${po}-${pm}`, xo, xm);
         if (!res) { msg.className = 'nota caja'; msg.textContent = T.tantos; return; }
-        boton.disabled = true; msg.className = 'nota'; msg.textContent = 'Enviando…';
-        const r = await llamar('envio', { clave: acceso.clave, ...(acceso.sello ? { sello: acceso.sello } : {}), ...(delegado.checked ? { delegado: true } : {}), grupo: info.grupo, mesa: info.mesa, version: e ? e.version : 0, sobre: await sobre(K, t, j, info.grupo, info.mesa, info.sello, res), marca: await marca(K, t, j, info.grupo, info.mesa, res) });
-        if (r.status === 200) { const ok = await cargar('Enviado.'); if (ok !== true) pintarFallo('Enviado, pero no se ha podido volver a leer. ' + ok); return; }
-        const err = r.json && r.json.error;
-        if (r.status === 409 && err === 'elegir_persona') { const ok = await cargar(); if (ok !== true) pedirLicencia(ok); return; }
-        if (r.status === 409 || r.status === 403) {   // algo cambió: se vuelve a leer y se explica
-          if (err === 'ya_enviado') { const ok = await cargar(T.yaEnviado); if (ok !== true) pintarFallo(ok); return; }
-          const txt = err === 'version_vieja' ? 'Tu envío había cambiado desde otro sitio. Mira lo que hay ahora y, si quieres cambiarlo, vuelve a enviarlo.'
-            : err === 'jornada_cerrada' ? 'La mesa de control ha cerrado la jornada: este envío no ha entrado.' : err === 'jornada_no_abierta' ? 'La jornada no está abierta: este envío no ha entrado.' : 'Tu mesa ha cambiado: este envío no ha entrado.';
-          const ok = await cargar(txt); if (ok !== true) pintarFallo(ok); return;
-        }
-        if (r.status === 401) { pedirLicencia(T.licenciaMala); return; }
-        boton.disabled = false; msg.className = 'nota caja'; msg.textContent = textoFallo(r);
+        await mandar(info, e, res, delegado, boton, msg);
       });
       return el('section', { class: 'envio-bloque', 'aria-labelledby': 't-form' }, el('h2', { id: 't-form' }, 'Enviar el resultado'), form);
     }
