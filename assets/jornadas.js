@@ -236,7 +236,7 @@
     $('#paso-excel').hidden = false;
     const parejas = tipoP() === 'parejas';
     $('#excel-intro').textContent = parejas
-      ? `Pega estas líneas en la hoja P.${j} del Excel de parejas. Cada línea es un acta, ordenada por mesa: mesa, tantos de la pareja de la izquierda y tantos de la pareja de la derecha. No hace falta marcar «por tiempo»: el programa lo detecta.`
+      ? `${raiz.Revision.instruccionPartida(j)} Cada línea es un acta, ordenada por mesa (el grupo A y el B juntos): mesa, tantos de la pareja de la izquierda y tantos de la pareja de la derecha, en las columnas B, C y D bajo los títulos de la fila 6. No hace falta marcar «por tiempo»: el programa lo detecta.`
       : `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda B de la primera fila libre. Cada línea es una mesa: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
     const bloque = $('#excel-bloque'); bloque.textContent = b.texto; bloque.hidden = !b.texto; $('#excel-copiar').hidden = !b.texto;
     $('#excel-vacio').hidden = !!b.texto; $('#excel-vacio').textContent = u('Todavía no hay resultados aceptados ni escritos a mano en esta jornada.');

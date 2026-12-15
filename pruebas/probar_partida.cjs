@@ -131,6 +131,8 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert.strictEqual(R.bloque([{ mesa: ms[0], estado: 'aceptada', resultado: 'P|301-0' }], {}, undefined, P).lineas.length, 0, 'un resultado que no vale no sale');
     assert.strictEqual(R.bloque([{ mesa: ms[0], estado: 'aceptada', resultado: 'J|2-1|640-590' }], {}, undefined, P).lineas.length, 0, 'uno del SP tampoco');
     assert.strictEqual(R.bloque([], {}, undefined, P).texto, '');
+    assert.strictEqual(R.CELDA_PEGAR_PARTIDA, 'B7', 'la celda donde se pega vive junto al formato del bloque');
+    assert.strictEqual(R.instruccionPartida(5), 'Pega este bloque en la celda B7 de la hoja P.5 (Pegar valores).');
   }
   bien('bloque de la hoja P.n: una línea por mesa aceptada (mesa, tantos izq, tantos dcha) separada por tabuladores y ordenada por mesa, sin «T»; «no se ha jugado» aparte; las sin aceptar se listan; lo manual pisa');
 

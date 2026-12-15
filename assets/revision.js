@@ -134,6 +134,10 @@
   const PAREJA = /^\d{1,4}$/;
   /* Parejas (una partida por encuentro): una línea por mesa aceptada, «Mesa | Tantos izq | Tantos dcha», con el número de mesa global (la B sigue la numeración de la A), ordenada por mesa.
      Sin la «T» de por tiempo (el programa ya lo detecta) ni la pareja. «No se ha jugado» no lleva línea. `sinAceptar`: las mesas sin resultado, para completarlas desde las actas. */
+  // Hoja P.n del Excel de parejas (confirmado por Jeel): títulos en la fila 6 (B MESA, C TANTOS PAREJA IZQUIERDA, D TANTOS PAREJA DERECHA) y datos desde la fila 7; igual para el grupo B (mesa global).
+  // Este es el único sitio de la celda donde se pega el bloque que hace bloquePartida.
+  const CELDA_PEGAR_PARTIDA = 'B7';
+  const instruccionPartida = (n) => `Pega este bloque en la celda ${CELDA_PEGAR_PARTIDA} de la hoja P.${n} (Pegar valores).`;
   function bloquePartida(filas, manuales, vistos) {
     const lineas = [], noDisputados = [], sinAceptar = [];
     for (const f of filas) {
@@ -162,6 +166,6 @@
     return { lineas, texto: lineas.map((l) => l.join('\t')).join('\n') + (lineas.length ? '\n' : ''), noDisputados, sinResultado };
   }
 
-  const API = { MOTIVO, leer, planAceptarTodos, planAceptarUno, planDescartar, planEscribirMio, planTerminar, cambiada, ejecutar, bloque };
+  const API = { MOTIVO, CELDA_PEGAR_PARTIDA, instruccionPartida, leer, planAceptarTodos, planAceptarUno, planDescartar, planEscribirMio, planTerminar, cambiada, ejecutar, bloque };
   if (nodo) module.exports = API; else raiz.Revision = API;
 })(typeof window !== 'undefined' ? window : globalThis);

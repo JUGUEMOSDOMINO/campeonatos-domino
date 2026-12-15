@@ -66,6 +66,8 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
   assert.strictEqual(bloque, '1\t300\t287\n3\t278\t260\n', 'mesa | tantos izq | tantos dcha, por mesa, sin «T»');
   const intro = await texto(pg.locator('#excel-intro'));
   assert(/hoja P\.5/.test(intro) && /por tiempo/.test(intro) && !/jornada|columna H/i.test(intro), intro);
+  assert(intro.startsWith('Pega este bloque en la celda B7 de la hoja P.5 (Pegar valores).'), 'la instrucción exacta, con la celda B7: ' + intro);
+  assert(/columnas B, C y D/.test(intro) && /fila 6/.test(intro) && /A y el B juntos/.test(intro), intro);
   assert(/Faltan 2 mesas por tener resultado aceptado: 2, 4\. Complétalas desde las actas/.test(await texto(pg.locator('#excel-notas'))), await texto(pg.locator('#excel-notas')));
   bien('lectura: «gana 278-260 · por tiempo», filtro «solo por tiempo» con su cuenta, aceptar, bloque «mesa, tantos izq, tantos dcha» por mesa sin «T» y las mesas que faltan por número');
 
