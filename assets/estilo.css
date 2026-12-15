@@ -684,22 +684,36 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .enlace-envios-torneo { margin: 12px 0 0; }
 .enlace-envios-torneo .boton { max-width: 100%; box-sizing: border-box; white-space: normal; }
 /* BANNER COMPACTO CALENDARIO 2027 */
-#lista {
+main {
   display: flex;
   flex-direction: column;
 }
 
-#lista > * {
+main > * {
+  order: 5;
+}
+
+main > .banner-fed {
   order: 1;
 }
 
-/* Mueve el último elemento de #lista (el botón rojo del libro) debajo del banner */
-#lista > :last-child {
+#lista {
+  display: contents;
+}
+
+#lista > * {
+  order: 2;
+}
+
+main > .banner-cal {
   order: 3;
 }
 
+#lista > :last-child {
+  order: 4;
+}
+
 .banner-cal {
-  order: 2;
   display: flex;
   align-items: center;
   gap: 14px;
