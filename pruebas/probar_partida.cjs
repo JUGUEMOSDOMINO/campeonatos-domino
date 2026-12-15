@@ -32,6 +32,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
 
   assert(typeof E.TEXTO_TANTOS_PARTIDA === 'string' && /300/.test(E.TEXTO_TANTOS_PARTIDA) && /empate/i.test(E.TEXTO_TANTOS_PARTIDA) && !/899/.test(E.TEXTO_TANTOS_PARTIDA), 'un solo texto de error, para la pantalla y el panel');
   assert(!/ronda/i.test(E.TEXTO_TANTOS_PARTIDA), 'se dice «partida»');
+  assert.strictEqual(E.AVISO_TIEMPO_BAJO, 250, 'el aviso suave por tiempo bajo vive en un solo sitio');
   bien('hay un solo texto de error de los tantos de una partida (sin «ronda»)');
 
   // --- el sobre y la marca con el resultado de una partida; abrir() solo lo da por bueno si se le dice que es de parejas ---
@@ -152,11 +153,20 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const ult = d.partidas[d.partidas.length - 1], j = RS.construir(ult.rs, '2027-01-01T00:00:00Z');
     assert.strictEqual(!d.lista.bloqueos.length && !/^No /.test(d.lista.publica), true, 'se puede publicar');
     assert.strictEqual(ult.rs.final, false, 'sin tantos en toda la última, no es la final');
-    assert.strictEqual(j.jornada.numero, 3);   // (resumen.js escribe completa: true y mesas_pendientes: 0 aunque haya mesas por jugar; los envíos no lo usan)
+    assert.strictEqual(j.jornada.numero, 3);
+    assert.strictEqual(j.jornada.completa, false, 'con todas las mesas por jugar la partida NO está completa (la web la daría por terminada, con su podio)');
+    assert.strictEqual(j.jornada.mesas_pendientes, 6, 'y dice cuántas mesas faltan');
     assert.strictEqual(j.emparejamientos.length, 6); assert(j.emparejamientos.every((m) => m.estado === 'pendiente'), 'todas las mesas por jugar');
     assert(j.emparejamientos.every((m) => Array.isArray(m.izq) && Array.isArray(m.dcha) && Number.isInteger(m.mesa)), 'con su mesa y sus dos parejas');
     assert(j.emparejamientos.every((m) => m.t_izq == null && m.t_dcha == null), 'sin tantos');
     assert.strictEqual(Jo.mesasPendientes(j.emparejamientos, P).length, 6, 'las seis mesas se pueden abrir a los envíos');
+    // a medias (dos mesas sin jugar) y entera jugada: «completa» solo cuando no queda ninguna mesa pendiente
+    const med = RS.construir(L.leer(L.analizar(T.plantilla({ aMedias: true }), XLSX), { archivo: 'torneo_ejemplo.xlsx' }).partidas.slice(-1)[0].rs, '2027-01-01T00:00:00Z');
+    assert.strictEqual(med.emparejamientos.filter((m) => m.estado === 'pendiente').length, 2);
+    assert.strictEqual(med.jornada.completa, false); assert.strictEqual(med.jornada.mesas_pendientes, 2, 'a medias: en juego, faltan dos');
+    const ent = RS.construir(L.leer(L.analizar(T.plantilla({}), XLSX), { archivo: 'torneo_ejemplo.xlsx' }).partidas.slice(-1)[0].rs, '2027-01-01T00:00:00Z');
+    assert(ent.emparejamientos.every((m) => m.estado !== 'pendiente'));
+    assert.strictEqual(ent.jornada.completa, true); assert.strictEqual(ent.jornada.mesas_pendientes, 0, 'jugada entera: completa, como siempre');
   }
   bien('una partida entera sin jugar (solo emparejamientos) se publica con la plantilla: mesas «pendiente» con sus dos parejas, sin tantos, partida en juego, y el panel puede abrirla');
 

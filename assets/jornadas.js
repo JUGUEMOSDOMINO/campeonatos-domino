@@ -107,6 +107,11 @@
     const r = mio()[clave(f)] || f.resultado, l = r && raiz.Envios.leerResultado(r, 'parejas');
     return !!(l && l.porTiempo) || !!(f.juicio && f.juicio.envios.some((e) => e.lectura && e.lectura.porTiempo));
   };
+  // Aviso suave (nunca bloquea): acabó por tiempo y la ganadora no llega a Envios.AVISO_TIEMPO_BAJO. Mira lo mismo que porTiempo: lo escrito a mano, el resultado de la mesa y cada envío.
+  const tiempoBajo = (f) => {
+    const bajo = (r) => { const l = r && raiz.Envios.leerResultado(r, 'parejas'); return !!(l && l.porTiempo && Math.max(...l.tantos) < raiz.Envios.AVISO_TIEMPO_BAJO); };
+    return bajo(mio()[clave(f)] || f.resultado) || !!(f.juicio && f.juicio.envios.some((e) => bajo(e.resultado)));
+  };
   function tarjeta(f) {
     const manual = mio()[clave(f)], pareja = (ids) => ids.map((i) => (((ctx.modelo().parejas || []).find((p) => p.id === i) || {}).corto) || 'Pareja ' + i).join(' / ');
     const acciones = [], cambio = !manual && raiz.Revision.cambiada(f, vistosDe(j));
@@ -142,6 +147,7 @@
     if (dejadas.has(clave(f)) && !soloLectura) acciones.push(boton('Volver a mirarla', () => { dejadas.delete(clave(f)); pintar(); }));
     const avisos = f.juicio ? f.juicio.avisos.map((a) => el('p', { class: a === 'misma_pareja_delegada' ? 'nota malo aviso-delegado' : 'nota' }, AVISOS[a])) : [];
     const reclamadas = reclamacionesDe(f);
+    if (tipoP() === 'parejas' && tiempoBajo(f)) avisos.push(el('p', { class: 'nota aviso-tiempo-bajo' }, `Acabó por tiempo y la pareja ganadora está por debajo de ${raiz.Envios.AVISO_TIEMPO_BAJO} tantos. Comprueba el acta. Es solo un aviso: puedes aceptarla igualmente.`));
     if (cambio) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoCambio(f)));
     else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
     return el('article', { class: 'mesa-card estado-' + f.estado, 'data-mesa': clave(f) },

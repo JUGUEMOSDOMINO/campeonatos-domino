@@ -151,7 +151,7 @@ describe('consulta pública: límite propio de 300 por minuto y red', () => {
     expect((await w.publico(1, { ip: w.ip(4) })).status).toBe(200);
   });
 
-  it('no comparte cuenta con las rutas de jugador (60 por minuto) y sus rechazos no cuentan para nada', async () => {
+  it('no comparte cuenta con las rutas de jugador (600 por minuto) y sus rechazos no cuentan para nada', async () => {
     const w = await mundo(); await w.escenario();
     for (let i = 0; i < 305; i++) await w.publico(1, { ip: w.ip(6) });
     expect((await w.yo('P1', { ip: w.ip(6) })).status).toBe(200);                              // lo de /publico no gastó los 60 de jugador

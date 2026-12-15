@@ -36,8 +36,8 @@ function cacheFalsa(reloj) {
   };
 }
 
-// limiteMinuto = 60 y limitePublico = 300 como en wrangler.toml. conCache: usa la caché simulada (por defecto no hay caché, para ver siempre lo último).
-export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase().replace(/[^a-z0-9]/g, 'x'), limiteMinuto = 60, limitePublico = 300, conCache = false } = {}) {
+// limiteMinuto = 600 y limitePublico = 300 como en wrangler.toml. conCache: usa la caché simulada (por defecto no hay caché, para ver siempre lo último).
+export async function mundo({ torneo = 'sp-prueba-' + azarTexto(4).toLowerCase().replace(/[^a-z0-9]/g, 'x'), limiteMinuto = 600, limitePublico = 300, conCache = false } = {}) {
   await vaciar();
   const pepper = azarTexto(32), token = azarTexto(32), kEnv = azar(32);
   const reloj = { t: Date.UTC(2026, 11, 6, 10, 0, 0), avanzar(ms) { this.t += ms; } };

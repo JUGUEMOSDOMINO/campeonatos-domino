@@ -1,4 +1,4 @@
-// Todos los topes en un sitio. Los de «por minuto» están en wrangler.toml (límites de Cloudflare: LIMITE_RED, 60 en las rutas de jugador, y LIMITE_PUBLICO, 300 en /publico).
+// Todos los topes en un sitio. Los de «por minuto» están en wrangler.toml (límites de Cloudflare: LIMITE_RED, 600 en las rutas de jugador, y LIMITE_PUBLICO, 300 en /publico).
 export const LIMITES = Object.freeze({
   origen: 'https://juguemosdomino.github.io',
   // Fallos de entrada de JUGADORES (cuatro cifras que no corresponden a nadie del campeonato). Topes móviles: un intento se rechaza (429) si ya hay tantos fallos apuntados en la ventana.

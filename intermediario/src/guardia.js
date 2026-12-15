@@ -26,7 +26,7 @@ export async function huellaDeRed(c, clase = 'r') {
   c.zona = clase === 'r' ? await huella(c.env.PEPPER, 'z|' + prefijoAmplio(ip)) : null;
 }
 
-// Límite por minuto de Cloudflare: 60 por red en las rutas de jugador (LIMITE_RED) y 300 en /publico (LIMITE_PUBLICO, aparte). Es de MEJOR ESFUERZO: cuenta
+// Límite por minuto de Cloudflare: 600 por red en las rutas de jugador (LIMITE_RED) y 300 en /publico (LIMITE_PUBLICO, aparte). Es de MEJOR ESFUERZO: cuenta
 // por ubicación y no es exacto. La garantía son los contadores de D1. Un rechazo de /publico no apunta nada en D1: no cuenta para ningún otro tope.
 export async function limitarRed(c, limite = 'LIMITE_RED') {
   const r = await c.env[limite].limit({ key: c.red });

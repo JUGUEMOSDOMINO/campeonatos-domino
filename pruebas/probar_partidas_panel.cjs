@@ -47,13 +47,19 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
   await enviar(w, { j: 5, grupo: 'A', mesaN: '1', persona: pers(1, 1), res: X }); await enviar(w, { j: 5, grupo: 'A', mesaN: '1', persona: pers(2, 2), res: X });
   await enviar(w, { j: 5, grupo: 'B', mesaN: '3', persona: pers(5, 1), res: TIEMPO }); await enviar(w, { j: 5, grupo: 'B', mesaN: '3', persona: pers(6, 2), res: TIEMPO });
   await enviar(w, { j: 5, grupo: 'A', mesaN: '2', persona: pers(3, 1), res: X });
+  await enviar(w, { j: 5, grupo: 'B', mesaN: '4', persona: pers(7, 1), res: 'P|240-200' });   // por tiempo y la ganadora por debajo de 250: aviso suave
   await pg.click('#jornada-leer'); await pg.waitForFunction(() => /Coinciden/.test((document.querySelector('.mesa-card[data-mesa="B|3"]') || {}).innerText || ''));
   assert(/Coinciden: Par5-Inv gana 278-260 · por tiempo/.test(await texto(tarjeta(pg, 'B', '3'))), await texto(tarjeta(pg, 'B', '3')));
   assert(/Coinciden: Par1-Inv gana 300-287\./.test(await texto(tarjeta(pg, 'A', '1'))) && !/por tiempo/.test(await texto(tarjeta(pg, 'A', '1'))));
   assert(/Solo una pareja ha enviado/.test(await texto(tarjeta(pg, 'A', '2'))));
+  // aviso suave por tiempo con la ganadora por debajo de 250: solo avisa (la mesa sigue con sus botones, nunca se bloquea); 278 y 300 no lo llevan
+  const baja = tarjeta(pg, 'B', '4');
+  assert(/por debajo de 250/.test(await texto(baja.locator('.aviso-tiempo-bajo'))), await texto(baja));
+  assert.strictEqual(await tarjeta(pg, 'B', '3').locator('.aviso-tiempo-bajo').count(), 0, '278 no avisa'); assert.strictEqual(await tarjeta(pg, 'A', '1').locator('.aviso-tiempo-bajo').count(), 0);
+  assert(await baja.getByRole('button', { name: 'Escribir el mío' }).isEnabled(), 'el aviso no quita ninguna acción');
   await pg.check('#solo-tiempo');
-  assert.deepStrictEqual(await pg.$$eval('.mesa-card', (c) => c.map((x) => x.dataset.mesa)), ['B|3'], 'solo las que acabaron por tiempo');
-  assert(/\(1\)/.test(await texto(pg.locator('label[for=solo-tiempo]'))), 'dice cuántas son');
+  assert.deepStrictEqual(await pg.$$eval('.mesa-card', (c) => c.map((x) => x.dataset.mesa)), ['B|3', 'B|4'], 'solo las que acabaron por tiempo');
+  assert(/\(2\)/.test(await texto(pg.locator('label[for=solo-tiempo]'))), 'dice cuántas son');
   await pg.uncheck('#solo-tiempo'); assert.strictEqual(await pg.locator('.mesa-card').count(), 4);
   await pg.click('#aceptar-coinciden'); await pg.waitForFunction(() => /Aceptada/.test((document.querySelector('.mesa-card[data-mesa="B|3"]') || {}).innerText || ''));
   const bloque = await pg.locator('#excel-bloque').textContent();

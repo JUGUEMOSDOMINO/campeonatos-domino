@@ -281,11 +281,13 @@
       }
     }
     participantes.sort((a, b) => a.id - b.id);
+    // Una partida con mesas por jugar (publicada antes de jugar o a medias) está «en juego», no completa: así la web no la da por terminada ni enseña su podio.
+    const pendientes = (r.encuentros || []).filter((e) => e.estado === 'pendiente').length;
     return {
       version: r.conLic ? '1.2' : participantes.some((p) => p.j1_apellido2 || p.j2_apellido2) ? '1.1' : '1.0', publicado,
       torneo: { id: identificador(d), nombre: d.nombre, organizador: d.organizador, tipo: 'parejas', temporada: null, fecha: d.fecha, lugar: d.lugar, n_jornadas: np, tantos_meta: null,
         puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: r.final === false ? 'en_juego' : 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
-      jornada: { numero: np, completa: true, mesas_pendientes: 0, sorteo: null, sin_sortear: false, emparejamiento: null, plazo_desde: null, plazo_hasta: null },
+      jornada: { numero: np, completa: pendientes === 0, mesas_pendientes: pendientes, sorteo: null, sin_sortear: false, emparejamiento: null, plazo_desde: null, plazo_hasta: null },
       participantes, sustituciones: [], clasificacion, emparejamientos: (r.encuentros || []).map(encuentro),
     };
   }

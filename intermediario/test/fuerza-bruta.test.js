@@ -42,26 +42,26 @@ describe('fuerza bruta desde una red', () => {
     expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
   });
 
-  it('60 intentos por minuto: el 61.º, aunque sea con un código bueno, espera (mejor esfuerzo)', async () => {
+  it('600 intentos por minuto: el 601.º, aunque sea con un código bueno, espera (mejor esfuerzo)', async () => {
     const w = await mundo(); await w.escenario();
-    for (let i = 0; i < 60; i++) expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
+    for (let i = 0; i < 600; i++) expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
     const r = await w.yo('P1', { ip: w.ip(5) });
     expect(r.status).toBe(429); expect(r.json.mensaje).toBe(TOPE);
     w.reloj.avanzar(MIN + 1);
     expect((await w.yo('P1', { ip: w.ip(5) })).status).toBe(200);
   });
 
-  it('el límite real de Cloudflare (binding) está enchufado y es de 60 por minuto', async () => {
+  it('el límite real de Cloudflare (binding) está enchufado y es de 600 por minuto (un sábado de parejas: 100 jugadores en la misma wifi)', async () => {
     const w = await mundo(); await w.escenario();
     const app = crear({ ahora: () => w.reloj.t, cache: null });
     const real = { ...w.entorno, LIMITE_RED: env.LIMITE_RED };
     const estados = [];
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 604; i++) {
       const r = await app.fetch(new Request(`https://x.invalid/v1/t/${w.torneo}/j/1/yo`, { method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': w.ip(77) }, body: JSON.stringify({ clave: w.personas.P1.clave }) }), real, { waitUntil() {} });
       estados.push(r.status);
     }
-    expect(estados.slice(0, 60)).toEqual(Array(60).fill(200));
-    expect(estados.slice(60)).toContain(429);
+    expect(estados.slice(0, 600)).toEqual(Array(600).fill(200));
+    expect(estados.slice(600)).toContain(429);
   });
 
   it('el límite por minuto también corta /envio y /publico (cada ruta tiene su propia cuenta)', async () => {

@@ -52,6 +52,9 @@
      «Por tiempo» no viaja en el sobre ni en la marca (dos envíos con los mismos tantos nunca discrepan por eso): se deduce, ganadora por debajo de 300.
      Un P| solo se lee diciendo que el campeonato es de parejas, y un J| solo en el SP: así nunca se mezclan. «No se ha jugado» vale en los dos. */
   const CANONICO_P = /^P\|(0|[1-9]\d{0,2})-(0|[1-9]\d{0,2})$/, TOPE_PARTIDA = 300;
+  // PROVISIONAL (aprobado como provisional): si una partida acaba por tiempo y la ganadora no llega a este número de tantos, el panel avisa a la mesa de control para que mire el acta.
+  // Es solo un aviso, nunca bloquea ni cambia lo que se acepta. Es el único sitio donde vive este valor.
+  const AVISO_TIEMPO_BAJO = 250;
   const TEXTO_TANTOS_PARTIDA = 'Resultado incorrecto. Cada pareja puede tener de 0 a 300 tantos y no hay empates: si va igualada se juega otra vez, y vale el resultado de la partida que decide.';   // un solo texto, para la pantalla y para el panel
   const tantosPartidaValen = (izq, dcha) => Number.isInteger(izq) && Number.isInteger(dcha) && izq >= 0 && dcha >= 0 && izq <= TOPE_PARTIDA && dcha <= TOPE_PARTIDA && izq !== dcha;
   const resultadoPartida = (izq, dcha) => (tantosPartidaValen(izq, dcha) ? `P|${izq}-${dcha}` : null);
@@ -100,7 +103,7 @@
     return aB64url(new Uint8Array(await sutil.sign('HMAC', k.hmac, enc.encode(`l|${t}|${cuatro}`))).slice(0, 16));
   }
 
-  const Envios = { NO_JUGADA, TEXTO_TANTOS, TEXTO_TANTOS_PARTIDA, normalizar4, cuatroCifras, clave4, resultado, resultadoPartida, leerResultado, claves, claveEnvios, marca, sobre, abrir };
+  const Envios = { NO_JUGADA, AVISO_TIEMPO_BAJO, TEXTO_TANTOS, TEXTO_TANTOS_PARTIDA, normalizar4, cuatroCifras, clave4, resultado, resultadoPartida, leerResultado, claves, claveEnvios, marca, sobre, abrir };
   if (typeof module !== 'undefined' && module.exports) module.exports = Envios; else raiz.Envios = Envios;
   if (!raiz.document) return;
 
