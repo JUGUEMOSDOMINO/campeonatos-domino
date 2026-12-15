@@ -55,6 +55,10 @@ function crear({ token = 'TokenDeEjemploQueNoEsReal0123456789abcdef=', origen = 
     let b = null;
     if (crudo !== null && crudo !== undefined) { assert(/^application\/json/.test(h['content-type']), 'Content-Type'); try { b = JSON.parse(crudo); } catch (e) { return err(400, 'peticion_invalida'); } }
     const ok = (extra = {}) => json(200, { ok: true, ...extra });
+    if (metodo === 'GET' && ruta === '/estado') {   // como GET /estado del Worker: solo banderas y cuentas, sin crear nada
+      const creado = w.entradas.size > 0 || w.jornadas.size > 0, js = [...w.jornadas.values()];
+      return json(200, { creado, abierto: creado && !w.cerradoCampeonato, cerrado: creado && w.cerradoCampeonato, jornadas: js.length, jornadas_cerradas: js.filter((x) => x.cerrada).length, licencias: w.entradas.size });
+    }
     if (metodo === 'GET' && ruta === '/avisos') return json(200, { pausada: false, avisos: [] });
     if (metodo === 'GET' && ruta === '/licencias') return json(200, { entradas: [...w.entradas.entries()].map(([sello, v]) => ({ sello, creado: v.creado })).sort((a, c) => a.creado - c.creado || (a.sello < c.sello ? -1 : 1)) });
     if (metodo === 'PUT' && ruta === '/licencias') {
