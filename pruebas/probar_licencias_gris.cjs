@@ -21,7 +21,7 @@ const puts = (w) => w.peticiones.filter((x) => x.metodo === 'PUT' && /\/licencia
   bien('con todo registrado y coincidente, «Registrar licencias» queda en gris con su aviso');
 
   // lo publicado cambia desde el último registro de este navegador → se enciende
-  await pg.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('tumesa.lic.')) localStorage.setItem(k, 'otra-huella'); });
+  await pg.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('tumesa.huella.')) localStorage.setItem(k, 'f'.repeat(64)); });
   await pg.selectOption('#campeonato', ''); await elegir(pg);
   await pg.waitForFunction(() => /han cambiado/.test(document.querySelector('#licencias-resumen').textContent));
   assert(!(await pg.isDisabled('#licencias-registrar')), 'licencias cambiadas: encendido');

@@ -64,8 +64,7 @@
     async function leerPersonas() {
       try { const l = Pe.leer(await det.leer(`${det.base}/personas.json`, true)); return l.error ? Pe.vacio() : l.datos; } catch (e) { return Pe.vacio(); }
     }
-    /* Huella de lo que se registraría (sello, clave ya mezclada con K_env, pareja, puesto): el intermediario solo devuelve sellos, así que así se nota que una licencia ha cambiado con el mismo sello. Vive solo en este navegador. */
-    const CLAVE_HUELLA = 'tumesa.lic.';
+    /* Huella de lo que se registraría (sello, clave ya mezclada con K_env, pareja, puesto): el intermediario solo devuelve sellos, así que así se nota que una licencia ha cambiado con el mismo sello. Vive solo en este navegador (assets/huella.js). */
     let huella = null, cambiadas = false;
     async function huellaDe(lista) {
       const txt = lista.map((x) => [x.sello, x.clave, x.pareja, x.puesto].join('|')).sort().join('\n');
@@ -76,7 +75,7 @@
       const activos = await cliente.licencias();
       modelo = await R.preparar({ t, actual, personas: await leerPersonas(), kEnv, activos, mesas: J.mesasPendientes(actual.emparejamientos, actual.torneo && actual.torneo.tipo === 'parejas' ? 'parejas' : undefined) });
       huella = await huellaDe(await R.entradas(modelo, kEnv));
-      let guardada = null; try { guardada = raiz.localStorage.getItem(CLAVE_HUELLA + t); } catch (e) { /* sin almacenamiento: solo se comparan los sellos */ }
+      const guardada = raiz.Huella.leer(t);   // sin almacenamiento: solo se comparan los sellos
       cambiadas = !!guardada && guardada !== huella;
       pintarLicencias();
     }
@@ -154,7 +153,7 @@
       let r;
       try { r = await R.enviar(cliente, await R.entradas(modelo, kEnv)); } finally { ocupado = false; pintarLicencias(); }
       if (r.error && r.error.estado === 401) pintarConexion();
-      if (!r.error) { try { raiz.localStorage.setItem(CLAVE_HUELLA + t, await huellaDe(await R.entradas(modelo, kEnv))); } catch (e) { /* no pasa nada */ } }
+      if (!r.error) raiz.Huella.guardar(t, await huellaDe(await R.entradas(modelo, kEnv)));
       estado('#licencias-estado', r.error ? `${r.error.message || 'No se ha podido registrar.'} Prueba otra vez antes de dar el enlace a los jugadores.` : `Registradas ${r.registradas} licencias.`, !!r.error);
       try { await refrescar(); } catch (e) { pintarLicencias(); }
     }
