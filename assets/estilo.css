@@ -749,7 +749,7 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .acciones-calendario { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 16px 0 24px; }
 /* BOTÓN + VER LIBRO MÁS ALTO */
 #lista + .boton {
-  padding-top: 16px;
-  padding-bottom: 16px;
+  padding-top: 20px;
+  padding-bottom: 20px;
   font-size: 1.08rem;
 }
