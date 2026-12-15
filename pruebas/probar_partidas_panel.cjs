@@ -71,18 +71,20 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
   assert(/Faltan 2 mesas por tener resultado aceptado: 2, 4\. Complétalas desde las actas/.test(await texto(pg.locator('#excel-notas'))), await texto(pg.locator('#excel-notas')));
   bien('lectura: «gana 278-260 · por tiempo», filtro «solo por tiempo» con su cuenta, aceptar, bloque «mesa, tantos izq, tantos dcha» por mesa sin «T» y las mesas que faltan por número');
 
-  // ---- cerrar los envíos: un clic, sin confirmación; reabrir ----
+  // ---- cerrar los envíos: doble confirmación (desde el 15/12); reabrir: un clic ----
   assert.strictEqual(await pg.locator('#jornada-cerrar').innerText(), 'Cerrar los envíos de la partida 5');
-  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#jornada-estado:has-text("cerrados")');
-  assert.deepStrictEqual(r.dialogos, [], 'sin diálogos del navegador');
-  assert.strictEqual(await pg.locator('.modal, dialog[open], #confirmar:visible').count(), 0, 'ninguna confirmación');
+  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#confirmar:not([hidden])');
+  assert(/partida 5/.test(await pg.textContent('#confirmar-texto')) && /Reabrir los envíos de la partida 5/.test(await pg.textContent('#confirmar-texto')), 'la primera dice que se reabre y cómo');
+  await pg.click('#confirmar-no'); assert.strictEqual(w.peticiones.filter((x) => /\/j\/5\/cierre$/.test(x.ruta)).length, 0, 'un No no manda nada');
+  await pg.click('#jornada-cerrar'); await pg.click('#confirmar-si'); await pg.waitForFunction(() => /Última comprobación/.test(document.querySelector('#confirmar-texto').textContent)); await pg.click('#confirmar-si'); await pg.waitForSelector('#jornada-estado:has-text("cerrados")');
+  assert.deepStrictEqual(r.dialogos, [], 'sin diálogos del navegador (las confirmaciones son las de la página)');
   const cierres = w.peticiones.filter((x) => /\/j\/5\/cierre$/.test(x.ruta)); assert.strictEqual(cierres.length, 1); assert.deepStrictEqual(JSON.parse(cierres[0].cuerpo), { cerrada: true });
   assert.strictEqual(await pg.locator('#jornada-cerrar').innerText(), 'Reabrir los envíos de la partida 5');
   assert(/Los envíos de la partida 5 están cerrados/.test(await texto(pg.locator('#jornada-estado'))));
   await pg.click('#jornada-cerrar'); await pg.waitForSelector('#jornada-estado:has-text("están abiertos")');
   assert.deepStrictEqual(JSON.parse(w.peticiones.filter((x) => /\/j\/5\/cierre$/.test(x.ruta)).pop().cuerpo), { cerrada: false });
-  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#jornada-estado:has-text("cerrados")');
-  bien('«Cerrar los envíos de la partida 5»: un clic, sin confirmación ni diálogo, se puede reabrir con «Reabrir los envíos de la partida 5»');
+  await pg.click('#jornada-cerrar'); await pg.waitForSelector('#confirmar:not([hidden])'); await pg.click('#confirmar-si'); await pg.waitForFunction(() => /Última comprobación/.test(document.querySelector('#confirmar-texto').textContent)); await pg.click('#confirmar-si'); await pg.waitForSelector('#jornada-estado:has-text("cerrados")');
+  bien('«Cerrar los envíos de la partida 5»: doble confirmación (cada una dice cómo reabrir), sin diálogos del navegador; reabrir con «Reabrir los envíos de la partida 5» sigue siendo un clic');
   await sinCortes320(pg, 'panel de parejas');
 
   // ---- la partida siguiente: se abre sola al publicarse (mirando solo lo publicado) ----

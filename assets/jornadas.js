@@ -38,8 +38,19 @@
   const mioDe = (jj) => (manuales[jj] = manuales[jj] || {}), vistosDe = (jj) => (vistos[jj] = vistos[jj] || {}), rechazosDe = (jj) => (rechazos[jj] = rechazos[jj] || {});
   const mio = () => mioDe(j);
   const anterior = (jj) => jj !== ctx.actual.jornada.numero;       // las jornadas anteriores son solo de lectura
-  const CONTROLES = '#jornada-num, #jornada-abrir, #jornada-cerrar, #jornada-cerrar-campeonato, #jornada-leer, #aceptar-coinciden, #cierre-abrir, #mesas-lista button';
-  const aplicarOcupado = () => { for (const x of raiz.document.querySelectorAll(CONTROLES)) x.disabled = ocupado; };
+  const CONTROLES = '#jornada-num, #jornada-abrir, #jornada-cerrar, #jornada-cerrar-campeonato, #jornada-leer, #aceptar-coinciden, #cierre-abrir, #cierre-reabrir, #mesas-lista button';
+  const grises = new Set();                         // botones apagados por el estado del campeonato en el intermediario (no por estar ocupado)
+  const aplicarOcupado = () => { for (const x of raiz.document.querySelectorAll(CONTROLES)) x.disabled = ocupado || grises.has(x.id); };
+  let estadoW = null;                               // GET /estado del intermediario, o null si no se sabe
+  function pintarCierre() {
+    const e = estadoW; grises.clear(); let txt;
+    if (!e) txt = 'No he podido saber si el campeonato está abierto o cerrado en el intermediario. Los botones siguen disponibles: repetir un cierre no estropea nada.';
+    else if (!e.creado) { grises.add('cierre-abrir'); grises.add('cierre-reabrir'); txt = 'Este campeonato todavía no existe en el intermediario (no hay licencias registradas ni jornadas abiertas): no hay nada que cerrar ni que reabrir.'; }
+    else if (e.cerrado) { grises.add('cierre-abrir'); txt = 'El campeonato ya está cerrado en el intermediario, por eso «Cerrar» está en gris. Para que los jugadores puedan enviar otra vez, usa «Reabrir el campeonato».'; }
+    else { grises.add('cierre-reabrir'); txt = 'El campeonato está abierto en el intermediario: no hay nada que reabrir.'; }
+    $('#cierre-situacion').textContent = u(txt); aplicarOcupado();
+  }
+  async function leerEstado() { try { estadoW = await ctx.cliente.estadoCampeonato(); } catch (e) { estadoW = null; } pintarCierre(); }
   async function trabajar(fn) {                     // una sola cosa a la vez: si ya se está trabajando, no hace nada
     if (ocupado) return;
     const mio = ++turno;
@@ -252,7 +263,7 @@
     if (!l.n) return mensaje('No hay ninguna mesa pendiente con jugadores identificados en las dos parejas: no hay lista que mandar.', true);
     mensaje('Mandando la lista de mesas…');
     try { await ctx.cliente.mesas(jj, l.grupos); } catch (e) { return mensaje(e.message, true); }
-    await cargar(false, jj);
+    await cargar(false, jj); await leerEstado();
     const aparte = [l.sinJugadores.length ? `${l.sinJugadores.length} sin mandar porque en una pareja no hay nadie con código de persona (${l.sinJugadores.map((m) => `grupo ${m.grupo}, mesa ${m.mesa}`).join('; ')})` : '',
       l.repetidos.length ? `${l.repetidos.length} sin mandar porque repiten a un jugador de otra mesa (${l.repetidos.map((m) => `grupo ${m.grupo}, mesa ${m.mesa}`).join('; ')})` : ''].filter(Boolean);
     mensaje(`Lista mandada: ${l.n} ${l.n === 1 ? 'mesa' : 'mesas'}.${aparte.length ? ' Quedan ' + aparte.join('; ') + '.' : ''} Los envíos de las mesas que ya no están en la lista, si no están aceptados, se descartan solos.`);
@@ -263,19 +274,29 @@
     const jj = j;
     if (anterior(jj)) return mensaje('Esa jornada es anterior: solo se puede mirar. No se ha cambiado nada.', true);
     const cerrada = envioW === 'cerrada';
-    if (!cerrada && tipoP() !== 'parejas' && !(await confirmar(`Al cerrar la jornada ${jj}, los jugadores no podrán enviar ni cambiar su resultado. Puedes reabrirla cuando quieras.`, '', 'Sí, cerrar la jornada'))) return;
+    if (!cerrada) {
+      const reab = tipoP() === 'parejas' ? `«Reabrir los envíos de la partida ${jj}»` : '«Reabrir los envíos»';
+      if (!(await confirmar(`Vas a cerrar la jornada ${jj}: los jugadores ya no podrán enviar ni cambiar su resultado. Se puede reabrir: podrás hacerlo con el botón ${reab} de este mismo apartado, cuando quieras.`, '', 'Sí, seguir'))) return;
+      if (!(await confirmar(`Última comprobación: se cierra solo la jornada ${jj}, no el campeonato. Podrás reabrirla con el botón ${reab} de este apartado.`, '', 'Sí, cerrar la jornada'))) return;
+    }
     let r;
     try { r = await ctx.cliente.cerrarJornada(jj, !cerrada); } catch (e) { return mensaje(e.message, true); }
     cierrePendiente = null;
-    await cargar(false, jj);
+    await cargar(false, jj); await leerEstado();
     if (cerrada) return mensaje(`${tipoP() === 'parejas' ? `Envíos de la partida ${jj} reabiertos.` : `Jornada ${jj} reabierta.`}${r && r.campeonato_reabierto ? ' El campeonato también se ha reabierto en el intermediario.' : ''}`);
     mensaje(tipoP() === 'parejas' ? `Envíos de la partida ${jj} cerrados.` : `Jornada ${jj} cerrada.`);
     if (esUltima(jj)) await ofrecerCierreDelCampeonato(jj);
   }
-  // Lo que se cierra y lo que pasa después, en una sola pregunta (la del cierre a mano, la de CERRAR, sigue en #cierre-abrir).
-  const preguntaCierre = (jj, n) => `${n ? `Era la última jornada del campeonato (la ${jj} de ${n}). ` : ''}¿Cierro también el campeonato en el intermediario? Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra por su cuenta lo que enviaron y sus códigos. La web y el ranking no se tocan. Si lo cierras sin querer, reabre una jornada antes de esos 60 días y el campeonato se reabre.`;
+  // Cerrar el campeonato lleva SIEMPRE dos confirmaciones (la segunda, escribiendo CERRAR) y cada una dice que se puede reabrir y cómo.
+  const SE_REABRE = 'Se puede reabrir: con el botón «Reabrir el campeonato» de este apartado, antes de que pasen los 60 días (al reabrirlo se cancela el borrado). Las jornadas siguen cerradas hasta que reabras cada una con su botón «Reabrir los envíos».';
+  const PERDER = 'Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra por su cuenta lo que enviaron y sus códigos. La web y el ranking no se tocan.';
+  async function confirmarCierreCampeonato(intro) {
+    if (!(await confirmar(`${intro}Vas a cerrar el campeonato en el intermediario. ${PERDER} ${SE_REABRE}`, '', 'Sí, seguir'))) return false;
+    return confirmar(`Última comprobación: esto es lo que se hace al final del campeonato, no al final de una jornada. ${SE_REABRE}`, 'CERRAR', 'Sí, cerrar el campeonato');
+  }
+  const introUltima = (jj, n) => (n ? `Era la última jornada del campeonato (la ${jj} de ${n}). ` : '');
   async function ofrecerCierreDelCampeonato(jj) {
-    if (!(await confirmar(preguntaCierre(jj, ctx.actual.torneo.n_jornadas), '', 'Sí, cerrar el campeonato'))) return;
+    if (!(await confirmarCierreCampeonato(introUltima(jj, ctx.actual.torneo.n_jornadas)))) return;
     await cerrarElCampeonato(jj);
   }
   // El segundo paso: el campeonato (el intermediario cierra con él todas sus jornadas). Si se corta, la jornada ya está cerrada y se puede terminar con el botón.
@@ -284,24 +305,31 @@
       cierrePendiente = { t: ctx.t, j: jj }; pintar();
       return mensaje(`La jornada ${jj} está cerrada, pero el campeonato todavía no: ${e.message} Puedes volver a intentarlo con «Cerrar también el campeonato».`, true);
     }
-    cierrePendiente = null; pintar();
+    cierrePendiente = null; pintar(); await leerEstado();
     $('#cierre-estado').textContent = 'El campeonato está cerrado en el intermediario.';
     mensaje(`Jornada ${jj} cerrada. El campeonato también está cerrado en el intermediario: los jugadores ya no pueden enviar.`);
   }
   async function terminarElCierre() {
     const p = cierrePendiente;
     if (!p || p.t !== ctx.t || p.j !== j || envioW !== 'cerrada' || anterior(j)) return;
-    if (!(await confirmar(preguntaCierre(j, ctx.actual.torneo.n_jornadas), '', 'Sí, cerrar el campeonato'))) return;
+    if (!(await confirmarCierreCampeonato(introUltima(j, ctx.actual.torneo.n_jornadas)))) return;
     await cerrarElCampeonato(j);
   }
 
   /* ---------- cerrar el campeonato ---------- */
   async function cerrarCampeonato() {
-    if (!(await confirmar(`Vas a cerrar el campeonato en el intermediario. Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra solo los envíos y los códigos de este campeonato. La web y el ranking no se tocan.`, '', 'Sí, seguir'))) return;
-    if (!(await confirmar('Última comprobación: esto es lo que se hace al final del campeonato, no al final de una jornada. Si lo haces por error, reabre una jornada y el campeonato se reabre.', 'CERRAR', 'Sí, cerrar el campeonato'))) return;
+    if (!(await confirmarCierreCampeonato(''))) return;
     try { await ctx.cliente.cerrarCampeonato(true); } catch (e) { return ($('#cierre-estado').textContent = e.message); }
-    cierrePendiente = null; pintar();
+    cierrePendiente = null; pintar(); await leerEstado();
     $('#cierre-estado').textContent = 'El campeonato está cerrado en el intermediario.';
+  }
+  // Reabrir el campeonato ({cerrado:false}): quita el cierre, así que ya no se borra a los 60 días. NO reabre las jornadas: eso lo hace cada «Reabrir los envíos». También con doble confirmación (la segunda, escribiendo REABRIR).
+  async function reabrirCampeonato() {
+    if (!(await confirmar('Vas a reabrir el campeonato en el intermediario: se cancela el borrado de los 60 días. Las jornadas siguen cerradas: para que los jugadores puedan enviar, reabre después la jornada con su botón «Reabrir los envíos». Lo que ya enviaron se conserva y sus sellos no cambian. Si hace falta, se puede volver a cerrar con «Cerrar el campeonato».', '', 'Sí, seguir'))) return;
+    if (!(await confirmar('Última comprobación: vas a reabrir el campeonato entero. Se puede volver a cerrar con «Cerrar el campeonato» de este apartado.', 'REABRIR', 'Sí, reabrir el campeonato'))) return;
+    try { await ctx.cliente.cerrarCampeonato(false); } catch (e) { return ($('#cierre-estado').textContent = e.message); }
+    pintar(); await leerEstado();
+    $('#cierre-estado').textContent = 'El campeonato está reabierto en el intermediario. Las jornadas siguen como estaban: reabre la que haga falta.';
   }
 
   // El selector de partida o jornada, con sus palabras (parejas: «Partida»), y lo que solo existe en parejas (abrir sola, solo por tiempo).
@@ -318,7 +346,7 @@
     pintarSelector(n);
     for (const id of ['#paso-jornada', '#paso-cierre']) $(id).hidden = false;
     $('#cierre-estado').textContent = '';
-    trabajar(() => cargar()).catch(() => {});
+    trabajar(async () => { await cargar(); await leerEstado(); }).catch(() => {});
     vigilar();
   }
   /* Parejas: cada 15 s se mira lo publicado (un archivo estático: actual.json, nunca el intermediario). Si la mesa de control ha publicado una partida más alta, el panel la pone en el selector y,
@@ -362,6 +390,7 @@
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     $('#jornada-cerrar-campeonato').addEventListener('click', () => { trabajar(terminarElCierre).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)); });
     $('#cierre-abrir').addEventListener('click', () => { trabajar(cerrarCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido cerrar. Prueba otra vez.')); });
+    $('#cierre-reabrir').addEventListener('click', () => { trabajar(reabrirCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido reabrir. Prueba otra vez.')); });
     $('#solo-tiempo').addEventListener('change', () => pintar());
     $('#excel-copiar').addEventListener('click', async () => {
       try { await raiz.navigator.clipboard.writeText($('#excel-bloque').textContent); mensaje('Copiado. Pégalo en la hoja del Excel.'); } catch (e) { mensaje('Este navegador no me deja copiar. Selecciona el texto y cópialo a mano.', true); }
