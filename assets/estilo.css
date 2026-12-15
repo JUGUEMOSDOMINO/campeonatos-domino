@@ -756,3 +756,19 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
   font-weight: 700;
   letter-spacing: 0.3px;
 }
+/* AGRANDAR BANNER FEDERACIÓN VALENCIANA */
+.banner-fed {
+  padding: 18px 20px;
+  min-height: 98px;
+  gap: 16px;
+}
+
+.banner-fed img {
+  width: 64px;
+  height: 64px;
+}
+
+.banner-fed-nombre {
+  font-size: 1.12rem;
+  line-height: 1.25;
+}
