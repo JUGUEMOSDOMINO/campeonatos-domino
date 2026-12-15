@@ -297,9 +297,9 @@
    }
   ],
   "jornada": {
-   "completa": true,
+   "completa": false,
    "emparejamiento": null,
-   "mesas_pendientes": 0,
+   "mesas_pendientes": 2,
    "numero": 3,
    "plazo_desde": null,
    "plazo_hasta": null,
