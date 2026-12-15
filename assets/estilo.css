@@ -683,3 +683,51 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 .boton-enviar { margin-top: 6px; padding: 8px 14px; }
 .enlace-envios-torneo { margin: 12px 0 0; }
 .enlace-envios-torneo .boton { max-width: 100%; box-sizing: border-box; white-space: normal; }
+/* BANNER COMPACTO CALENDARIO 2027 */
+.banner-cal {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0;
+  padding: 14px 18px;
+  background: linear-gradient(135deg, #0d633b, #084227);
+  color: #ffffff;
+  border-radius: 12px;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(13, 99, 59, 0.22);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.banner-cal:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(13, 99, 59, 0.32);
+}
+
+.banner-cal-icono {
+  font-size: 2rem;
+  line-height: 1;
+  background: rgba(255, 255, 255, 0.14);
+  padding: 10px;
+  border-radius: 10px;
+}
+
+.banner-cal-sup {
+  display: block;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #a8e6c8;
+  font-weight: 600;
+}
+
+.banner-cal-nombre {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 2px 0;
+  color: #ffffff;
+}
+
+.banner-cal-sub {
+  font-size: 0.85rem;
+  color: #e2f7ed;
+}
