@@ -820,3 +820,46 @@ header.portada {
   font-size: 0.8rem;
 }
 
+/* CABECERA COMPACTA SOLO EN MÓVIL */
+@media (max-width: 640px) {
+  header.portada {
+    padding-top: 6px !important;
+    padding-bottom: 10px !important;
+  }
+
+  .barra-portada {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .portada-in {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .portada-in h1 {
+    font-size: 1.32rem !important;
+    margin-bottom: 2px !important;
+  }
+
+  .portada-in > p {
+    font-size: 0.82rem !important;
+    line-height: 1.25 !important;
+    margin-bottom: 6px !important;
+  }
+
+  .portada-in .buscador label {
+    font-size: 0.85rem !important;
+    margin-bottom: 3px !important;
+  }
+
+  .portada-in .buscador input {
+    padding: 7px 10px !important;
+    font-size: 0.95rem !important;
+  }
+
+  .portada-in .pista {
+    font-size: 0.75rem !important;
+    margin-top: 3px !important;
+  }
+}
