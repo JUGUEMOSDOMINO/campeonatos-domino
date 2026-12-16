@@ -772,32 +772,50 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
   font-size: 1.12rem;
   line-height: 1.25;
 }
-/* CABECERA DE PORTADA MÁS COMPACTA */
+/* CABECERA DE PORTADA EXTRA COMPACTA */
 header.portada {
-  padding-bottom: 18px;
-}
-
-.portada-in {
-  padding-top: 12px;
+  padding-top: 8px;
   padding-bottom: 12px;
 }
 
+.barra-portada {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.portada-in {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
 .portada-in h1 {
-  font-size: 1.85rem;
+  font-size: 1.55rem;
   margin-top: 0;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .portada-in > p {
-  font-size: 0.95rem;
-  margin-bottom: 12px;
+  font-size: 0.9rem;
+  margin-bottom: 8px;
 }
 
 .portada-in .buscador {
-  margin-top: 8px;
+  margin-top: 4px;
+}
+
+.portada-in .buscador label {
+  margin-bottom: 4px;
+  font-size: 0.9rem;
 }
 
 .portada-in .buscador input {
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
+
+.portada-in .pista {
+  margin-top: 4px;
+  margin-bottom: 0;
+  font-size: 0.8rem;
+}
+
