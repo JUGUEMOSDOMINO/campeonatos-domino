@@ -858,8 +858,6 @@ document.addEventListener('DOMContentLoaded', () => {
             logMsg: `Sorteo FED, sale ${getPlayerLabel(winner)} y tiene salida libre.`
         };
 
-     }
-
     function startNewMatch() {
         clearTimers();
         assignRandomBots();
