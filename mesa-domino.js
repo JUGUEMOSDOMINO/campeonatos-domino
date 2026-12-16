@@ -907,15 +907,6 @@ document.addEventListener('DOMContentLoaded', () => {
         clearTimers();
         assignRandomBots();
         state.scores = { us: 0, them: 0 };
-        state.isFirstHand = true;
-        state.startingPlayer = null;
-        updateScoreboard();
-        startNewHand();
-    }
-    function startNewMatch() {
-        clearTimers();
-        assignRandomBots();
-        state.scores = { us: 0, them: 0 };
         state.scoreHistory = new Array();
         state.isFirstHand = true;
         state.startingPlayer = null;
