@@ -772,3 +772,32 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
   font-size: 1.12rem;
   line-height: 1.25;
 }
+/* CABECERA DE PORTADA MÁS COMPACTA */
+header.portada {
+  padding-bottom: 18px;
+}
+
+.portada-in {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.portada-in h1 {
+  font-size: 1.85rem;
+  margin-top: 0;
+  margin-bottom: 6px;
+}
+
+.portada-in > p {
+  font-size: 0.95rem;
+  margin-bottom: 12px;
+}
+
+.portada-in .buscador {
+  margin-top: 8px;
+}
+
+.portada-in .buscador input {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
