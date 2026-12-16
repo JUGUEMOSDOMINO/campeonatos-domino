@@ -436,11 +436,11 @@ document.addEventListener('DOMContentLoaded', () => {
         );
     }
 
-       function getValidSides(tile, playerIdx = state.currentTurn) {
+ function getValidSides(tile, playerIdx = state.currentTurn) {
     if (state.board.length === 0) return Array.of('center');
 
-    // Regla FED 1: En la primera jugada tras la salida, siempre se entra por la derecha ('right'),
-    // incluso si el segundo jugador pasa y la coloca el tercero o cuarto.
+    // Regla FED 1: En la primera jugada tras la salida, siempre se entra por 'right'
+    // (Norte/arriba en salida vertical móvil, derecha en salida horizontal).
     if (state.board.length === 1 && state.leftEnd === state.rightEnd) {
         if (tile.a === state.rightEnd || tile.b === state.rightEnd) {
             return Array.of('right');
@@ -454,20 +454,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const isMobile = window.innerWidth <= 900;
             const isVerticalStart = isMobile && (state.startingPlayer === 0 || state.startingPlayer === 2);
 
-            // Si conocemos las coordenadas reales de ambas puntas en el tablero, elegimos
-            // la que queda a la derecha del jugador o la más cercana cuando está alineado con él.
             if (state.endCoords && state.endCoords.left && state.endCoords.right) {
                 const L = state.endCoords.left;
                 const R = state.endCoords.right;
-                if (playerIdx === 0) return Array.of(R.cy >= L.cy ? 'right' : 'left'); // Abajo: más cercana abajo
-                if (playerIdx === 2) return Array.of(L.cy <= R.cy ? 'left' : 'right'); // Arriba: más cercana arriba
+                if (playerIdx === 0) return Array.of(L.cy >= R.cy ? 'left' : 'right'); // Abajo: más cercana abajo
+                if (playerIdx === 2) return Array.of(R.cy <= L.cy ? 'right' : 'left'); // Arriba: más cercana arriba
                 if (playerIdx === 1) return Array.of(R.cx >= L.cx ? 'right' : 'left'); // Derecha: más cercana derecha
                 if (playerIdx === 3) return Array.of(L.cx <= R.cx ? 'left' : 'right'); // Izquierda: más cercana izquierda
             }
 
-            // Respaldo geométrico según orientación inicial
             if (isVerticalStart) {
-                const forcedSide = (playerIdx === 0 || playerIdx === 3) ? 'right' : 'left';
+                const forcedSide = (playerIdx === 1 || playerIdx === 2) ? 'right' : 'left';
                 return Array.of(forcedSide);
             }
             const forcedSide = (playerIdx === 0 || playerIdx === 1) ? 'right' : 'left';
@@ -520,7 +517,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return tileEl;
     }
       // === INICIO RENDERBOARD - PARTE A (CONFIGURACIÓN Y BRAZO DERECHO) ===
-    function renderBoard() {
+  function renderBoard() {
     dom.carroContainer.innerHTML = '';
     if (state.board.length === 0) return;
 
@@ -530,12 +527,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const isMobile = window.innerWidth <= 900;
     const isVerticalStart = isMobile && (state.startingPlayer === 0 || state.startingPlayer === 2);
 
-    const S = isMobile ? 28 : 42;
+    const S = isMobile ? 26 : 42;
     const L = S * 2;
-    const GAP = 2;
+    const GAP = 0;
 
-    const halfW = Math.max(100, (dom.carroContainer.clientWidth - 20) / 2);
-    const halfH = Math.max(100, (dom.carroContainer.clientHeight - 20) / 2);
+    const halfW = Math.max(110, (dom.carroContainer.clientWidth - 16) / 2);
+    const halfH = Math.max(110, (dom.carroContainer.clientHeight - 16) / 2);
 
     const stage = document.createElement('div');
     stage.className = 'carro-stage';
@@ -601,16 +598,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const centerItem = state.board.at(centerIdx);
-    const initialLeftDir = isVerticalStart ? 'U' : 'L';
-    const initialRightDir = isVerticalStart ? 'D' : 'R';
+    // Vertical móvil: 'right' sube al norte ('U') y gira antihorario (U -> L -> D -> R)
+    // 'left' baja al sur ('D') y gira antihorario (D -> R -> U -> L)
+    const initialLeftDir = isVerticalStart ? 'D' : 'L';
+    const initialRightDir = isVerticalStart ? 'U' : 'R';
 
     const cBox = addPlacedTile(centerItem.left, centerItem.right, centerItem.isDouble, 0, 0, initialRightDir);
 
-    // BRAZO DERECHO LÓGICO
+    // BRAZO DERECHO LÓGICO (giro antihorario por el perímetro real)
     let rLast = cBox;
     let rDir = initialRightDir;
     let rLegTiles = 0;
-    let rTurn = 0;
+    let rLap = 0;
     let rNormalSinceDouble = centerItem.isDouble ? 0 : 2;
 
     for (let i = centerIdx + 1; i < state.board.length; i++) {
@@ -625,35 +624,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         let justTurned = false;
         const prevrDir = rDir;
+        const inset = rLap * (S + 4);
+
         if (!item.isDouble) {
-            if (isMobile && isVerticalStart) {
-                if (rDir === 'D' && rTurn === 0 && rNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH * 0.58)) {
-                    rDir = 'R'; justTurned = true; rLegTiles = 0; rTurn = 1;
-                } else if (rDir === 'R' && rTurn === 1 && rLegTiles >= 2) {
-                    rDir = 'U'; justTurned = true; rLegTiles = 0; rTurn = 2;
-                } else if (rDir === 'U' && rTurn === 2 && rNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH * 0.72)) {
-                    rDir = 'R'; justTurned = true; rLegTiles = 0; rTurn = 3;
-                } else if (rDir === 'R' && rTurn === 3 && rLegTiles >= 2) {
-                    rDir = 'D'; justTurned = true; rLegTiles = 0; rTurn = 4;
-                } else if (rDir === 'D' && rTurn === 4 && rNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH * 0.85)) {
-                    rDir = 'L'; justTurned = true; rLegTiles = 0; rTurn = 5;
-                } else if (rDir === 'L' && rTurn === 5 && rNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -halfW * 0.85)) {
-                    rDir = 'U'; justTurned = true; rLegTiles = 0; rTurn = 6;
-                }
-            } else if (isMobile && !isVerticalStart) {
-                if (rDir === 'R' && rTurn === 0 && rLegTiles >= 2) {
-                    rDir = 'U'; justTurned = true; rLegTiles = 0; rTurn = 1;
-                } else if (rDir === 'U' && rTurn === 1 && rNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH * 0.58)) {
-                    rDir = 'R'; justTurned = true; rLegTiles = 0; rTurn = 2;
-                } else if (rDir === 'R' && rTurn === 2 && rLegTiles >= 2) {
-                    rDir = 'D'; justTurned = true; rLegTiles = 0; rTurn = 3;
-                } else if (rDir === 'D' && rTurn === 3 && rNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH * 0.78)) {
-                    rDir = 'L'; justTurned = true; rLegTiles = 0; rTurn = 4;
-                } else if (rDir === 'L' && rTurn === 4 && rNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -halfW * 0.85)) {
-                    rDir = 'U'; justTurned = true; rLegTiles = 0; rTurn = 5;
+            if (isMobile) {
+                // Giro contrario al reloj: U -> L -> D -> R -> U
+                if (rDir === 'U' && rNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -(halfH - 6 - inset))) {
+                    rDir = 'L'; justTurned = true; rLegTiles = 0;
+                } else if (rDir === 'L' && rNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -(halfW - 6 - inset))) {
+                    rDir = 'D'; justTurned = true; rLegTiles = 0;
+                } else if (rDir === 'D' && rNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > (halfH - 6 - inset))) {
+                    rDir = 'R'; justTurned = true; rLegTiles = 0;
+                } else if (rDir === 'R' && rNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > (halfW - 6 - inset))) {
+                    rDir = 'U'; justTurned = true; rLegTiles = 0; rLap++;
                 }
             } else {
-                // Ordenador (apaisado intacto)
+                // Ordenador intacto
                 if (rDir === 'R' && rNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > halfW - 6)) {
                     rDir = 'U'; justTurned = true; rLegTiles = 0;
                 } else if (rDir === 'U' && rLegTiles >= 2) {
@@ -676,11 +662,11 @@ document.addEventListener('DOMContentLoaded', () => {
         rLegTiles++;
     }
 
-    // BRAZO IZQUIERDO LÓGICO
+    // BRAZO IZQUIERDO LÓGICO (giro antihorario por el perímetro real)
     let lLast = cBox;
     let lDir = initialLeftDir;
     let lLegTiles = 0;
-    let lTurn = 0;
+    let lLap = 0;
     let lNormalSinceDouble = centerItem.isDouble ? 0 : 2;
 
     for (let i = centerIdx - 1; i >= 0; i--) {
@@ -695,35 +681,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         let justTurned = false;
         const prevlDir = lDir;
+        const inset = lLap * (S + 4);
+
         if (!item.isDouble) {
-            if (isMobile && isVerticalStart) {
-                if (lDir === 'U' && lTurn === 0 && lNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH * 0.58)) {
-                    lDir = 'L'; justTurned = true; lLegTiles = 0; lTurn = 1;
-                } else if (lDir === 'L' && lTurn === 1 && lLegTiles >= 2) {
-                    lDir = 'D'; justTurned = true; lLegTiles = 0; lTurn = 2;
-                } else if (lDir === 'D' && lTurn === 2 && lNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH * 0.72)) {
-                    lDir = 'L'; justTurned = true; lLegTiles = 0; lTurn = 3;
-                } else if (lDir === 'L' && lTurn === 3 && lLegTiles >= 2) {
-                    lDir = 'U'; justTurned = true; lLegTiles = 0; lTurn = 4;
-                } else if (lDir === 'U' && lTurn === 4 && lNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH * 0.85)) {
-                    lDir = 'R'; justTurned = true; lLegTiles = 0; lTurn = 5;
-                } else if (lDir === 'R' && lTurn === 5 && lNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > halfW * 0.85)) {
-                    lDir = 'D'; justTurned = true; lLegTiles = 0; lTurn = 6;
-                }
-            } else if (isMobile && !isVerticalStart) {
-                if (lDir === 'L' && lTurn === 0 && lLegTiles >= 2) {
-                    lDir = 'D'; justTurned = true; lLegTiles = 0; lTurn = 1;
-                } else if (lDir === 'D' && lTurn === 1 && lNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH * 0.58)) {
-                    lDir = 'L'; justTurned = true; lLegTiles = 0; lTurn = 2;
-                } else if (lDir === 'L' && lTurn === 2 && lLegTiles >= 2) {
-                    lDir = 'U'; justTurned = true; lLegTiles = 0; lTurn = 3;
-                } else if (lDir === 'U' && lTurn === 3 && lNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH * 0.78)) {
-                    lDir = 'R'; justTurned = true; lLegTiles = 0; lTurn = 4;
-                } else if (lDir === 'R' && lTurn === 4 && lNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > halfW * 0.85)) {
-                    lDir = 'D'; justTurned = true; lLegTiles = 0; lTurn = 5;
+            if (isMobile) {
+                // Giro contrario al reloj: D -> R -> U -> L -> D
+                if (lDir === 'D' && lNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > (halfH - 6 - inset))) {
+                    lDir = 'R'; justTurned = true; lLegTiles = 0;
+                } else if (lDir === 'R' && lNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > (halfW - 6 - inset))) {
+                    lDir = 'U'; justTurned = true; lLegTiles = 0;
+                } else if (lDir === 'U' && lNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -(halfH - 6 - inset))) {
+                    lDir = 'L'; justTurned = true; lLegTiles = 0;
+                } else if (lDir === 'L' && lNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -(halfW - 6 - inset))) {
+                    lDir = 'D'; justTurned = true; lLegTiles = 0; lLap++;
                 }
             } else {
-                // Ordenador (apaisado intacto)
+                // Ordenador intacto
                 if (lDir === 'L' && lNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -halfW + 6)) {
                     lDir = 'D'; justTurned = true; lLegTiles = 0;
                 } else if (lDir === 'D' && lLegTiles >= 2) {
@@ -746,44 +719,28 @@ document.addEventListener('DOMContentLoaded', () => {
         lLegTiles++;
     }
 
-    // Guardamos las coordenadas reales de las dos puntas para la regla FED de carro alineado
     state.endCoords = { left: lLast, right: rLast };
 
     dom.carroContainer.appendChild(stage);
 
+    // Salida clavada en (0, 0) y escalado suave solo si supera los límites
+    let maxAbsX = 0, maxAbsY = 0;
+    placed.forEach(p => {
+        maxAbsX = Math.max(maxAbsX, Math.abs(p.cx) + p.w / 2);
+        maxAbsY = Math.max(maxAbsY, Math.abs(p.cy) + p.h / 2);
+    });
+
+    const reqW = maxAbsX * 2;
+    const reqH = maxAbsY * 2;
     const availW = dom.carroContainer.clientWidth - 16;
     const availH = dom.carroContainer.clientHeight - 16;
 
-    if (isMobile) {
-        // En móvil: centramos la caja real ocupada (sin desperdiciar espacio simétrico) para que nunca se salga ni se corte
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        placed.forEach(p => {
-            minX = Math.min(minX, p.cx - p.w / 2);
-            maxX = Math.max(maxX, p.cx + p.w / 2);
-            minY = Math.min(minY, p.cy - p.h / 2);
-            maxY = Math.max(maxY, p.cy + p.h / 2);
-        });
-        const reqW = maxX - minX;
-        const reqH = maxY - minY;
-        const midX = (minX + maxX) / 2;
-        const midY = (minY + maxY) / 2;
-        const scale = (availW > 0 && availH > 0) ? Math.min(availW / reqW, availH / reqH, 1) : 1;
-        stage.style.transform = `translate(${(-midX * scale).toFixed(1)}px, ${(-midY * scale).toFixed(1)}px) scale(${scale.toFixed(3)})`;
-    } else {
-        // Ordenador: escalado original intacto
-        let maxAbsX = 0, maxAbsY = 0;
-        placed.forEach(p => {
-            maxAbsX = Math.max(maxAbsX, Math.abs(p.cx) + p.w / 2);
-            maxAbsY = Math.max(maxAbsY, Math.abs(p.cy) + p.h / 2);
-        });
-        const reqW = maxAbsX * 2;
-        const reqH = maxAbsY * 2;
-        if (availW > 0 && availH > 0 && (reqW > availW || reqH > availH)) {
-            const scale = Math.min(availW / reqW, availH / reqH, 1);
-            stage.style.transform = `scale(${scale.toFixed(3)})`;
-        }
+    if (availW > 0 && availH > 0 && (reqW > availW || reqH > availH)) {
+        const scale = Math.min(availW / reqW, availH / reqH, 1);
+        stage.style.transform = `scale(${scale.toFixed(3)})`;
     }
 }
+ 
     // === FIN RENDERBOARD - PARTE A ===
 
     function renderHands() {
