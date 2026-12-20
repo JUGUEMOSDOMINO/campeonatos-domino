@@ -909,7 +909,6 @@ document.addEventListener('DOMContentLoaded', () => {
         updateScoreboard();
         startNewHand();
     }
-
     function animateTableShuffle(durationMs, onComplete) {
         if (!dom.carroContainer) {
             if (onComplete) onComplete();
@@ -917,87 +916,95 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         dom.carroContainer.innerHTML = '';
-        const stage = document.createElement('div');
-        stage.className = 'shuffle-stage';
 
-        const isMobile = window.innerWidth <= 900;
-        const spreadX = isMobile ? 75 : 140;
-        const spreadY = isMobile ? 55 : 85;
+        requestAnimationFrame(() => {
+            if (!state.gameActive || !dom.carroContainer) return;
 
-        // Destinos de explosión/reparto hacia los 4 jugadores (7 fichas a cada asiento)
-        const rect = dom.carroContainer.getBoundingClientRect();
-        const reachX = Math.max(130, (rect.width || 300) * 0.52);
-        const reachY = Math.max(130, (rect.height || 300) * 0.52);
+            const stage = document.createElement('div');
+            stage.className = 'shuffle-stage';
 
-        const seatTargets = [
-            { x: 0, y: reachY, rot: 0 },     // 0: Tú (Abajo)
-            { x: reachX, y: 0, rot: 90 },    // 1: Rival Der (Derecha)
-            { x: 0, y: -reachY, rot: 180 },  // 2: Compañero (Arriba)
-            { x: -reachX, y: 0, rot: -90 }   // 3: Rival Izq (Izquierda)
-        ];
+            const isMobile = window.innerWidth <= 900;
+            const spreadX = isMobile ? 82 : 155;
+            const spreadY = isMobile ? 60 : 95;
 
-        const seatPool = new Array();
-        for (let s = 0; s < 4; s++) {
-            for (let k = 0; k < 7; k++) {
-                seatPool.push(s);
+            const rect = dom.carroContainer.getBoundingClientRect();
+            const reachX = Math.max(130, (rect.width || 300) * 0.52);
+            const reachY = Math.max(130, (rect.height || 300) * 0.52);
+
+            const seatTargets = [
+                { x: 0, y: reachY, rot: 0 },     // 0: Tú (Abajo)
+                { x: reachX, y: 0, rot: 90 },    // 1: Rival Der (Derecha)
+                { x: 0, y: -reachY, rot: 180 },  // 2: Compañero (Arriba)
+                { x: -reachX, y: 0, rot: -90 }   // 3: Rival Izq (Izquierda)
+            ];
+
+            const seatPool = new Array();
+            for (let s = 0; s < 4; s++) {
+                for (let k = 0; k < 7; k++) {
+                    seatPool.push(s);
+                }
             }
-        }
-        const shuffledSeats = shuffleDeck(seatPool);
+            const shuffledSeats = shuffleDeck(seatPool);
 
-        const tiles = new Array();
-        for (let i = 0; i < 28; i++) {
-            const t = document.createElement('div');
-            t.className = 'shuffle-tile';
-            stage.appendChild(t);
-            tiles.push(t);
-        }
-
-        dom.carroContainer.appendChild(stage);
-        sound.shuffle(Math.round(durationMs * 0.85));
-
-        tiles.forEach((t, idx) => {
-            const targetSeat = shuffledSeats.at(idx);
-            const dest = seatTargets.at(targetSeat);
-            const slotOffset = ((idx % 7) - 3) * (isMobile ? 8 : 14);
-            const destX = dest.x + (dest.y !== 0 ? slotOffset : 0);
-            const destY = dest.y + (dest.x !== 0 ? slotOffset : 0);
-
-            const ang1 = (idx / 28) * Math.PI * 2 + (Math.random() * 0.5);
-            const r1 = 0.35 + Math.random() * 0.65;
-            const x1 = Math.cos(ang1) * spreadX * r1;
-            const y1 = Math.sin(ang1) * spreadY * r1;
-            const rot1 = (Math.random() - 0.5) * 260;
-
-            const x2 = (Math.random() - 0.5) * spreadX * 1.3;
-            const y2 = (Math.random() - 0.5) * spreadY * 1.3;
-            const rot2 = (Math.random() - 0.5) * 320;
-
-            const x3 = (Math.random() - 0.5) * spreadX * 1.1;
-            const y3 = (Math.random() - 0.5) * spreadY * 1.1;
-            const rot3 = (Math.random() - 0.5) * 240;
-
-            // 3 pasadas largas de mezcla en el centro (0% -> 82%) y explosión rápida al final (82% -> 100%)
-            const launchOffset = 0.80 + (idx % 7) * 0.008;
-
-            if (typeof t.animate === 'function') {
-                t.animate([
-                    { transform: 'translate(0px, 0px) rotate(0deg)', opacity: 0.95 },
-                    { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.28 },
-                    { transform: `translate(${x2.toFixed(1)}px, ${y2.toFixed(1)}px) rotate(${rot2.toFixed(0)}deg)`, opacity: 1, offset: 0.56 },
-                    { transform: `translate(${x3.toFixed(1)}px, ${y3.toFixed(1)}px) rotate(${rot3.toFixed(0)}deg)`, opacity: 1, offset: launchOffset },
-                    { transform: `translate(${destX.toFixed(1)}px, ${destY.toFixed(1)}px) rotate(${dest.rot}deg) scale(0.95)`, opacity: 0 }
-                ], {
-                    duration: durationMs,
-                    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                    fill: 'forwards'
-                });
+            const tiles = new Array();
+            for (let i = 0; i < 28; i++) {
+                const t = document.createElement('div');
+                t.className = 'shuffle-tile';
+                stage.appendChild(t);
+                tiles.push(t);
             }
+
+            dom.carroContainer.appendChild(stage);
+            sound.shuffle(Math.round(durationMs * 0.86));
+
+            tiles.forEach((t, idx) => {
+                const targetSeat = shuffledSeats.at(idx);
+                const dest = seatTargets.at(targetSeat);
+                const slotOffset = ((idx % 7) - 3) * (isMobile ? 8 : 14);
+                const destX = dest.x + (dest.y !== 0 ? slotOffset : 0);
+                const destY = dest.y + (dest.x !== 0 ? slotOffset : 0);
+
+                const ang1 = (idx / 28) * Math.PI * 2 + (Math.random() * 0.4);
+                const r1 = 0.45 + Math.random() * 0.55;
+                const x1 = Math.cos(ang1) * spreadX * r1;
+                const y1 = Math.sin(ang1) * spreadY * r1;
+                const rot1 = (Math.random() - 0.5) * 280;
+
+                const x2 = -x1 * (0.7 + Math.random() * 0.5);
+                const y2 = -y1 * (0.7 + Math.random() * 0.5);
+                const rot2 = rot1 + (Math.random() > 0.5 ? 160 : -160);
+
+                const x3 = (Math.random() - 0.5) * spreadX * 1.45;
+                const y3 = (Math.random() - 0.5) * spreadY * 1.45;
+                const rot3 = rot2 + (Math.random() > 0.5 ? 150 : -150);
+
+                const x4 = (Math.random() - 0.5) * spreadX * 1.25;
+                const y4 = (Math.random() - 0.5) * spreadY * 1.25;
+                const rot4 = (Math.random() - 0.5) * 240;
+
+                const launchOffset = 0.84 + (idx % 7) * 0.005;
+
+                if (typeof t.animate === 'function') {
+                    t.animate([
+                        { transform: 'translate(0px, 0px) rotate(0deg)', opacity: 0.95 },
+                        { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.22 },
+                        { transform: `translate(${x2.toFixed(1)}px, ${y2.toFixed(1)}px) rotate(${rot2.toFixed(0)}deg)`, opacity: 1, offset: 0.45 },
+                        { transform: `translate(${x3.toFixed(1)}px, ${y3.toFixed(1)}px) rotate(${rot3.toFixed(0)}deg)`, opacity: 1, offset: 0.68 },
+                        { transform: `translate(${x4.toFixed(1)}px, ${y4.toFixed(1)}px) rotate(${rot4.toFixed(0)}deg)`, opacity: 1, offset: launchOffset },
+                        { transform: `translate(${destX.toFixed(1)}px, ${destY.toFixed(1)}px) rotate(${dest.rot}deg) scale(0.95)`, opacity: 0 }
+                    ], {
+                        duration: durationMs,
+                        easing: 'ease-in-out',
+                        fill: 'forwards'
+                    });
+                }
+            });
+
+            state.botTimeout = setTimeout(() => {
+                dom.carroContainer.innerHTML = '';
+                if (onComplete) onComplete();
+            }, durationMs);
         });
-
-        state.botTimeout = setTimeout(() => {
-            dom.carroContainer.innerHTML = '';
-            if (onComplete) onComplete();
-        }, durationMs + 50);
     }
 
     function startNewHand() {
@@ -1035,7 +1042,7 @@ document.addEventListener('DOMContentLoaded', () => {
         highlightActivePlayer(-1);
         setLog('Barajando fichas...', true);
 
-        const shuffleDurationMs = 1950;
+        const shuffleDurationMs = 2500;
         animateTableShuffle(shuffleDurationMs, () => {
             if (!state.gameActive) return;
 
@@ -1046,15 +1053,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.currentTurn = drawResult.winner;
                 setLog(drawResult.logMsg, true);
                 const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
-                sound.announce(`Bienvenido a la mesa de Juguemos Dominó, ${state.userName}. Tras el sorteo, ${starterLabel}.`, 80);
-                startDelayMs = 900;
+                sound.announce(`Bienvenido a la mesa de Juguemos Dominó, ${state.userName}. Tras el sorteo, ${starterLabel}.`, 50);
+                startDelayMs = 350;
             } else {
                 state.startingPlayer = (state.startingPlayer + 1) % 4;
                 state.currentTurn = state.startingPlayer;
                 setLog(`Nueva mano: sale ${getPlayerLabel(state.currentTurn)}.`, true);
                 const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
-                sound.announce(`Nueva mano, ${starterLabel}.`, 80);
-                startDelayMs = 600;
+                sound.announce(`Nueva mano, ${starterLabel}.`, 50);
+                startDelayMs = 250;
             }
 
             renderBoard();
