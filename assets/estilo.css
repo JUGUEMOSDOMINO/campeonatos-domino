@@ -869,7 +869,7 @@ header.portada {
   align-items: center;
   gap: 14px;
   margin: 16px 0 14px 0;
-  padding: 14px 18px;
+  padding: 14px 16px;
   background: linear-gradient(135deg, #0d633b 0%, #073820 100%);
   border: 2px solid #f59e0b;
   border-radius: 12px;
@@ -893,42 +893,53 @@ header.portada {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 32px;
-  line-height: 1;
-  color: #111111;
+  padding: 6px;
   flex-shrink: 0;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .3);
+}
+.banner-jugar-icono img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 .banner-jugar-texto {
   flex: 1;
   min-width: 0;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  line-height: 1.28;
 }
 .banner-jugar-sup {
   display: block;
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: .6px;
+  letter-spacing: .5px;
   color: #fcd34d;
   font-weight: 800;
 }
 .banner-jugar-titulo {
   display: block;
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 900;
+  letter-spacing: .3px;
   color: #ffffff;
-  margin: 2px 0;
+  margin: 2px 0 1px 0;
 }
 .banner-jugar-sub {
   display: block;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   color: #fde68a;
+  white-space: nowrap;
 }
 .banner-jugar-flecha {
   font-size: 20px;
   color: #fcd34d;
   font-weight: 800;
   flex-shrink: 0;
+}
+@media (max-width: 380px) {
+  .banner-jugar { padding: 12px 12px; gap: 10px; }
+  .banner-jugar-icono { width: 46px; height: 46px; padding: 5px; }
+  .banner-jugar-titulo { font-size: 15.5px; }
+  .banner-jugar-sub { font-size: 13px; }
 }
