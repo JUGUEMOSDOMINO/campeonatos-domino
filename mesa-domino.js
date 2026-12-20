@@ -208,6 +208,37 @@ document.addEventListener('DOMContentLoaded', () => {
                 speakSpanish(text);
             }
         },
+              shuffle(durationMs = 1500) {
+            if (state.isMuted) return;
+            const ctx = getAudioCtx();
+            if (!ctx) return;
+
+            const totalClacks = 24;
+            const stepMs = durationMs / totalClacks;
+
+            for (let i = 0; i < totalClacks; i++) {
+                const delay = i * stepMs + (Math.random() * 28);
+                setTimeout(() => {
+                    if (state.isMuted) return;
+                    const now = ctx.currentTime;
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'triangle';
+                    const freq = 620 + Math.random() * 950;
+                    osc.frequency.setValueAtTime(freq, now);
+                    osc.frequency.exponentialRampToValueAtTime(130, now + 0.042);
+
+                    const vol = 0.14 + Math.random() * 0.12;
+                    gain.gain.setValueAtTime(vol, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.05);
+                }, delay);
+            }
+        },
         clack() {
             if (state.isMuted) return;
             const ctx = getAudioCtx();
@@ -435,15 +466,30 @@ document.addEventListener('DOMContentLoaded', () => {
             tile.b === state.rightEnd
         );
     }
-
         function getValidSides(tile, playerIdx = state.currentTurn) {
         if (state.board.length === 0) return Array.of('center');
 
-               // Regla FED: Solo cuando ambos extremos del carro son del mismo palo (a la derecha del jugador)
+        // Regla FED: Cuando ambos extremos del carro son del mismo palo
         if (state.leftEnd === state.rightEnd) {
             if (tile.a === state.rightEnd || tile.b === state.rightEnd) {
-                // Jugadores 0 (Abajo) y 3 (Izquierda) -> su derecha es 'right' (Abajo/Derecha)
-                // Jugadores 1 (Derecha) y 2 (Arriba) -> su derecha es 'left' (Arriba/Izquierda)
+                const isMobile = window.innerWidth <= 900;
+                const isVerticalStart = isMobile && (state.startingPlayer === 0 || state.startingPlayer === 2);
+
+                // EXCEPCIÓN: Cuando solo está el carro de salida alineado en el centro,
+                // el jugador alineado juega por el extremo más cercano a su asiento
+                if (state.board.length === 1) {
+                    if (!isVerticalStart) {
+                        // Carro horizontal: Jesús (3, Izq) juega hacia 'left'; Eduardo (1, Der) hacia 'right'
+                        if (playerIdx === 3) return Array.of('left');
+                        if (playerIdx === 1) return Array.of('right');
+                    } else {
+                        // Carro vertical (móvil): Gaby (2, Arriba) hacia 'left' (arriba); Tú (0, Abajo) hacia 'right' (abajo)
+                        if (playerIdx === 2) return Array.of('left');
+                        if (playerIdx === 0) return Array.of('right');
+                    }
+                }
+
+                // REGLA GENERAL: Siempre por la derecha del jugador
                 const forcedSide = (playerIdx === 0 || playerIdx === 3) ? 'right' : 'left';
                 return Array.of(forcedSide);
             }
@@ -459,7 +505,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return sides;
     }
-
     function createHalfElement(value, isHorizontal = false) {
         const half = document.createElement('div');
         half.className = 'half';
@@ -826,7 +871,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 // === INICIO BLOQUE 3A ===
-    function drawStartingPlayerFED() {
+      function drawStartingPlayerFED() {
         const drawDeck = shuffleDeck(createDeck());
         const drawn = Array.of(
             drawDeck.at(0),
@@ -852,18 +897,8 @@ document.addEventListener('DOMContentLoaded', () => {
             winner,
             logMsg: `Sorteo FED, sale ${getPlayerLabel(winner)} y tiene salida libre.`
         };
-
-     }
-
-    function startNewMatch() {
-        clearTimers();
-        assignRandomBots();
-        state.scores = { us: 0, them: 0 };
-        state.isFirstHand = true;
-        state.startingPlayer = null;
-        updateScoreboard();
-        startNewHand();
     }
+
     function startNewMatch() {
         clearTimers();
         assignRandomBots();
@@ -873,6 +908,67 @@ document.addEventListener('DOMContentLoaded', () => {
         state.startingPlayer = null;
         updateScoreboard();
         startNewHand();
+    }
+
+    function animateTableShuffle(durationMs, onComplete) {
+        if (!dom.carroContainer) {
+            if (onComplete) onComplete();
+            return;
+        }
+
+        dom.carroContainer.innerHTML = '';
+        const stage = document.createElement('div');
+        stage.className = 'shuffle-stage';
+
+        const isMobile = window.innerWidth <= 900;
+        const spreadX = isMobile ? 85 : 155;
+        const spreadY = isMobile ? 65 : 95;
+        const tiles = new Array();
+
+        for (let i = 0; i < 28; i++) {
+            const t = document.createElement('div');
+            t.className = 'shuffle-tile';
+            stage.appendChild(t);
+            tiles.push(t);
+        }
+
+        dom.carroContainer.appendChild(stage);
+        sound.shuffle(durationMs);
+
+        tiles.forEach((t, idx) => {
+            const ang1 = (idx / 28) * Math.PI * 2 + (Math.random() * 0.5);
+            const r1 = 0.35 + Math.random() * 0.65;
+            const x1 = Math.cos(ang1) * spreadX * r1;
+            const y1 = Math.sin(ang1) * spreadY * r1;
+            const rot1 = (Math.random() - 0.5) * 260;
+
+            const x2 = (Math.random() - 0.5) * spreadX * 1.4;
+            const y2 = (Math.random() - 0.5) * spreadY * 1.4;
+            const rot2 = (Math.random() - 0.5) * 320;
+
+            const x3 = (Math.random() - 0.5) * spreadX * 0.9;
+            const y3 = (Math.random() - 0.5) * spreadY * 0.9;
+            const rot3 = (Math.random() - 0.5) * 180;
+
+            if (typeof t.animate === 'function') {
+                t.animate([
+                    { transform: 'translate(0px, 0px) rotate(0deg)', opacity: 0.9 },
+                    { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.3 },
+                    { transform: `translate(${x2.toFixed(1)}px, ${y2.toFixed(1)}px) rotate(${rot2.toFixed(0)}deg)`, opacity: 1, offset: 0.62 },
+                    { transform: `translate(${x3.toFixed(1)}px, ${y3.toFixed(1)}px) rotate(${rot3.toFixed(0)}deg)`, opacity: 1, offset: 0.85 },
+                    { transform: 'translate(0px, 0px) rotate(0deg) scale(0.85)', opacity: 0 }
+                ], {
+                    duration: durationMs,
+                    easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)',
+                    fill: 'forwards'
+                });
+            }
+        });
+
+        state.botTimeout = setTimeout(() => {
+            dom.carroContainer.innerHTML = '';
+            if (onComplete) onComplete();
+        }, durationMs + 50);
     }
 
     function startNewHand() {
@@ -903,35 +999,46 @@ document.addEventListener('DOMContentLoaded', () => {
         state.revealHands = false;
         state.memory = window.DominoAI ? window.DominoAI.createEmptyMemory() : null;
 
-        let startDelayMs = 0;
-        if (state.isFirstHand) {
-            const drawResult = drawStartingPlayerFED();
-            state.startingPlayer = drawResult.winner;
-            state.currentTurn = drawResult.winner;
-            setLog(drawResult.logMsg, true);
-            const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
-            sound.announce(`Bienvenido a la mesa de Juguemos Dominó, ${state.userName}. Tras el sorteo, ${starterLabel}.`, 150);
-            startDelayMs = 2900;
-        } else {
-            state.startingPlayer = (state.startingPlayer + 1) % 4;
-            state.currentTurn = state.startingPlayer;
-            setLog(`Nueva mano: sale ${getPlayerLabel(state.currentTurn)}.`, true);
-            const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
-            sound.announce(`Nueva mano, ${starterLabel}.`, 150);
-            startDelayMs = 1700;
+        for (let p = 0; p < 4; p++) {
+            if (dom.handContainers.at(p)) dom.handContainers.at(p).innerHTML = '';
+            if (p > 0 && dom.countLabels.at(p)) dom.countLabels.at(p).textContent = '0';
         }
+        highlightActivePlayer(-1);
+        setLog('Barajando fichas...', true);
 
-        renderBoard();
-        renderHands();
-        highlightActivePlayer(state.currentTurn);
+        const shuffleDurationMs = 1550;
+        animateTableShuffle(shuffleDurationMs, () => {
+            if (!state.gameActive) return;
 
-        state.botTimeout = setTimeout(() => {
-            if (state.gameActive) {
-                beginTurn();
+            let startDelayMs = 0;
+            if (state.isFirstHand) {
+                const drawResult = drawStartingPlayerFED();
+                state.startingPlayer = drawResult.winner;
+                state.currentTurn = drawResult.winner;
+                setLog(drawResult.logMsg, true);
+                const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
+                sound.announce(`Bienvenido a la mesa de Juguemos Dominó, ${state.userName}. Tras el sorteo, ${starterLabel}.`, 150);
+                startDelayMs = 2900;
+            } else {
+                state.startingPlayer = (state.startingPlayer + 1) % 4;
+                state.currentTurn = state.startingPlayer;
+                setLog(`Nueva mano: sale ${getPlayerLabel(state.currentTurn)}.`, true);
+                const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
+                sound.announce(`Nueva mano, ${starterLabel}.`, 150);
+                startDelayMs = 1700;
             }
-        }, startDelayMs);
-    }
 
+            renderBoard();
+            renderHands();
+            highlightActivePlayer(state.currentTurn);
+
+            state.botTimeout = setTimeout(() => {
+                if (state.gameActive) {
+                    beginTurn();
+                }
+            }, startDelayMs);
+        });
+    }
     function getPlayerLabel(idx) {
         return idx === 0 ? state.userName : PLAYER_NAMES.at(idx);
     }
