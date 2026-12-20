@@ -910,7 +910,7 @@ document.addEventListener('DOMContentLoaded', () => {
         startNewHand();
     }
 
-       function animateTableShuffle(durationMs, onComplete) {
+    function animateTableShuffle(durationMs, onComplete) {
         if (!dom.carroContainer) {
             if (onComplete) onComplete();
             return;
@@ -936,7 +936,6 @@ document.addEventListener('DOMContentLoaded', () => {
             { x: -reachX, y: 0, rot: -90 }   // 3: Rival Izq (Izquierda)
         ];
 
-        // Asignar exactamente 7 fichas a cada uno de los 4 asientos en orden mezclado
         const seatPool = new Array();
         for (let s = 0; s < 4; s++) {
             for (let k = 0; k < 7; k++) {
@@ -954,7 +953,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         dom.carroContainer.appendChild(stage);
-        sound.shuffle(Math.round(durationMs * 0.72));
+        sound.shuffle(Math.round(durationMs * 0.85));
 
         tiles.forEach((t, idx) => {
             const targetSeat = shuffledSeats.at(idx);
@@ -969,18 +968,23 @@ document.addEventListener('DOMContentLoaded', () => {
             const y1 = Math.sin(ang1) * spreadY * r1;
             const rot1 = (Math.random() - 0.5) * 260;
 
-            const x2 = (Math.random() - 0.5) * spreadX * 1.25;
-            const y2 = (Math.random() - 0.5) * spreadY * 1.25;
+            const x2 = (Math.random() - 0.5) * spreadX * 1.3;
+            const y2 = (Math.random() - 0.5) * spreadY * 1.3;
             const rot2 = (Math.random() - 0.5) * 320;
 
-            // Fase 1 (0% -> 68%): lavado en el centro | Fase 2 (68% -> 100%): explosión de 7 fichas hacia cada jugador
-            const launchOffset = 0.65 + (idx % 7) * 0.015;
+            const x3 = (Math.random() - 0.5) * spreadX * 1.1;
+            const y3 = (Math.random() - 0.5) * spreadY * 1.1;
+            const rot3 = (Math.random() - 0.5) * 240;
+
+            // 3 pasadas largas de mezcla en el centro (0% -> 82%) y explosión rápida al final (82% -> 100%)
+            const launchOffset = 0.80 + (idx % 7) * 0.008;
 
             if (typeof t.animate === 'function') {
                 t.animate([
                     { transform: 'translate(0px, 0px) rotate(0deg)', opacity: 0.95 },
-                    { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.32 },
-                    { transform: `translate(${x2.toFixed(1)}px, ${y2.toFixed(1)}px) rotate(${rot2.toFixed(0)}deg)`, opacity: 1, offset: launchOffset },
+                    { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.28 },
+                    { transform: `translate(${x2.toFixed(1)}px, ${y2.toFixed(1)}px) rotate(${rot2.toFixed(0)}deg)`, opacity: 1, offset: 0.56 },
+                    { transform: `translate(${x3.toFixed(1)}px, ${y3.toFixed(1)}px) rotate(${rot3.toFixed(0)}deg)`, opacity: 1, offset: launchOffset },
                     { transform: `translate(${destX.toFixed(1)}px, ${destY.toFixed(1)}px) rotate(${dest.rot}deg) scale(0.95)`, opacity: 0 }
                 ], {
                     duration: durationMs,
@@ -1042,15 +1046,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.currentTurn = drawResult.winner;
                 setLog(drawResult.logMsg, true);
                 const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
-                sound.announce(`Bienvenido a la mesa de Juguemos Dominó, ${state.userName}. Tras el sorteo, ${starterLabel}.`, 150);
-                startDelayMs = 2900;
+                sound.announce(`Bienvenido a la mesa de Juguemos Dominó, ${state.userName}. Tras el sorteo, ${starterLabel}.`, 80);
+                startDelayMs = 900;
             } else {
                 state.startingPlayer = (state.startingPlayer + 1) % 4;
                 state.currentTurn = state.startingPlayer;
                 setLog(`Nueva mano: sale ${getPlayerLabel(state.currentTurn)}.`, true);
                 const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
-                sound.announce(`Nueva mano, ${starterLabel}.`, 150);
-                startDelayMs = 1700;
+                sound.announce(`Nueva mano, ${starterLabel}.`, 80);
+                startDelayMs = 600;
             }
 
             renderBoard();
@@ -1064,6 +1068,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }, startDelayMs);
         });
     }
+
     function getPlayerLabel(idx) {
         return idx === 0 ? state.userName : PLAYER_NAMES.at(idx);
     }
