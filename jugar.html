@@ -13,7 +13,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
     <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
     <title>JUGUEMOS DOMINÓ · Plataforma de Juego</title>
-    <link rel="stylesheet" href="mesa-domino.css?v=9">
+    <link rel="stylesheet" href="mesa-domino.css?v=10">
 </head>
 <body>
 
@@ -43,7 +43,7 @@
         </div>
     </div>
 
-        <!-- Modal Resumen de Mano (con botón para iniciar la siguiente) -->
+    <!-- Modal Resumen de Mano (con botón para iniciar la siguiente) -->
     <div id="hand-summary-modal" class="modal hidden">
         <div class="modal-content summary-card">
             <h2 id="summary-title">Resultado de la Mano</h2>
@@ -70,6 +70,18 @@
                 <tbody id="ranking-body"></tbody>
             </table>
             <button id="btn-close-ranking" class="btn-primary-gold">Cerrar</button>
+        </div>
+    </div>
+
+    <!-- Modal Confirmar Reinicio / Abandono -->
+    <div id="confirm-restart-modal" class="modal hidden">
+        <div class="modal-content confirm-card">
+            <h2>⚠️ Abandonar Partida</h2>
+            <p class="modal-subtitle">Si reinicias, se dará la partida por perdida y ganan los rivales.</p>
+            <div class="confirm-actions">
+                <button type="button" id="btn-cancel-restart" class="btn-primary-gold">Seguir jugando</button>
+                <button type="button" id="btn-confirm-restart" class="btn-danger-outline">Sí, abandonar</button>
+            </div>
         </div>
     </div>
 
@@ -149,7 +161,7 @@
         </div>
     </main>
 
-          <script src="domino-ai.js?v=4"></script>
-    <script src="mesa-domino.js?v=26"></script>
+    <script src="domino-ai.js?v=4"></script>
+    <script src="mesa-domino.js?v=28"></script>
 </body>
 </html>
