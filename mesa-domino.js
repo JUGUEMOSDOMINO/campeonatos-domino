@@ -1006,7 +1006,7 @@ document.addEventListener('DOMContentLoaded', () => {
         highlightActivePlayer(-1);
         setLog('Barajando fichas...', true);
 
-        const shuffleDurationMs = 1550;
+        const shuffleDurationMs = 1950;
         animateTableShuffle(shuffleDurationMs, () => {
             if (!state.gameActive) return;
 
@@ -1561,7 +1561,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         setTimeout(() => {
             dom.handSummaryModal.classList.remove('hidden');
-        }, 9500);
+        }, 8500);
     }
 // === FIN BLOQUE 4A ===
 
