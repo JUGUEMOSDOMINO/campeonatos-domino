@@ -910,7 +910,7 @@ document.addEventListener('DOMContentLoaded', () => {
         startNewHand();
     }
 
-    function animateTableShuffle(durationMs, onComplete) {
+       function animateTableShuffle(durationMs, onComplete) {
         if (!dom.carroContainer) {
             if (onComplete) onComplete();
             return;
@@ -921,10 +921,31 @@ document.addEventListener('DOMContentLoaded', () => {
         stage.className = 'shuffle-stage';
 
         const isMobile = window.innerWidth <= 900;
-        const spreadX = isMobile ? 85 : 155;
-        const spreadY = isMobile ? 65 : 95;
-        const tiles = new Array();
+        const spreadX = isMobile ? 75 : 140;
+        const spreadY = isMobile ? 55 : 85;
 
+        // Destinos de explosión/reparto hacia los 4 jugadores (7 fichas a cada asiento)
+        const rect = dom.carroContainer.getBoundingClientRect();
+        const reachX = Math.max(130, (rect.width || 300) * 0.52);
+        const reachY = Math.max(130, (rect.height || 300) * 0.52);
+
+        const seatTargets = [
+            { x: 0, y: reachY, rot: 0 },     // 0: Tú (Abajo)
+            { x: reachX, y: 0, rot: 90 },    // 1: Rival Der (Derecha)
+            { x: 0, y: -reachY, rot: 180 },  // 2: Compañero (Arriba)
+            { x: -reachX, y: 0, rot: -90 }   // 3: Rival Izq (Izquierda)
+        ];
+
+        // Asignar exactamente 7 fichas a cada uno de los 4 asientos en orden mezclado
+        const seatPool = new Array();
+        for (let s = 0; s < 4; s++) {
+            for (let k = 0; k < 7; k++) {
+                seatPool.push(s);
+            }
+        }
+        const shuffledSeats = shuffleDeck(seatPool);
+
+        const tiles = new Array();
         for (let i = 0; i < 28; i++) {
             const t = document.createElement('div');
             t.className = 'shuffle-tile';
@@ -933,33 +954,37 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         dom.carroContainer.appendChild(stage);
-        sound.shuffle(durationMs);
+        sound.shuffle(Math.round(durationMs * 0.72));
 
         tiles.forEach((t, idx) => {
+            const targetSeat = shuffledSeats.at(idx);
+            const dest = seatTargets.at(targetSeat);
+            const slotOffset = ((idx % 7) - 3) * (isMobile ? 8 : 14);
+            const destX = dest.x + (dest.y !== 0 ? slotOffset : 0);
+            const destY = dest.y + (dest.x !== 0 ? slotOffset : 0);
+
             const ang1 = (idx / 28) * Math.PI * 2 + (Math.random() * 0.5);
             const r1 = 0.35 + Math.random() * 0.65;
             const x1 = Math.cos(ang1) * spreadX * r1;
             const y1 = Math.sin(ang1) * spreadY * r1;
             const rot1 = (Math.random() - 0.5) * 260;
 
-            const x2 = (Math.random() - 0.5) * spreadX * 1.4;
-            const y2 = (Math.random() - 0.5) * spreadY * 1.4;
+            const x2 = (Math.random() - 0.5) * spreadX * 1.25;
+            const y2 = (Math.random() - 0.5) * spreadY * 1.25;
             const rot2 = (Math.random() - 0.5) * 320;
 
-            const x3 = (Math.random() - 0.5) * spreadX * 0.9;
-            const y3 = (Math.random() - 0.5) * spreadY * 0.9;
-            const rot3 = (Math.random() - 0.5) * 180;
+            // Fase 1 (0% -> 68%): lavado en el centro | Fase 2 (68% -> 100%): explosión de 7 fichas hacia cada jugador
+            const launchOffset = 0.65 + (idx % 7) * 0.015;
 
             if (typeof t.animate === 'function') {
                 t.animate([
-                    { transform: 'translate(0px, 0px) rotate(0deg)', opacity: 0.9 },
-                    { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.3 },
-                    { transform: `translate(${x2.toFixed(1)}px, ${y2.toFixed(1)}px) rotate(${rot2.toFixed(0)}deg)`, opacity: 1, offset: 0.62 },
-                    { transform: `translate(${x3.toFixed(1)}px, ${y3.toFixed(1)}px) rotate(${rot3.toFixed(0)}deg)`, opacity: 1, offset: 0.85 },
-                    { transform: 'translate(0px, 0px) rotate(0deg) scale(0.85)', opacity: 0 }
+                    { transform: 'translate(0px, 0px) rotate(0deg)', opacity: 0.95 },
+                    { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.32 },
+                    { transform: `translate(${x2.toFixed(1)}px, ${y2.toFixed(1)}px) rotate(${rot2.toFixed(0)}deg)`, opacity: 1, offset: launchOffset },
+                    { transform: `translate(${destX.toFixed(1)}px, ${destY.toFixed(1)}px) rotate(${dest.rot}deg) scale(0.95)`, opacity: 0 }
                 ], {
                     duration: durationMs,
-                    easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)',
+                    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
                     fill: 'forwards'
                 });
             }
