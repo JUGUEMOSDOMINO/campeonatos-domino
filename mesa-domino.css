@@ -838,3 +838,29 @@ th { color: #ffd966; }
         border-radius: 4px;
     }
 }
+/* === MODAL CONFIRMAR ABANDONO (100% CSP) === */
+.confirm-card {
+    max-width: 360px;
+}
+
+.confirm-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.btn-danger-outline {
+    background: rgba(211, 47, 47, 0.18);
+    color: #ff8a80;
+    border: 1.5px solid rgba(239, 83, 80, 0.55);
+    padding: 11px 16px;
+    border-radius: 10px;
+    font-size: 0.94rem;
+    font-weight: 700;
+}
+
+.btn-danger-outline:hover {
+    background: rgba(211, 47, 47, 0.32);
+    color: #ffffff;
+}
