@@ -15,13 +15,13 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
   <title>JUGUEMOS DOMINÓ · resultados y clasificaciones</title>
   <meta name="description" content="Emparejamientos, resultados y clasificaciones de los campeonatos de dominó que lleva la mesa de control.">
-  <link rel="stylesheet" href="assets/estilo.css?v=20261220b"> 
+  <link rel="stylesheet" href="assets/estilo.css?v=20261220c"> 
   <script src="assets/cifra.js?v=20261205h" defer></script>
   <script src="assets/persona.js?v=20261205i" defer></script>
   <script src="assets/buscar.js?v=20261205g" defer></script>
   <script src="assets/web.js?v=20261215e" defer></script>
   <script src="assets/instalar.js?v=20261118w2" defer></script>
-  <script src="assets/chat.js?v=20261128a" defer></script>
+  <script src="assets/chat.js?v=20261220a" defer></script>
 </head>
 <body data-pagina="portada">
 <header class="portada">
@@ -107,7 +107,10 @@
   <div class="chat-caja">
     <div class="chat-cab">
       <span>💬 Chat de Jugadores</span>
-      <button type="button" id="cerrar-chat" class="chat-cerrar">✖ Cerrar</button>
+      <div class="chat-acciones">
+        <a id="abrir-chat-externo" href="#chat" target="_blank" rel="noopener noreferrer" class="chat-externo">Abrir fuera ↗</a>
+        <button type="button" id="cerrar-chat" class="chat-cerrar">✖ Cerrar</button>
+      </div>
     </div>
     <div class="chat-cuerpo">
       <iframe id="cboxFrame" title="Chat de jugadores" width="100%" height="450" allowtransparency="yes" allow="autoplay" frameborder="0" marginheight="0" marginwidth="0" scrolling="auto"></iframe>
