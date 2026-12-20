@@ -797,3 +797,44 @@ th { color: #ffd966; }
 #btn-exit-to-menu.hidden {
     display: none;
 }
+/* === BARAJADO ANIMADO EN LA MESA (100% CSP) === */
+.shuffle-stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 15;
+}
+
+.shuffle-tile {
+    position: absolute;
+    left: -17px;
+    top: -32px;
+    width: 34px;
+    height: 64px;
+    background: linear-gradient(145deg, #1b1b1b 0%, #0b0b0b 100%);
+    border: 1.5px solid #888;
+    border-radius: 5px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.65);
+}
+
+.shuffle-tile::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border: 1px solid rgba(251, 192, 45, 0.35);
+    border-radius: 3px;
+}
+
+@media (max-width: 900px) {
+    .shuffle-tile {
+        left: -11px;
+        top: -21px;
+        width: 22px;
+        height: 42px;
+        border-radius: 4px;
+    }
+}
