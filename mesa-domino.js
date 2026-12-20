@@ -112,7 +112,9 @@ document.addEventListener('DOMContentLoaded', () => {
         timerVal: document.getElementById('timer-val'),
         btnToggleSound: document.getElementById('btn-toggle-sound'),
         btnNewMatch: document.getElementById('btn-new-match'),
-
+        confirmRestartModal: document.getElementById('confirm-restart-modal'),
+        btnCancelRestart: document.getElementById('btn-cancel-restart'),
+        btnConfirmRestart: document.getElementById('btn-confirm-restart'),
         gameLog: document.getElementById('game-log'),
         carroContainer: document.getElementById('carro-container'),
         sideSelector: document.getElementById('side-selector'),
@@ -1773,9 +1775,29 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    dom.btnNewMatch.addEventListener('click', () => {
+       dom.btnNewMatch.addEventListener('click', () => {
+        if (state.gameActive && dom.confirmRestartModal) {
+            dom.confirmRestartModal.classList.remove('hidden');
+            return;
+        }
         startNewMatch();
     });
+
+    if (dom.btnCancelRestart) {
+        dom.btnCancelRestart.addEventListener('click', () => {
+            dom.confirmRestartModal.classList.add('hidden');
+        });
+    }
+
+    if (dom.btnConfirmRestart) {
+        dom.btnConfirmRestart.addEventListener('click', () => {
+            dom.confirmRestartModal.classList.add('hidden');
+            const rivalsAwardedPoints = Math.max(state.scores.them, TARGET_SCORE);
+            saveMatchResultToRanking(false, state.scores.us, rivalsAwardedPoints);
+            sound.lose();
+            startNewMatch();
+        });
+    }
 
     dom.btnNextHand.addEventListener('click', () => {
         dom.handSummaryModal.classList.add('hidden');
