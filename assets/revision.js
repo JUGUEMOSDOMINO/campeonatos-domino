@@ -128,47 +128,13 @@
     return { hechos, error: null, cambiado: false, paso: null };
   }
 
-  /* El bloque para pegar en la hoja P.k del Excel, una línea por mesa jugada: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa (columnas B a G).
-     La columna H (NO DISPUTADO) no se toca: las mesas que van como «no se ha jugado» no llevan línea y se listan aparte para marcarlas a mano. Solo entran los resultados que la mesa de control ha aceptado
-     (filas «aceptada» y cuyo resultado sigue siendo el que vio: `vistos`, ver `cambiada`) o ha escrito ella (`manuales`, { 'grupo|mesa': resultado }, que pisa lo demás). → { lineas, texto, noDisputados: [{ grupo, mesa, numero }], sinResultado }. */
+  /* ---------- el bloque para la hoja P.k ---------- */
   const PAREJA = /^\d{1,4}$/;
-  /* Parejas (una partida por encuentro): una línea por mesa aceptada, «Mesa | Tantos izq | Tantos dcha», con el número de mesa global (la B sigue la numeración de la A), ordenada por mesa.
-     Sin la «T» de por tiempo (el programa ya lo detecta) ni la pareja. «No se ha jugado» no lleva línea. `sinAceptar`: las mesas sin resultado, para completarlas desde las actas. */
   // Hoja P.n del Excel de parejas (confirmado por Jeel): títulos en la fila 6 (B MESA, C TANTOS PAREJA IZQUIERDA, D TANTOS PAREJA DERECHA) y datos desde la fila 7; igual para el grupo B (mesa global).
-  // Este es el único sitio de la celda donde se pega el bloque que hace bloquePartida.
+  // Este es el único sitio de la celda donde se pega el bloque de parejas. El del Súper Prestigio empieza en la misma celda.
   const CELDA_PEGAR_PARTIDA = 'B7';
   const instruccionPartida = (n) => `Pega este bloque en la celda ${CELDA_PEGAR_PARTIDA} de la hoja P.${n} (Pegar valores).`;
-  function bloquePartida(filas, manuales, vistos, publicados) {
-    const lineas = [], noDisputados = [], sinAceptar = [], otra = otraCosa(manuales, publicados, 'parejas');
-    for (const f of filas) {
-      const mano = manuales && manuales[clave(f.mesa)];
-      const r = mano || (f.estado === 'aceptada' && !cambiada(f, vistos) ? f.resultado : null), lec = r ? E().leerResultado(r, 'parejas') : null;
-      const numero = f.mesa.numero != null ? f.mesa.numero : f.mesa.mesa;
-      if (!lec) { sinAceptar.push({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, numero }); continue; }
-      if (otra.tomar(f, r, lineas)) continue;
-      if (lec.noJugada) { noDisputados.push({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, numero }); continue; }
-      lineas.push([numero, lec.tantos[0], lec.tantos[1]]);
-    }
-    lineas.sort((a, b) => a[0] - b[0]);
-    return { lineas, texto: lineas.map((l) => l.join('\t')).join('\n') + (lineas.length ? '\n' : ''), noDisputados, sinAceptar, sinResultado: sinAceptar.length, ...otra.fuera };
-  }
-  function bloque(filas, manuales, vistos, tipo, publicados) {
-    if (tipo === 'parejas') return bloquePartida(filas, manuales, vistos, publicados);
-    const lineas = [], noDisputados = [], otra = otraCosa(manuales, publicados);
-    let sinResultado = 0;
-    for (const f of filas) {
-      const mano = manuales && manuales[clave(f.mesa)];
-      if (!PAREJA.test(String(f.mesa.izq[0]))) { sinResultado++; continue; }   // el número se pega tal cual en el Excel: tiene que ser solo un número de pareja
-      const r = mano || (f.estado === 'aceptada' && !cambiada(f, vistos) ? f.resultado : null), lec = r ? E().leerResultado(r) : null;
-      if (!lec) { sinResultado++; continue; }
-      if (otra.tomar(f, r, lineas)) continue;
-      if (lec.noJugada) { noDisputados.push({ grupo: f.mesa.grupo, mesa: f.mesa.mesa, numero: f.mesa.numero }); continue; }
-      lineas.push([f.mesa.izq[0], lec.partidas[0], lec.partidas[1], lec.tantos[0], lec.tantos[1], f.mesa.numero]);
-    }
-    return { lineas, texto: lineas.map((l) => l.join('\t')).join('\n') + (lineas.length ? '\n' : ''), noDisputados, sinResultado, ...otra.fuera };
-  }
-
-  /* ---------- lo publicado ---------- */
+  const numeroDe = (m) => (m.numero != null ? m.numero : m.mesa);
   // ¿Dice `res` otra cosa que la web (`p`, el emparejamiento publicado de esa mesa)? Un resultado ilegible no cuenta.
   function difiere(res, p, tipo) {
     const l = E().leerResultado(res, tipo);
@@ -176,58 +142,44 @@
     if (l.noJugada) return p.estado !== 'nd';
     return p.estado !== 'jugada' || l.tantos[0] !== p.t_izq || l.tantos[1] !== p.t_dcha || (tipo !== 'parejas' && (l.partidas[0] !== p.p_izq || l.partidas[1] !== p.p_dcha));
   }
-  // La línea de una mesa con las cifras publicadas, o null si no la lleva (no jugada, sin cifras o sin número de pareja).
-  function lineaPublicada(f, p, tipo) {
-    const m = f.mesa, parejas = tipo === 'parejas', numero = m.numero != null ? m.numero : m.mesa, cifras = parejas ? [p.t_izq, p.t_dcha] : [p.p_izq, p.p_dcha, p.t_izq, p.t_dcha];
-    if (p.estado !== 'jugada' || !cifras.every((x) => Number.isInteger(x)) || (!parejas && !PAREJA.test(String(m.izq[0])))) return null;
-    return parejas ? [numero, ...cifras] : [m.izq[0], ...cifras, numero];
-  }
   // En qué no coincide lo guardado de una mesa publicada: envíos (si hay aceptados, solo esos; los descartados por la mesa de control no cuentan, assets/juicio.js ya los quita) y lo escrito a mano.
   function contraste(f, p, manuales, tipo) {
     const cs = contados(f).concat(f.juicio ? f.juicio.envios.filter((e) => e.anterior) : []).filter((e) => e.resultado);
     const aceptados = cs.filter((e) => e.servidor.estado === 'aceptado'), m = manuales && manuales[clave(f.mesa)];
     return { mesa: f.mesa, publicado: p, envios: unicos((aceptados.length ? aceptados : cs).map((e) => e.resultado)).filter((r) => difiere(r, p, tipo)), mano: m && difiere(m, p, tipo) ? m : null };
   }
-  // Para `bloque`: una mesa publicada cuyo resultado (`r`, el que iba a pegarse) no coincide con la web lleva lo PUBLICADO, nunca el antiguo, y queda marcada.
-  function otraCosa(manuales, publicados, tipo) {
-    const fuera = { distintas: [], aparte: [], marcadas: new Set() };
-    return { fuera, tomar(f, r, lineas) {
-      const p = publicados && !f.mesa.pendiente && publicados[clave(f.mesa)];
-      if (!p || !difiere(r, p, tipo)) return false;
-      fuera.distintas.push(contraste(f, p, manuales, tipo));
-      const l = lineaPublicada(f, p, tipo);
-      if (l) { lineas.push(l); fuera.marcadas.add(l); } else fuera.aparte.push({ mesa: f.mesa, estado: p.estado });
-      return true;
-    } };
-  }
 
-  /* «Ver todas»: el bloque con TODAS las mesas, también las ya publicadas, solo para comprobar (no cambia nada). De una publicada va lo que dice la web (`publicados`: { 'grupo|mesa': emparejamiento }),
-     que puede llevar una corrección hecha en el Excel; de las demás, lo mismo que en `bloque`. `distinta`: ver `contraste`.
-     → { lineas: [{ campos, publicada, distinta }], texto, publicadas, distintas, aparte: [{ mesa, estado }], sinResultado: [mesa] } */
-  function bloqueCompleto(filas, publicados, manuales, vistos, tipo) {
-    const parejas = tipo === 'parejas', lineas = [], publicadas = [], distintas = [], aparte = [], sinResultado = [];
-    for (const f of filas) {
-      const m = f.mesa;
-      if (m.pendiente) {
-        const b = bloque([f], manuales, vistos, tipo);
-        if (b.lineas.length) lineas.push({ campos: b.lineas[0], publicada: false, distinta: false });
-        else if (b.noDisputados.length) aparte.push({ mesa: m, estado: 'no_jugada' });
-        else sinResultado.push(m);
+  /* El bloque para pegar en la hoja P.k, con TODAS las mesas y por número de mesa (la B sigue la numeración de la A). Súper Prestigio: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival
+     y el número de mesa (columnas B a G; la H, NO DISPUTADO, no se toca). Parejas: mesa, tantos izq y tantos dcha (B a D), sin la «T» de por tiempo (el programa ya lo detecta).
+     El valor de cada mesa: si la web ya la publica (`publicados`: { 'grupo|mesa': emparejamiento }), LO PUBLICADO, que puede llevar una corrección hecha en el Excel; si no, lo escrito a mano (`manuales`,
+     { 'grupo|mesa': resultado }); si no, lo aceptado (filas «aceptada» cuyo resultado sigue siendo el que vio la mesa de control: `vistos`, ver `cambiada`).
+     → { lineas, texto, publicadas: [mesa], marcadas: { publicada: Set de líneas, distinta: Set }, distintas (ver `contraste`), aparte: [{ mesa, estado }] (publicadas sin línea), noDisputados (sin publicar, «no se ha jugado»),
+         sinAceptar: [mesas sin resultado], sinResultado (cuántas) } */
+  function bloque(filas, manuales, vistos, tipo, publicados) {
+    const parejas = tipo === 'parejas', lineas = [], publicadas = [], distintas = [], aparte = [], noDisputados = [], sinAceptar = [], marcadas = { publicada: new Set(), distinta: new Set() };
+    const orden = [...filas].sort((a, b) => numeroDe(a.mesa) - numeroDe(b.mesa) || (a.mesa.grupo < b.mesa.grupo ? -1 : a.mesa.grupo > b.mesa.grupo ? 1 : 0));
+    for (const f of orden) {
+      const m = f.mesa, numero = numeroDe(m), corta = { grupo: m.grupo, mesa: m.mesa, numero }, pub = !m.pendiente && publicados && publicados[clave(m)];
+      let cifras;
+      if (pub) {
+        publicadas.push(corta);
+        const d = contraste(f, pub, manuales, tipo), distinta = !!(d.envios.length || d.mano);
+        if (distinta) distintas.push(d);
+        if (pub.estado !== 'jugada') { aparte.push({ mesa: corta, estado: pub.estado }); continue; }
+        cifras = parejas ? [pub.t_izq, pub.t_dcha] : [pub.p_izq, pub.p_dcha, pub.t_izq, pub.t_dcha];
+        if (!cifras.every((x) => Number.isInteger(x)) || (!parejas && !PAREJA.test(String(m.izq[0])))) { sinAceptar.push(corta); continue; }
+        const linea = parejas ? [numero, ...cifras] : [m.izq[0], ...cifras, numero];
+        lineas.push(linea); marcadas.publicada.add(linea); if (distinta) marcadas.distinta.add(linea);
         continue;
       }
-      const p = publicados[clave(m)];
-      if (!p) { sinResultado.push(m); continue; }
-      publicadas.push(m);
-      const d = contraste(f, p, manuales, tipo), distinta = !!(d.envios.length || d.mano), campos = lineaPublicada(f, p, tipo);
-      if (distinta) distintas.push(d);
-      if (p.estado !== 'jugada') aparte.push({ mesa: m, estado: p.estado });
-      else if (!campos) sinResultado.push(m);
-      else lineas.push({ campos, publicada: true, distinta });
+      const r = (manuales && manuales[clave(m)]) || (f.estado === 'aceptada' && !cambiada(f, vistos) ? f.resultado : null), lec = r ? E().leerResultado(r, tipo) : null;
+      if (!lec || (!parejas && !PAREJA.test(String(m.izq[0])))) { sinAceptar.push(corta); continue; }   // el número de pareja se pega tal cual en el Excel: tiene que ser solo un número
+      if (lec.noJugada) { noDisputados.push(corta); continue; }
+      lineas.push(parejas ? [numero, ...lec.tantos] : [m.izq[0], ...lec.partidas, ...lec.tantos, numero]);
     }
-    if (parejas) lineas.sort((a, b) => a.campos[0] - b.campos[0]);
-    return { lineas, texto: lineas.map((l) => l.campos.join('\t')).join('\n') + (lineas.length ? '\n' : ''), publicadas, distintas, aparte, sinResultado };
+    return { lineas, texto: lineas.map((l) => l.join('\t')).join('\n') + (lineas.length ? '\n' : ''), publicadas, marcadas, distintas, aparte, noDisputados, sinAceptar, sinResultado: sinAceptar.length };
   }
 
-  const API = { bloqueCompleto, difiere, MOTIVO, CELDA_PEGAR_PARTIDA, instruccionPartida, leer, planAceptarTodos, planAceptarUno, planDescartar, planEscribirMio, planTerminar, cambiada, ejecutar, bloque };
+  const API = { difiere, MOTIVO, CELDA_PEGAR_PARTIDA, instruccionPartida, leer, planAceptarTodos, planAceptarUno, planDescartar, planEscribirMio, planTerminar, cambiada, ejecutar, bloque };
   if (nodo) module.exports = API; else raiz.Revision = API;
 })(typeof window !== 'undefined' ? window : globalThis);

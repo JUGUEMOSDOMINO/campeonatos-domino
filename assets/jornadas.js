@@ -95,7 +95,7 @@
   /* ---------- cargar: la lista de mesas de la web y lo que hay en el intermediario ---------- */
   async function cargar(limpiar = true, jornada) {
     const mia = ++ronda;
-    if (limpiar) { mensaje(''); poner($('#mesas-lista')); mesas = []; filas = []; verTodas = false; $('#aceptar-coinciden').hidden = true; }   // lo que hay en pantalla es de otra jornada: fuera
+    if (limpiar) { mensaje(''); poner($('#mesas-lista')); mesas = []; filas = []; $('#aceptar-coinciden').hidden = true; }   // lo que hay en pantalla es de otra jornada: fuera
     j = jornada || +$('#jornada-num').value; soloLectura = anterior(j);
     let doc;
     try { doc = await ctx.det.leer(`${ctx.det.base}/${ctx.t}/jornada_${pad(j)}.json`, true); } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(`No encuentro la jornada ${j} publicada en la web.`, true); } return; }
@@ -267,41 +267,33 @@
   }
 
   /* ---------- el bloque para la hoja P.k ---------- */
-  let verTodas = false, publicados = {};            // «Ver todas»: solo para mirar; al cambiar de jornada o de campeonato se vuelve a la tabla de siempre
+  let publicados = {};
   const ESTADO_PUBLICADO = { nd: 'no disputada', incomparecencia: 'incomparecencia', retirada: 'retirada' };
   const leiblePublicado = (p, m) => (p.estado !== 'jugada' ? ESTADO_PUBLICADO[p.estado] : leible(tipoP() === 'parejas' ? `P|${p.t_izq}-${p.t_dcha}` : `J|${p.p_izq}-${p.p_dcha}|${p.t_izq}-${p.t_dcha}`, m));
   const nombreMesa = (m) => `mesa ${m.numero != null ? m.numero : m.mesa} (grupo ${m.grupo})`;
-  const listaMesas = (ms) => ms.map(nombreMesa).join(', ');
   const Mesa = (m) => nombreMesa(m).replace('mesa', 'Mesa');
+  const listaMesas = (ms) => ms.map(nombreMesa).join(', ');
   const nota = (txt, clase) => el('p', { class: 'nota' + (clase || '') }, txt);
   const notaDistinta = (d) => nota(`${Mesa(d.mesa)}: ya publicada y NO coincide con lo guardado aquí. Publicado: «${leiblePublicado(d.publicado, d.mesa)}».`
     + (d.envios.length ? ` En los envíos: ${d.envios.map((r) => `«${leible(r, d.mesa)}»`).join(' y ')}.` : '') + (d.mano ? ` Escrito a mano en esta página: «${leible(d.mano, d.mesa)}».` : '')
-    + ' En la tabla va lo publicado. Si lo corregiste en el Excel, no pegues el antiguo encima.', ' malo');
-  const notaAparte = (a) => nota(a.estado === 'no_jugada' ? `${Mesa(a.mesa)}: no se ha jugado, no lleva línea.` : `${Mesa(a.mesa)}: publicada como ${ESTADO_PUBLICADO[a.estado] || a.estado}; no lleva línea.`);
-  function pintarTodas() {
-    const c = raiz.Revision.bloqueCompleto(filas, publicados, mio(), vistosDe(j), tipoP());
-    const bloque = $('#excel-bloque'); bloque.hidden = !c.texto; $('#excel-copiar').hidden = !c.texto; $('#excel-vacio').hidden = true;
-    poner(bloque, c.lineas.map((l) => [l.publicada ? el('span', { class: 'linea-publicada' + (l.distinta ? ' linea-distinta' : '') }, l.campos.join('\t')) : l.campos.join('\t'), '\n']));
-    poner($('#excel-notas'), c.distintas.map(notaDistinta),
-      c.publicadas.length ? nota(`Ya publicadas en la web: ${listaMesas(c.publicadas)}. Sus líneas salen con fondo de color; las que no coinciden, además subrayadas.`) : null,
-      c.aparte.map(notaAparte),
-      c.sinResultado.length ? nota(`Sin resultado: ${listaMesas(c.sinResultado)}.`) : null);
-  }
+    + ' En la tabla va lo publicado.', ' malo');
   function pintarExcel() {
-    const b = raiz.Revision.bloque(filas, mio(), vistosDe(j), tipoP(), publicados);
+    const parejas = tipoP() === 'parejas', b = raiz.Revision.bloque(filas, mio(), vistosDe(j), tipoP(), publicados);
+    const marcar = parejas ? '' : ' Márcalo a mano en la columna H.';
     $('#paso-excel').hidden = false;
-    const boton = $('#excel-todas'); boton.hidden = !filas.length; boton.textContent = verTodas ? 'Volver a la tabla de siempre' : 'Ver todas, incluidas las ya publicadas';
-    $('#excel-aviso').hidden = !verTodas || !filas.length;
-    const parejas = tipoP() === 'parejas';
     $('#excel-intro').textContent = parejas
-      ? `${raiz.Revision.instruccionPartida(j)} Cada línea es un acta, ordenada por mesa (el grupo A y el B juntos): mesa, tantos de la pareja de la izquierda y tantos de la pareja de la derecha, en las columnas B, C y D bajo los títulos de la fila 6. No hace falta marcar «por tiempo»: el programa lo detecta.`
-      : `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda B de la primera fila libre. Cada línea es una mesa: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
-    if (verTodas && filas.length) return pintarTodas();
-    const bloque = $('#excel-bloque'); bloque.hidden = !b.texto;
-    poner(bloque, b.lineas.map((l) => [b.marcadas.has(l) ? el('span', { class: 'linea-publicada linea-distinta' }, l.join('\t')) : l.join('\t'), '\n'])); $('#excel-copiar').hidden = !b.texto;
-    $('#excel-vacio').hidden = !!b.texto; $('#excel-vacio').textContent = u('Todavía no hay resultados aceptados ni escritos a mano en esta jornada.');
-    poner($('#excel-notas'), b.distintas.map(notaDistinta), b.aparte.map(notaAparte), b.noDisputados.map((m) => el('p', { class: 'nota' }, parejas ? `La mesa ${m.numero} (grupo ${m.grupo}) no se ha jugado: no lleva línea.` : `Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H (grupo ${m.grupo}, mesa ${m.numero}).`)),
-      b.sinResultado ? el('p', { class: 'nota' }, `${b.sinResultado === 1 ? 'Falta 1 mesa' : `Faltan ${b.sinResultado} mesas`} por tener resultado aceptado${parejas && b.sinAceptar.length ? ': ' + b.sinAceptar.map((m) => m.numero).join(', ') + '. Complétala' + (b.sinAceptar.length === 1 ? '' : 's') + ' desde las actas' : ''}.`) : null);
+      ? `${raiz.Revision.instruccionPartida(j)} Pégalo encima de lo que haya: la tabla lleva todas las mesas, así que más abajo saldrían repetidas. Cada línea es un acta, ordenada por mesa (el grupo A y el B juntos): mesa, tantos de la pareja de la izquierda y tantos de la pareja de la derecha, en las columnas B, C y D bajo los títulos de la fila 6. No hace falta marcar «por tiempo»: el programa lo detecta.`
+      : `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda ${raiz.Revision.CELDA_PEGAR_PARTIDA}, encima de lo que haya (Pegar valores). La tabla lleva todas las mesas, así que en la primera fila libre saldrían repetidas. Cada línea es una mesa, por número: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
+    const aviso = $('#excel-aviso'); aviso.hidden = !b.texto;
+    aviso.textContent = `Antes de pegar: si en el Excel hay mesas tecleadas o corregidas que todavía no están en la web${parejas ? '' : ', o un NO DISPUTADO marcado en la columna H'}, revísalas después de pegar: las líneas pueden cambiar de fila, así que alguna puede quedar pisada o repetida debajo.`;
+    const bloque = $('#excel-bloque'); bloque.hidden = !b.texto; $('#excel-copiar').hidden = !b.texto;
+    poner(bloque, b.lineas.map((l) => [b.marcadas.publicada.has(l) ? el('span', { class: 'linea-publicada' + (b.marcadas.distinta.has(l) ? ' linea-distinta' : '') }, l.join('\t')) : l.join('\t'), '\n']));
+    $('#excel-vacio').hidden = !!b.texto; $('#excel-vacio').textContent = u('Todavía no hay ninguna mesa con resultado en esta jornada.');
+    poner($('#excel-notas'), b.distintas.map(notaDistinta),
+      b.publicadas.length ? nota(`Ya publicadas en la web: ${listaMesas(b.publicadas)}. Sus líneas salen con fondo de color; las que no coinciden, además subrayadas.`) : null,
+      b.aparte.map((a) => nota(`${Mesa(a.mesa)}: publicada como ${ESTADO_PUBLICADO[a.estado] || a.estado}; no lleva línea.${a.estado === 'nd' ? marcar : ''}`)),
+      b.noDisputados.map((m) => nota(`${Mesa(m)}: no se ha jugado, no lleva línea.${marcar}`)),
+      b.sinAceptar.length ? nota(`Sin resultado: ${listaMesas(b.sinAceptar)}.${parejas ? ' Complétalas desde las actas.' : ''}`) : null);
   }
 
   /* ---------- abrir, actualizar, cerrar, reabrir ---------- */
@@ -444,7 +436,7 @@
       }
     });
   }
-  function ocultar() { raiz.clearTimeout(vigilante); ronda++; turno++; ocupado = false; ctx = null; cierrePendiente = null; filas = []; mesas = []; verTodas = false; for (const id of ['#paso-jornada', '#paso-excel', '#paso-cierre']) $(id).hidden = true; }
+  function ocultar() { raiz.clearTimeout(vigilante); ronda++; turno++; ocupado = false; ctx = null; cierrePendiente = null; filas = []; mesas = []; for (const id of ['#paso-jornada', '#paso-excel', '#paso-cierre']) $(id).hidden = true; }
 
   raiz.document.addEventListener('panel-campeonato', (ev) => { ctx = ev.detail; if (!ctx) return ocultar(); mostrar(); });
   raiz.document.addEventListener('DOMContentLoaded', () => {
@@ -461,7 +453,6 @@
     $('#cierre-abrir').addEventListener('click', () => { trabajar(cerrarCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido cerrar. Prueba otra vez.')); });
     $('#cierre-reabrir').addEventListener('click', () => { trabajar(reabrirCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido reabrir. Prueba otra vez.')); });
     $('#solo-tiempo').addEventListener('change', () => pintar());
-    $('#excel-todas').addEventListener('click', () => { verTodas = !verTodas; pintarExcel(); });
     $('#excel-copiar').addEventListener('click', async () => {
       try { await raiz.navigator.clipboard.writeText($('#excel-bloque').textContent); mensaje('Copiado. Pégalo en la hoja del Excel.'); } catch (e) { mensaje('Este navegador no me deja copiar. Selecciona el texto y cópialo a mano.', true); }
     });

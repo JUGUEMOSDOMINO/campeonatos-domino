@@ -30,6 +30,7 @@ const aceptadaYReclamada = async (b, res = Y, extra = {}) => {
   return c;
 };
 
+const M3 = '5\t2\t0\t640\t590\t3\n';   // la mesa 3 ya está publicada: sale siempre, con lo publicado
 (async () => {
   const b = await chromium.launch();
 
@@ -64,7 +65,7 @@ const aceptadaYReclamada = async (b, res = Y, extra = {}) => {
     assert.strictEqual(await det.locator('button, a, input').count(), 0, 'sin acciones nuevas dentro de la reclamación');
     // lo oficial no cambia: la mesa sigue aceptada con lo aceptado, el bloque P.k es el mismo
     const m = await texto(tarjeta(pg, 'A', '1')); assert(/Aceptada: .*2-1 en partidas \(640-590/.test(m), m);
-    assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t1\t640\t590\t1\n', 'el bloque del Excel no cambia');
+    assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t1\t640\t590\t1\n' + M3, 'el bloque del Excel no cambia');
     const eva = w.envios.get(`3|A|1|${await selloDe(P(1, 1))}`); assert.strictEqual(eva.estado, 'aceptado'); assert.strictEqual(eva.marca, await Z.E.marca(await Z.llaves(), T, 3, 'A', '1', X), 'lo oficial sigue siendo lo aceptado');
     // la salida: «Escribir el mío» sigue disponible en una mesa aceptada con reclamación
     assert.strictEqual(await tarjeta(pg, 'A', '1').locator('button:has-text("Escribir el mío")').count(), 1);
@@ -116,7 +117,7 @@ const aceptadaYReclamada = async (b, res = Y, extra = {}) => {
     await leer(pg);
     const det = tarjeta(pg, 'A', '2').locator('details.reclamacion'); assert.strictEqual(await det.count(), 1, 'también tras escribirlo a mano'); await det.locator('summary').click();
     assert(/500-300/.test(await texto(det)) && /13:40/.test(await texto(det)));
-    assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '3\t2\t0\t600\t410\t2\n', 'lo escrito a mano sigue siendo lo que va al bloque');
+    assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '3\t2\t0\t600\t410\t2\n' + M3, 'lo escrito a mano sigue siendo lo que va al bloque');
     await r.cerrar();
   }
   bien('tras «Escribir el mío», si el jugador manda otra cosa también se avisa y lo escrito a mano sigue yendo al bloque');
@@ -127,7 +128,7 @@ const aceptadaYReclamada = async (b, res = Y, extra = {}) => {
     await tarjeta(pg, 'A', '1').locator('button:has-text("Escribir el mío")').click();
     await pg.selectOption('#mio-partidas', '2-0'); await pg.fill('#mio-izq', '600'); await pg.fill('#mio-dcha', '410'); await pg.click('#mio-guardar'); await pg.click('#confirmar-si');
     await pg.waitForFunction(() => /Escrito a mano/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
-    assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t0\t600\t410\t1\n', 'la mesa de control cambia lo oficial con lo suyo');
+    assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '1\t2\t0\t600\t410\t1\n' + M3, 'la mesa de control cambia lo oficial con lo suyo');
     assert.strictEqual(await tarjeta(pg, 'A', '1').locator('.reclamacion').count(), 1, 'la reclamación sigue a la vista: nadie la ha resuelto en el intermediario');
     await r.cerrar();
   }

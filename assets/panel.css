@@ -49,11 +49,10 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 .envio-que { display: block; }
 .mio-form { margin: 8px 0; padding: 8px; border: 1px dashed var(--tinta2); border-radius: var(--radio); }
 .mio-form[hidden], .mio-tantos[hidden] { display: none; }
-.excel-bloque { white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px; margin: 8px 0; }
+.excel-bloque { tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px; margin: 8px 0; }
 .excel-bloque[hidden] { display: none; }
 .linea-publicada { background: var(--linea); }
 .linea-distinta { text-decoration: underline; font-weight: 700; }
-#excel-aviso[hidden] { display: none; }
 @media print { .mesas-lista, #paso-jornada { display: none !important; } }
 .enlace-envio { margin: 6px 0; padding: 10px 12px; border: 2px solid var(--tinta); border-radius: 8px; overflow-wrap: anywhere; user-select: all; }
 /* Casillas de la partida (parejas): «abrir sola» y «solo por tiempo». Con 320 px el texto parte en líneas, nunca se corta. */

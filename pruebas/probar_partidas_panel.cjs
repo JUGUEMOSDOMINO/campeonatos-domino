@@ -68,7 +68,7 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
   assert(/hoja P\.5/.test(intro) && /por tiempo/.test(intro) && !/jornada|columna H/i.test(intro), intro);
   assert(intro.startsWith('Pega este bloque en la celda B7 de la hoja P.5 (Pegar valores).'), 'la instrucción exacta, con la celda B7: ' + intro);
   assert(/columnas B, C y D/.test(intro) && /fila 6/.test(intro) && /A y el B juntos/.test(intro), intro);
-  assert(/Faltan 2 mesas por tener resultado aceptado: 2, 4\. Complétalas desde las actas/.test(await texto(pg.locator('#excel-notas'))), await texto(pg.locator('#excel-notas')));
+  assert(/Sin resultado: mesa 2 \(grupo A\), mesa 4 \(grupo B\)\. Complétalas desde las actas/.test(await texto(pg.locator('#excel-notas'))), await texto(pg.locator('#excel-notas')));
   bien('lectura: «gana 278-260 · por tiempo», filtro «solo por tiempo» con su cuenta, aceptar, bloque «mesa, tantos izq, tantos dcha» por mesa sin «T» y las mesas que faltan por número');
 
   // ---- cerrar los envíos: doble confirmación (desde el 15/12); reabrir: un clic ----
@@ -99,24 +99,25 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
   assert.strictEqual(w.peticiones.filter((x) => /\/j\/5\/cierre$/.test(x.ruta)).length, 3, 'no cierra ni abre la 5 por su cuenta');
   bien('al publicarse la partida 6 el panel la ve (mira solo lo publicado, cada 15 s) y abre sus envíos sola, una vez, sin tocar la partida 5');
 
-  // ---- «Ver todas» en parejas: mesa, tantos izq, tantos dcha ----
+  // ---- una sola tabla en parejas: por mesa, publicadas y sin publicar mezcladas, grupos A y B ----
   {
     const d5 = doc(5), jugada = (m, o) => ({ ...m, estado: 'jugada', p_izq: 1, p_dcha: 0, t_izq: 300, t_dcha: 100, ...o });
-    const emp = [jugada(EMP[5][0]), EMP[5][1], jugada(EMP[5][2], { estado: 'nd', p_izq: null, p_dcha: null, t_izq: null, t_dcha: null }), EMP[5][3]];
+    const emp = [EMP[5][3], jugada(EMP[5][2], { estado: 'nd', p_izq: null, p_dcha: null, t_izq: null, t_dcha: null }), EMP[5][1], jugada(EMP[5][0])];   // desordenadas: 4, 3, 2, 1
     const w2 = W.crear(), r2 = await abrir(b, { w: w2, ...opciones(), jornadas: { ...opciones().jornadas, 5: { ...d5, emparejamientos: emp } } }), p2 = r2.pg;
     await enviar(w2, { j: 5, grupo: 'A', mesaN: '1', persona: pers(1, 1), res: X, estado: 'aceptado' });
-    await elegir(p2); await p2.waitForSelector('.mesa-card[data-mesa="A|1"]:has-text("Aceptada")');
-    assert.strictEqual(await p2.locator('#excel-bloque').textContent(), '1\t300\t100\n', 'tabla de siempre: lo publicado, no lo aceptado antiguo');
-    assert.strictEqual(await p2.locator('#excel-bloque span.linea-distinta').count(), 1);
+    for (const persona of [pers(7, 1), pers(8, 1)]) await enviar(w2, { j: 5, grupo: 'B', mesaN: '4', persona, res: TIEMPO, estado: 'aceptado' });
+    await elegir(p2); await p2.waitForSelector('.mesa-card[data-mesa="B|4"]:has-text("Aceptada")');
     const antes = w2.peticiones.length;
-    await p2.getByRole('button', { name: 'Ver todas, incluidas las ya publicadas' }).click();
-    assert.strictEqual(await p2.locator('#excel-bloque').textContent(), '1\t300\t100\n');
+    assert.strictEqual(await p2.locator('#excel-bloque').textContent(), '1\t300\t100\n4\t278\t260\n', 'por mesa: la publicada con lo publicado y la aceptada');
+    assert.strictEqual(await p2.locator('#excel-bloque span.linea-distinta').count(), 1);
     const notas = await texto(p2.locator('#excel-notas'));
     assert(/Mesa 1 \(grupo A\): ya publicada y NO coincide/.test(notas) && /En los envíos: «Par1-Inv gana 300-287»/.test(notas), notas);
-    assert(/Mesa 3 \(grupo B\): publicada como no disputada/.test(notas) && /Sin resultado: mesa 2 \(grupo A\), mesa 4 \(grupo B\)\./.test(notas), notas);
+    assert(/Mesa 3 \(grupo B\): publicada como no disputada/.test(notas) && /Sin resultado: mesa 2 \(grupo A\)\./.test(notas), notas);
+    assert(/todavía no están en la web/.test(await texto(p2.locator('#excel-aviso'))) && !/columna H/.test(await texto(p2.locator('#paso-excel'))));
+    await p2.click('#excel-copiar'); assert.strictEqual(await p2.evaluate(() => navigator.clipboard.readText()), '1\t300\t100\n4\t278\t260\n');
     assert.deepStrictEqual(w2.peticiones.slice(antes).filter((x) => x.metodo !== 'GET'), []);
     await r2.cerrar();
   }
-  bien('«Ver todas» en parejas: formato mesa y tantos, publicada que no coincide, no disputada y sin resultado por su número');
+  bien('parejas: una sola tabla por mesa, publicadas y aceptadas mezcladas, A y B; no disputada y sin resultado debajo');
   await r.cerrar(); await b.close(); console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 12).join('\n')); process.exit(1); });
