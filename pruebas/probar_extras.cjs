@@ -42,7 +42,7 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
   }
   bien('las tres páginas son cáscaras: data-pagina="extra", cargan cifra.js, extras.js y web.js, sin estilos ni scripts en línea');
   const Mesa = require('../assets/mesa.js');
-  for (const p of PAGINAS) assert(Mesa.RUTA_OK.test(`datos/extra-${p}.json`), p);
+  for (const p of [...PAGINAS, 'calendario']) assert(Mesa.RUTA_OK.test(`datos/extra-${p}.json`), p);
   for (const r of ['datos/extra-otra.json', 'datos/extra-retos.json/x', 'datos/extra-.json', 'datos/extras/retos.json', 'datos/extra-retos.html']) assert(!Mesa.RUTA_OK.test(r), r);
   // las rutas extra-*.json solo valen en la web: ni borradores (van en claro) ni borrar
   for (const c of ['borr', 'prog']) for (const f of ['escribir', 'borrar']) {
@@ -299,6 +299,122 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
     assert.deepStrictEqual(api.enClaro, []);
     await c.close();
     bien('al cambiar la contraseña, el contenido de las tres páginas se cifra de nuevo con la nueva');
+  }
+  // --- calendario: la imagen se sube cifrada desde el panel y la página pide la contraseña. Imágenes inventadas, hechas aquí ---
+  {
+    const lienzo = await b.newPage({ viewport: { width: 900, height: 1600 } });
+    await lienzo.setContent('<h1>Calendario inventado</h1><p>Ciudad de Prueba, 1 de enero</p>');
+    const png = await lienzo.screenshot(), jpg = await lienzo.screenshot({ type: 'jpeg' });
+    await lienzo.close();
+    const uri = (buf, t) => `data:image/${t};base64,${buf.toString('base64')}`;
+    const CAL = 'calendario-domino-espa%C3%B1a-2027.html', RUTA = 'datos/extra-calendario.json';
+    // una imagen grande pero dentro del límite: relleno entre el principio y el final (los visores lo ignoran; sirve para probar el tamaño)
+    const gorda = (n) => Buffer.concat([png.subarray(0, -12), trozo(n), png.subarray(-12)]);
+    function trozo(n) {
+      const datos = Buffer.concat([Buffer.from('teSt'), Buffer.alloc(n)]), largo = Buffer.alloc(4), crc = Buffer.alloc(4);
+      largo.writeUInt32BE(n); crc.writeUInt32BE(require('zlib').crc32(datos));
+      return Buffer.concat([largo, datos, crc]);
+    }
+    const subirImagen = async (pg, nombre, buffer) => {
+      await pg.setInputFiles('#archivo', { name: nombre, mimeType: 'application/octet-stream', buffer });
+      await pg.waitForSelector('#calendario-estado, #paso-publicar:not([hidden])');
+    };
+
+    const { c, pg, api } = await mesa();
+    for (const [nombre, buf, motivo] of [
+      ['cortada.jpg', jpg.subarray(0, jpg.length / 2), /dañada/],
+      ['cortada.png', png.subarray(0, png.length / 2), /dañada/],
+      ['basura.jpg', Buffer.concat([jpg.subarray(0, 3), Buffer.alloc(500, 7), Buffer.from([0xff, 0xd9])]), /dañada/],
+      ['enorme.png', gorda(3 * 1024 * 1024), /máximo son 3 MB/],
+    ]) {
+      await subirImagen(pg, nombre, buf);
+      await pg.waitForSelector('#calendario-estado.caja');
+      assert(motivo.test(await pg.textContent('#calendario-estado')), `${nombre}: ${await pg.textContent('#calendario-estado')}`);
+      assert(await pg.locator('#calendario-subir').isDisabled(), nombre);
+    }
+    await subirImagen(pg, 'foto.png', png);
+    assert(/¿Es el calendario de España\?/.test(await pg.textContent('#lectura')));
+    await pg.click('#calendario-no'); // otra imagen: el camino de siempre
+    await pg.waitForSelector('#paso-publicar:not([hidden])');
+    assert(/No es un archivo que la mesa publique/.test(await pg.textContent('#lectura')));
+    assert.deepStrictEqual(api.puts, [], 'no se ha subido nada');
+    bien('calendario: una imagen dañada o de más de 3 MB no se sube; si no es el calendario, sigue el camino de siempre');
+
+    for (const [nombre, buf, t] of [['calendario.jpg', jpg, 'jpeg'], ['otro-nombre.PNG', png, 'png']]) { // la segunda sustituye a la primera
+      await subirImagen(pg, nombre, buf);
+      await pg.waitForSelector('#calendario-subir:not([disabled])');
+      await pg.click('#calendario-subir');
+      await pg.waitForSelector('#registro-extra:has-text("Calendario subido")');
+      assert(K.esSobre(api.repos.web.get(RUTA).texto), 'va cifrado');
+      assert(!api.repos.web.get(RUTA).texto.includes(buf.toString('base64').slice(100, 160)), 'sin trozos en claro');
+      const j = api.json('web', RUTA);
+      assert.deepStrictEqual(j, { tipo: 'extra', pagina: 'calendario', html: `<img src="${uri(buf, t)}" alt="Calendario Dominó España 2027">` });
+    }
+    assert.deepStrictEqual(api.puts.map((x) => `${x.clave || ''}${x.ruta}`).filter((r) => !r.endsWith(RUTA)), [], 'nada más, ni copia en programas-domino');
+    assert.strictEqual(api.puts.length, 2); assert.deepStrictEqual(api.putsProg, []);
+    assert.deepStrictEqual(api.enClaro, []);
+    await pg.limpia(); await c.close();
+    bien('calendario: .jpg y .png se suben cifradas a datos/extra-calendario.json, sin copia; subir otra sustituye a la anterior');
+
+    // cambiar la contraseña: también el calendario, aunque pase de 1 MB
+    const grande = gorda(2900000), datos = { tipo: 'extra', pagina: 'calendario', html: `<img src="${uri(grande, 'png')}" alt="Calendario Dominó España 2027">` };
+    {
+      const { c, pg, api } = await mesa();
+      await subirImagen(pg, 'grande.png', grande);
+      await pg.waitForSelector('#calendario-subir:not([disabled])');
+      await pg.click('#calendario-subir');
+      await pg.waitForSelector('#registro-extra:has-text("Calendario subido")');
+      await pg.click('#clave-estado button:text-is("Cambiar la contraseña")');
+      const NUEVA = 'otra contraseña para la web de prueba';
+      api.conocer(NUEVA);
+      await pg.fill('#nueva-clave', NUEVA); await pg.check('#apuntada');
+      await pg.click('#panel-clave button:text-is("Cifrar con esta contraseña")');
+      await pg.waitForSelector('#registro-clave:has-text("Contraseña cambiada")');
+      assert.strictEqual(api.cifradoCon(RUTA), 1);
+      assert.deepStrictEqual(api.json('web', RUTA), datos);
+      assert.deepStrictEqual(api.enClaro, []);
+      await c.close();
+      bien('calendario: al cambiar la contraseña se cifra de nuevo, también con casi 3 MB');
+    }
+
+    // la página
+    const ctx = await b.newContext({ viewport: { width: 320, height: 700 }, serviceWorkers: 'block', acceptDownloads: true });
+    const servir = (d) => (p) => p.route('**/datos/_prueba/extra-calendario.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(K.cifrar(K.clavePrueba(), Buffer.from(JSON.stringify(d)))) }));
+    {
+      const pg = await pagina(ctx, `${CAL}?${D}`, servir(datos));
+      await pg.waitForSelector('#candado #clave');
+      assert.strictEqual(await pg.locator('#extra, main img, a[download]').count(), 0, 'sin contraseña no enseña nada');
+      await pg.close();
+    }
+    await K.recordarPrueba(ctx);
+    for (const [buf, t, ext] of [[grande, 'png', 'png'], [jpg, 'jpeg', 'jpg']]) {
+      const d = { tipo: 'extra', pagina: 'calendario', html: `<img src="${uri(buf, t)}" alt="Calendario Dominó España 2027">` };
+      const pg = await pagina(ctx, `${CAL}?${D}`, servir(d));
+      await pg.waitForSelector('.visor-calendario img');
+      await pg.waitForFunction(() => document.querySelector('.visor-calendario img').naturalWidth > 0);
+      const ancho = () => pg.evaluate(() => [document.querySelector('.visor-calendario img').getBoundingClientRect().width, document.documentElement.scrollWidth - innerWidth]);
+      const [w0, sobra0] = await ancho();
+      assert(w0 <= 320 && sobra0 <= 0, `entera: ${w0}, ${sobra0}`);
+      await pg.click('button:text-is("🔍 Ampliar")');
+      const [w1, sobra1] = await ancho();
+      assert(w1 >= 2 * w0 - 1 && sobra1 <= 0, `ampliada dentro de su caja: ${w1}, ${sobra1}`);
+      await pg.click('button:text-is("Ver entera")');
+      assert.strictEqual((await ancho())[0], w0);
+      const [bajada] = await Promise.all([pg.waitForEvent('download'), pg.click('a:text-is("📥 Descargar imagen")')]);
+      assert.strictEqual(bajada.suggestedFilename(), `Calendario-Domino-Espana-2027.${ext}`);
+      assert(fs.readFileSync(await bajada.path()).equals(buf), 'se descarga la imagen tal cual');
+      assert.strictEqual(await pg.locator('a:text-is("← Volver a campeonatos")').count(), 1);
+      await pg.limpia(); await pg.close();
+    }
+    for (const html of ['<img src="x.png" alt="a">', `<img src="${uri(png, 'png')}" alt="a"><p>más</p>`, '<p>texto</p>']) {
+      const pg = await pagina(ctx, `${CAL}?${D}`, servir({ tipo: 'extra', pagina: 'calendario', html }));
+      await pg.waitForSelector('#preparando');
+      await pg.close();
+    }
+    const vacia = await pagina(ctx, `${CAL}?${D}`);
+    await vacia.waitForSelector('#preparando');
+    await ctx.close();
+    bien('calendario: sin contraseña no se ve; con ella, entera a 320 px, se amplía y se descarga; sin archivo o con otra cosa dentro, «se está preparando»');
   }
   await b.close();
   console.log(`\n${ok} comprobaciones bien`);

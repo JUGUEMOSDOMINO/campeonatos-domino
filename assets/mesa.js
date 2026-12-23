@@ -23,8 +23,8 @@
   const AUTOR = { name: 'Mesa de control', email: '356692983+JUGUEMOSDOMINO@users.noreply.github.com' };
   const ID = '[a-z0-9][a-z0-9-]{2,59}';
   const ID_OK = new RegExp('^' + ID + '$');
-  const EXTRA = /^extra-(retos|ejemplos-libro|federacion-jaume-i)\.json$/; // contenido de las páginas sueltas con contraseña: solo en la web, siempre cifrado
-  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|personas\\.json|extra-(retos|ejemplos-libro|federacion-jaume-i)\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado|envios\\.json))$');
+  const EXTRA = /^extra-(retos|ejemplos-libro|federacion-jaume-i|calendario)\.json$/; // contenido de las páginas sueltas con contraseña: solo en la web, siempre cifrado
+  const RUTA_OK = new RegExp('^datos/(indice\\.json|clave\\.json|personas\\.json|extra-(retos|ejemplos-libro|federacion-jaume-i|calendario)\\.json|' + ID + '/((jornada_\\d{2}|actual)\\.json|normativa\\.pdf\\.cifrado|envios\\.json))$');
   const ENVIOS_RUTA = new RegExp('^datos/' + ID + '/envios\\.json$');   // K_env de un campeonato: solo en la web, siempre cifrado, y NO es una de las ARCHIVO_DATOS (leerTorneo exige torneo.id a todas ellas)
   const ENVIOS_NOMBRE = 'envios.json', K_ENV = /^[A-Za-z0-9_-]{43}$/;
   const DIR_OK = new RegExp('^datos(/' + ID + ')?$');

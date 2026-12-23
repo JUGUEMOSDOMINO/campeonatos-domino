@@ -44,8 +44,9 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     '. Las imágenes y los documentos con datos de personas no van al repositorio: se suben cifrados desde el panel (publicar.html, «Subir archivo»). Si no lleva ningún dato, añádelo a la lista IMAGENES de pruebas/probar_seguridad.cjs.');
   bien('ninguna imagen ni PDF fuera de la lista cerrada');
   const calendario = fs.readFileSync(path.join(raiz, 'calendario-domino-españa-2027.html'), 'utf8');
-  assert(calendario.includes('Este contenido se está preparando.') && !/<img[^>]*calendario|\sdownload[\s=>]/i.test(calendario), 'la página del calendario no enseña ni deja descargar ninguna imagen');
-  bien('calendario: «Este contenido se está preparando.», sin imagen ni descarga');
+  assert(/<body[^>]* data-pagina="extra"[^>]* data-extra="calendario"/.test(calendario) && !/<img[^>]*(src="(?!\.\/img\/logo-barra)[^"]*calendario|src="data:)|\sdownload[\s=>]/i.test(calendario),
+    'la página del calendario es una cáscara: la imagen va cifrada en datos/extra-calendario.json');
+  bien('calendario: página con contraseña, sin imagen ni descarga en claro');
   bien('las 4 páginas: CSP exacta, referrer, robots noindex/nofollow, googlebot noarchive/nosnippet, sin estilos/scripts/on* en línea ni frame-ancestors');
   // Las páginas sueltas (juego, retos, casos del libro y federación): sin conexión a GitHub, así que connect-src solo 'self'.
   const CSP_SUELTAS = CSP.replace(' https://api.github.com', '');
