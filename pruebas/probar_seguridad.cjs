@@ -105,7 +105,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   }
   assert(!/titulo:\s*"|var anexos = \[\s*\{/.test(fs.readFileSync(path.join(raiz, 'assets/retos.js'), 'utf8')), 'retos.js lleva los ejemplos en claro');
   bien('retos, casos del libro y federación: cáscaras sin contenido en el HTML ni en el JS');
-  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js', 'assets/panel.js', 'assets/buzon.js', 'assets/reparto.js', 'assets/jornada.js', 'assets/jornadas.js', 'assets/revision.js']) {
+  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js', 'assets/panel.js', 'assets/buzon.js', 'assets/reparto.js', 'assets/jornada.js', 'assets/jornadas.js', 'assets/revision.js', 'assets/mano.js']) {
     const s = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(s), f + ': HTML o código dinámico');
     assert(!/setAttribute\(\s*['"]style|style:\s*['"]/.test(s), f + ': estilo en línea desde JS');
@@ -117,7 +117,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     if (f !== 'mesa.js') {
       assert(!/api\.github\.com|tumesa\.token\b(?!env)/.test(s), f + ': toca el token o la API de GitHub fuera de mesa.js');
       assert(f === 'buzon.js' || !/Authorization/.test(s), f + ': pone una cabecera Authorization fuera de mesa.js (GitHub) y buzon.js (el Worker)');
-      if (f !== 'cifra.js' && f !== 'envios.js' && f !== 'huella.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token), cifra.js (clave), envios.js (las 4 cifras de la licencia, comprobado aparte) y huella.js (huella SHA-256)');
+      if (f !== 'cifra.js' && f !== 'envios.js' && f !== 'huella.js' && f !== 'mano.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token), cifra.js (clave), envios.js (las 4 cifras de la licencia, comprobado aparte) huella.js (huella SHA-256) y mano.js (lo escrito a mano, comprobado aparte)');
       if (!['web.js', 'envios.js', 'buzon.js'].includes(f)) assert(!/\bfetch\(/.test(s), f + ': usa fetch');
     }
   }
@@ -150,6 +150,17 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   assert.deepStrictEqual((codigoHuella.match(/raiz\.localStorage\.\w+/g) || []).sort(), ['raiz.localStorage.getItem', 'raiz.localStorage.setItem'], 'huella.js: solo getItem y setItem');
   assert(/\^\[0-9a-f\]\{64\}\$/.test(huella) && /'tumesa\.huella\.' \+ t/.test(huella) && !/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|sessionStorage|indexedDB|document\.cookie|https?:\/\//.test(codigoHuella), 'huella.js: guarda algo que no es la huella o habla con la red');
   bien('huella.js: solo guarda un SHA-256 (64 hex) por campeonato en «tumesa.huella.<campeonato>», lo valida y no habla con la red');
+  // mano.js: lo único que guarda es lo escrito a mano en el panel, «tumesa.mano.<campeonato>.<jornada>» → { 'grupo|mesa': resultado }; sin red, validado al leer y al escribir.
+  const mano = fs.readFileSync(path.join(raiz, 'assets/mano.js'), 'utf8'), codigoMano = mano.replace(/\/\*[\s\S]*?\*\//, '');
+  assert.deepStrictEqual((codigoMano.match(/localStorage(\.\w+)?/g) || []).sort(), ['localStorage.getItem', 'localStorage.removeItem', 'localStorage.setItem'], 'mano.js: solo getItem, setItem y removeItem');
+  assert(/`tumesa\.mano\.\$\{t\}\.\$\{j\}`/.test(mano) && /validas\(JSON\.parse\(raiz\.localStorage\.getItem\(k\)\)\)/.test(mano) && /o = validas\(mesas\)/.test(mano) && /setItem\(k, JSON\.stringify\(o\)\)/.test(mano)
+    && !/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|sessionStorage|indexedDB|document\.cookie|console\.|https?:\/\//.test(codigoMano), 'mano.js: guarda algo que no es lo escrito a mano o habla con la red');
+  const M = require('../assets/mano.js'), caja = new Map();
+  globalThis.localStorage = { getItem: (k) => (caja.has(k) ? caja.get(k) : null), setItem: (k, v) => caja.set(k, v), removeItem: (k) => caja.delete(k) };
+  M.guardar('sp-prueba', 3, { 'A|1': 'J|2-1|640-590', 'A|2': 'Ana Inventada', 'nombre': 'NO-JUGADA' });
+  assert.deepStrictEqual([...caja], [['tumesa.mano.sp-prueba.3', '{"A|1":"J|2-1|640-590"}']], 'mano.js: solo grupo, mesa y resultado');
+  delete globalThis.localStorage;
+  bien('mano.js: solo guarda «grupo|mesa → resultado» en «tumesa.mano.<campeonato>.<jornada>», lo valida y no habla con la red');
   assert(/!\/\^\\d\{4\}\$\/\.test\(o\.c\)/.test(envios) && /SELLO = \/\^\[A-Za-z0-9_-\]\{22\}\$\//.test(envios), 'envios.js: no valida lo guardado al leerlo');
   bien('envios.js: un solo fetch, al intermediario de la <meta>, sin credenciales ni caché, sin direcciones escritas en el código; solo guarda en localStorage («tumesa.licencia.<campeonato>»: 4 cifras y sello) y lo valida al leerlo');
   // buzon.js es el cliente del panel: el único sitio que pone el token del intermediario en una cabecera, con un único fetch hacia la dirección de la <meta> (validada como un Worker de Cloudflare),

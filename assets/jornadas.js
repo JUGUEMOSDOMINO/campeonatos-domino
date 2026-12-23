@@ -1,7 +1,7 @@
 /* La jornada en el panel de envíos (envios.html): abrir los envíos, actualizar la lista de mesas, cerrar y reabrir; leer lo que han enviado los jugadores mesa a mesa (assets/revision.js, que juzga con
    assets/juicio.js y nunca se fía del servidor); aceptar, descartar o escribir el resultado a mano; el bloque para pegar en la hoja P.k del Excel; las jornadas anteriores (solo lectura) y cerrar el campeonato.
    Habla solo con el intermediario (por el cliente que le da panel.js) y lee de la web lo ya publicado. No escribe nada en la web ni en GitHub: los resultados aceptados salen como texto para pegar.
-   Lo que la mesa de control escribe a mano solo vive en la memoria de esta página (se pierde al recargar; ya está pegado en el Excel). Los textos hablan de «la mesa de control» cuando actúa el panel.
+   Lo que la mesa de control escribe a mano se guarda además en este navegador (assets/mano.js) hasta que la web lo publica igual, se quita a mano o se cierra el campeonato. Los textos hablan de «la mesa de control» cuando actúa el panel.
 
    Una sola cosa a la vez: mientras se trabaja (`ocupado`: aceptar, escribir, abrir, cerrar, leer y también con una confirmación abierta) el selector de jornada y todos los botones de acción están desactivados,
    y lo que se pulse a la fuerza se ignora. Cada plan lleva su jornada (la de la que se leyó, assets/revision.js) y las jornadas anteriores nunca reciben escrituras.
@@ -34,8 +34,23 @@
   const PARTIDAS = ['2-0', '2-1', '1-2', '0-2'];
 
   let ctx = null, cierrePendiente = null, ronda = 0, j = null, mesas = [], filas = [], envioW = 'sin_abrir', sinLeer = false, soloLectura = false, ocupado = false, turno = 0;
-  const manuales = {}, vistos = {}, rechazos = {}, dejadas = new Set();   // { j: { 'grupo|mesa': resultado } } (lo escrito a mano; lo que se vio al aceptar; lo que se vio cuando el intermediario paró la aceptación) y las mesas que se dejan para después: solo en memoria
-  const mioDe = (jj) => (manuales[jj] = manuales[jj] || {}), vistosDe = (jj) => (vistos[jj] = vistos[jj] || {}), rechazosDe = (jj) => (rechazos[jj] = rechazos[jj] || {});
+  const manuales = {}, vistos = {}, rechazos = {}, dejadas = new Set();   // { 'grupo|mesa': resultado } de cada jornada: lo escrito a mano (además se guarda en este navegador, assets/mano.js); y, solo en memoria, lo que se vio al aceptar, lo que se vio cuando el intermediario paró la aceptación y las mesas que se dejan para después
+  const sinGuardar = new Set();                     // jornadas cuyo «escrito a mano» el navegador no ha dejado guardar
+  const memoria = (jj) => `${ctx.t}/${jj}`;
+  const mioDe = (jj) => (manuales[memoria(jj)] = manuales[memoria(jj)] || {}), vistosDe = (jj) => (vistos[jj] = vistos[jj] || {}), rechazosDe = (jj) => (rechazos[jj] = rechazos[jj] || {});
+  const guardarMano = (jj) => { if (raiz.Mano.guardar(ctx.t, jj, mioDe(jj))) sinGuardar.delete(memoria(jj)); else sinGuardar.add(memoria(jj)); };
+  // Lo guardado vuelve a memoria, y de ahí sale cada mesa que la web ya publica igual. Si publica otra cosa, se queda.
+  function recuperarMano(jj, pub) {
+    const guardado = raiz.Mano.leer(ctx.t, jj), m = manuales[memoria(jj)] = sinGuardar.has(memoria(jj)) ? { ...guardado, ...mioDe(jj) } : guardado;
+    const iguales = Object.keys(m).filter((k) => pub[k] && pub[k].estado !== 'pendiente' && raiz.Envios.leerResultado(m[k], tipoP()) && !raiz.Revision.difiere(m[k], pub[k], tipoP()));
+    for (const k of iguales) delete m[k];
+    if (iguales.length) guardarMano(jj);
+  }
+  const publicadosDe = (doc) => {
+    const pub = {};
+    for (const e of doc.emparejamientos) { const n = e && raiz.Jornada.mesaDe(e, tipoP()), k = Number.isInteger(n) ? `${e.grupo}|${n}` : null; if (k && !pub[k]) pub[k] = e; }
+    return pub;
+  };
   const mio = () => mioDe(j);
   const anterior = (jj) => jj !== ctx.actual.jornada.numero;       // las jornadas anteriores son solo de lectura
   const CONTROLES = '#jornada-num, #jornada-abrir, #jornada-cerrar, #jornada-cerrar-campeonato, #jornada-leer, #aceptar-coinciden, #cierre-abrir, #cierre-reabrir, #mesas-lista button';
@@ -88,8 +103,7 @@
       const r = await ctx.cliente.envios(j), mm = raiz.Jornada.mesasDeJornada(doc.emparejamientos, tipoP());
       const { filas: f } = await raiz.Revision.leer({ k: await raiz.Envios.claves(ctx.kEnv), t: ctx.t, j, mesas: mm, sellosDe: ctx.modelo().alcances.parejas, envios: r.envios, reclamaciones: r.reclamaciones, tipo: tipoP() });
       if (mia !== ronda) return;
-      publicados = {};
-      for (const e of doc.emparejamientos) { const n = e && raiz.Jornada.mesaDe(e, tipoP()), k = Number.isInteger(n) ? `${e.grupo}|${n}` : null; if (k && !publicados[k]) publicados[k] = e; }
+      publicados = publicadosDe(doc); recuperarMano(j, publicados);
       mesas = mm; filas = f; envioW = r.jornada; sinLeer = false;
     } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(e && e.message ? e.message : 'No he podido leer los envíos.', true); } return; }
     pintar();
@@ -159,7 +173,10 @@
     }
     if (dejadas.has(clave(f)) && !soloLectura) acciones.push(boton('Volver a mirarla', () => { dejadas.delete(clave(f)); pintar(); }));
     const avisos = f.juicio ? f.juicio.avisos.map((a) => el('p', { class: a === 'misma_pareja_delegada' ? 'nota malo aviso-delegado' : 'nota' }, AVISOS[a])) : [];
-    const reclamadas = reclamacionesDe(f);
+    const reclamadas = reclamacionesDe(f), pub = !f.mesa.pendiente && publicados[clave(f)];
+    if (manual && pub && raiz.Revision.difiere(manual, pub, tipoP())) avisos.push(el('p', { class: 'nota malo' }, `Publicado en la web: «${leiblePublicado(pub, f.mesa)}». No coincide con lo escrito a mano: en las líneas para copiar va lo publicado.`));
+    if (manual && sinGuardar.has(memoria(j))) avisos.push(el('p', { class: 'nota malo' }, 'Este navegador no lo guarda: cópialo al Excel antes de recargar.'));
+    if (manual) acciones.push(boton('Quitar lo escrito a mano', () => trabajar(() => quitarMano(f))));
     if (tipoP() === 'parejas' && tiempoBajo(f)) avisos.push(el('p', { class: 'nota aviso-tiempo-bajo' }, `Acabó por tiempo y la pareja ganadora está por debajo de ${raiz.Envios.AVISO_TIEMPO_BAJO} tantos. Comprueba el acta. Es solo un aviso: puedes aceptarla igualmente.`));
     if (cambio) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoCambio(f)));
     else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
@@ -176,6 +193,12 @@
       el('summary', null, rs.length === 1 ? 'Reclamación: un jugador ha cambiado su envío' : `Reclamaciones: ${rs.length} jugadores han cambiado su envío`),
       el('p', { class: 'nota' }, 'El envío se cambió después de que la mesa de control resolviera esta mesa. El resultado de la mesa no cambia: esta pantalla solo la muestra, no la acepta ni la descarta. Si quieres cambiar el resultado, usa «Escribir el mío».'),
       rs.map((x) => el('div', { class: 'envio-linea' }, el('span', { class: 'envio-quien' }, quienEs(x.sello)), el('span', { class: 'envio-que' }, `Reclama: ${x.resultado ? leible(x.resultado, f.mesa) : 'no se puede leer'} · ${horaDe(x.hora)}`))));
+  }
+
+  async function quitarMano(f) {
+    const c = ctx, jj = f.j, k = clave(f);
+    if (!(await confirmar(`Vas a quitar «${leible(mioDe(jj)[k], f.mesa)}» de esta mesa: sale de este navegador y de las líneas para copiar. En el intermediario no cambia nada: los envíos descartados siguen descartados.`, '', 'Sí, quitarlo')) || ctx !== c) return;
+    delete mioDe(jj)[k]; guardarMano(jj); pintar();
   }
 
   /* ---------- hacer: un plan de revision.js, paso a paso, y volver a leer ---------- */
@@ -238,7 +261,7 @@
       if (!res) return mensaje(parejas ? raiz.Envios.TEXTO_TANTOS_PARTIDA : raiz.Envios.TEXTO_TANTOS, true);
       const hay = f.juicio ? f.juicio.envios.filter((e) => !e.anterior && e.lado).length : 0;
       const si = await confirmar(`Vas a escribir tú el resultado de esta mesa: ${leible(res, f.mesa)}.${hay ? ` Los ${hay} envíos de los jugadores se descartan (verán «Lo ha corregido la mesa de control»).` : ''} El resultado va al bloque para pegar en el Excel.`, '', 'Sí, escribirlo');
-      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res, tipoP()), (plan) => { mioDe(plan.j)[clave(f)] = res; });
+      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res, tipoP()), (plan) => { mioDe(plan.j)[clave(f)] = res; guardarMano(plan.j); });
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     hueco.append(el('div', { class: 'mio-form' }, el('label', { for: 'mio-partidas' }, 'Resultado de la mesa'), sel, tantos, el('div', { class: 'acciones' }, guardar, el('button', { type: 'button', class: 'boton sec chico', onclick: () => hueco.replaceChildren() }, 'Cancelar'))));
   }
@@ -250,20 +273,22 @@
   const nombreMesa = (m) => `mesa ${m.numero != null ? m.numero : m.mesa} (grupo ${m.grupo})`;
   const listaMesas = (ms) => ms.map(nombreMesa).join(', ');
   const Mesa = (m) => nombreMesa(m).replace('mesa', 'Mesa');
+  const nota = (txt, clase) => el('p', { class: 'nota' + (clase || '') }, txt);
+  const notaDistinta = (d) => nota(`${Mesa(d.mesa)}: ya publicada y NO coincide con lo guardado aquí. Publicado: «${leiblePublicado(d.publicado, d.mesa)}».`
+    + (d.envios.length ? ` En los envíos: ${d.envios.map((r) => `«${leible(r, d.mesa)}»`).join(' y ')}.` : '') + (d.mano ? ` Escrito a mano en esta página: «${leible(d.mano, d.mesa)}».` : '')
+    + ' En la tabla va lo publicado. Si lo corregiste en el Excel, no pegues el antiguo encima.', ' malo');
+  const notaAparte = (a) => nota(a.estado === 'no_jugada' ? `${Mesa(a.mesa)}: no se ha jugado, no lleva línea.` : `${Mesa(a.mesa)}: publicada como ${ESTADO_PUBLICADO[a.estado] || a.estado}; no lleva línea.`);
   function pintarTodas() {
     const c = raiz.Revision.bloqueCompleto(filas, publicados, mio(), vistosDe(j), tipoP());
     const bloque = $('#excel-bloque'); bloque.hidden = !c.texto; $('#excel-copiar').hidden = !c.texto; $('#excel-vacio').hidden = true;
     poner(bloque, c.lineas.map((l) => [l.publicada ? el('span', { class: 'linea-publicada' + (l.distinta ? ' linea-distinta' : '') }, l.campos.join('\t')) : l.campos.join('\t'), '\n']));
-    const nota = (txt, clase) => el('p', { class: 'nota' + (clase || '') }, txt);
-    poner($('#excel-notas'), c.distintas.map((d) => nota(`${Mesa(d.mesa)}: ya publicada y NO coincide con lo guardado aquí. Publicado: «${leiblePublicado(d.publicado, d.mesa)}».`
-        + (d.envios.length ? ` En los envíos: ${d.envios.map((r) => `«${leible(r, d.mesa)}»`).join(' y ')}.` : '') + (d.mano ? ` Escrito a mano en esta página: «${leible(d.mano, d.mesa)}».` : '')
-        + ' En la tabla va lo publicado. Si lo corregiste en el Excel, no pegues el antiguo encima.', ' malo')),
+    poner($('#excel-notas'), c.distintas.map(notaDistinta),
       c.publicadas.length ? nota(`Ya publicadas en la web: ${listaMesas(c.publicadas)}. Sus líneas salen con fondo de color; las que no coinciden, además subrayadas.`) : null,
-      c.aparte.map((a) => nota(a.estado === 'no_jugada' ? `${Mesa(a.mesa)}: no se ha jugado, no lleva línea.` : `${Mesa(a.mesa)}: publicada como ${ESTADO_PUBLICADO[a.estado]}; no lleva línea.`)),
+      c.aparte.map(notaAparte),
       c.sinResultado.length ? nota(`Sin resultado: ${listaMesas(c.sinResultado)}.`) : null);
   }
   function pintarExcel() {
-    const b = raiz.Revision.bloque(filas, mio(), vistosDe(j), tipoP());
+    const b = raiz.Revision.bloque(filas, mio(), vistosDe(j), tipoP(), publicados);
     $('#paso-excel').hidden = false;
     const boton = $('#excel-todas'); boton.hidden = !filas.length; boton.textContent = verTodas ? 'Volver a la tabla de siempre' : 'Ver todas, incluidas las ya publicadas';
     $('#excel-aviso').hidden = !verTodas || !filas.length;
@@ -272,9 +297,10 @@
       ? `${raiz.Revision.instruccionPartida(j)} Cada línea es un acta, ordenada por mesa (el grupo A y el B juntos): mesa, tantos de la pareja de la izquierda y tantos de la pareja de la derecha, en las columnas B, C y D bajo los títulos de la fila 6. No hace falta marcar «por tiempo»: el programa lo detecta.`
       : `Pega estas líneas en la hoja P.${j} del Excel del campeonato, desde la celda B de la primera fila libre. Cada línea es una mesa: pareja de la izquierda, sus partidas, las del rival, sus tantos, los del rival y el número de mesa. La columna H no se toca: no pegues encima.`;
     if (verTodas && filas.length) return pintarTodas();
-    const bloque = $('#excel-bloque'); bloque.textContent = b.texto; bloque.hidden = !b.texto; $('#excel-copiar').hidden = !b.texto;
+    const bloque = $('#excel-bloque'); bloque.hidden = !b.texto;
+    poner(bloque, b.lineas.map((l) => [b.marcadas.has(l) ? el('span', { class: 'linea-publicada linea-distinta' }, l.join('\t')) : l.join('\t'), '\n'])); $('#excel-copiar').hidden = !b.texto;
     $('#excel-vacio').hidden = !!b.texto; $('#excel-vacio').textContent = u('Todavía no hay resultados aceptados ni escritos a mano en esta jornada.');
-    poner($('#excel-notas'), b.noDisputados.map((m) => el('p', { class: 'nota' }, parejas ? `La mesa ${m.numero} (grupo ${m.grupo}) no se ha jugado: no lleva línea.` : `Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H (grupo ${m.grupo}, mesa ${m.numero}).`)),
+    poner($('#excel-notas'), b.distintas.map(notaDistinta), b.aparte.map(notaAparte), b.noDisputados.map((m) => el('p', { class: 'nota' }, parejas ? `La mesa ${m.numero} (grupo ${m.grupo}) no se ha jugado: no lleva línea.` : `Esta mesa va como NO DISPUTADO: márcalo a mano en la columna H (grupo ${m.grupo}, mesa ${m.numero}).`)),
       b.sinResultado ? el('p', { class: 'nota' }, `${b.sinResultado === 1 ? 'Falta 1 mesa' : `Faltan ${b.sinResultado} mesas`} por tener resultado aceptado${parejas && b.sinAceptar.length ? ': ' + b.sinAceptar.map((m) => m.numero).join(', ') + '. Complétala' + (b.sinAceptar.length === 1 ? '' : 's') + ' desde las actas' : ''}.`) : null);
   }
 
@@ -313,9 +339,29 @@
   // Cerrar el campeonato lleva SIEMPRE dos confirmaciones (la segunda, escribiendo CERRAR) y cada una dice que se puede reabrir y cómo.
   const SE_REABRE = 'Se puede reabrir: con el botón «Reabrir el campeonato» de este apartado, antes de que pasen los 60 días (al reabrirlo se cancela el borrado). Las jornadas siguen cerradas hasta que reabras cada una con su botón «Reabrir los envíos».';
   const PERDER = 'Los jugadores ya no podrán enviar nada y, pasados unos 60 días, el intermediario borra por su cuenta lo que enviaron y sus códigos. La web y el ranking no se tocan.';
+  // Lo escrito a mano de este campeonato que la web todavía no publica igual (se mira jornada a jornada; si una no se puede leer, cuenta como sin publicar).
+  async function sinPublicar() {
+    const c = ctx, lista = [];
+    for (let jj = 1; jj <= 99; jj++) {
+      if (!Object.keys(raiz.Mano.leer(c.t, jj)).length && !Object.keys(mioDe(jj)).length) continue;
+      let pub = {};
+      try { pub = publicadosDe(await c.det.leer(`${c.det.base}/${c.t}/jornada_${pad(jj)}.json`, true)); } catch (e) { /* sin leer: no se quita nada */ }
+      if (ctx !== c) return '';
+      recuperarMano(jj, pub);
+      for (const k of Object.keys(mioDe(jj))) { const [grupo, n] = k.split('|'); lista.push(`jornada ${jj}, mesa ${n} (grupo ${grupo})`); }
+    }
+    if (!lista.length) return '';
+    return ` OJO: hay ${lista.length === 1 ? '1 resultado escrito' : `${lista.length} resultados escritos`} a mano en este navegador sin publicar: ${lista.join('; ')}. Al cerrar el campeonato se ${lista.length === 1 ? 'borra' : 'borran'}: cópialo${lista.length === 1 ? '' : 's'} antes al Excel.`;
+  }
+  // Solo después de que el cierre haya salido bien.
+  function borrarMano() {
+    for (let jj = 1; jj <= 99; jj++) { delete manuales[memoria(jj)]; sinGuardar.delete(memoria(jj)); raiz.Mano.guardar(ctx.t, jj, {}); }
+  }
   async function confirmarCierreCampeonato(intro) {
-    if (!(await confirmar(`${intro}Vas a cerrar el campeonato en el intermediario. ${PERDER} ${SE_REABRE}`, '', 'Sí, seguir'))) return false;
-    return confirmar(`Última comprobación: esto es lo que se hace al final del campeonato, no al final de una jornada. ${SE_REABRE}`, 'CERRAR', 'Sí, cerrar el campeonato');
+    intro = intro || '';
+    const queda = await sinPublicar();
+    if (!(await confirmar(`${intro}Vas a cerrar el campeonato en el intermediario. ${PERDER} ${SE_REABRE}${queda}`, '', 'Sí, seguir'))) return false;
+    return confirmar(`Última comprobación: esto es lo que se hace al final del campeonato, no al final de una jornada. ${SE_REABRE}${queda}`, 'CERRAR', 'Sí, cerrar el campeonato');
   }
   const introUltima = (jj, n) => (n ? `Era la última jornada del campeonato (la ${jj} de ${n}). ` : '');
   async function ofrecerCierreDelCampeonato(jj) {
@@ -328,7 +374,7 @@
       cierrePendiente = { t: ctx.t, j: jj }; pintar();
       return mensaje(`La jornada ${jj} está cerrada, pero el campeonato todavía no: ${e.message} Puedes volver a intentarlo con «Cerrar también el campeonato».`, true);
     }
-    cierrePendiente = null; pintar(); await leerEstado();
+    cierrePendiente = null; borrarMano(); pintar(); await leerEstado();
     $('#cierre-estado').textContent = 'El campeonato está cerrado en el intermediario.';
     mensaje(`Jornada ${jj} cerrada. El campeonato también está cerrado en el intermediario: los jugadores ya no pueden enviar.`);
   }
@@ -343,7 +389,7 @@
   async function cerrarCampeonato() {
     if (!(await confirmarCierreCampeonato(''))) return;
     try { await ctx.cliente.cerrarCampeonato(true); } catch (e) { return ($('#cierre-estado').textContent = e.message); }
-    cierrePendiente = null; pintar(); await leerEstado();
+    cierrePendiente = null; borrarMano(); pintar(); await leerEstado();
     $('#cierre-estado').textContent = 'El campeonato está cerrado en el intermediario.';
   }
   // Reabrir el campeonato ({cerrado:false}): quita el cierre, así que ya no se borra a los 60 días. NO reabre las jornadas: eso lo hace cada «Reabrir los envíos». También con doble confirmación (la segunda, escribiendo REABRIR).

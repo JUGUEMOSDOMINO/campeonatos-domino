@@ -104,8 +104,10 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
     const d5 = doc(5), jugada = (m, o) => ({ ...m, estado: 'jugada', p_izq: 1, p_dcha: 0, t_izq: 300, t_dcha: 100, ...o });
     const emp = [jugada(EMP[5][0]), EMP[5][1], jugada(EMP[5][2], { estado: 'nd', p_izq: null, p_dcha: null, t_izq: null, t_dcha: null }), EMP[5][3]];
     const w2 = W.crear(), r2 = await abrir(b, { w: w2, ...opciones(), jornadas: { ...opciones().jornadas, 5: { ...d5, emparejamientos: emp } } }), p2 = r2.pg;
-    await enviar(w2, { j: 5, grupo: 'A', mesaN: '1', persona: pers(1, 1), res: X });
-    await elegir(p2); await p2.waitForSelector('.mesa-card[data-mesa="A|1"]:has-text("Solo una pareja")');
+    await enviar(w2, { j: 5, grupo: 'A', mesaN: '1', persona: pers(1, 1), res: X, estado: 'aceptado' });
+    await elegir(p2); await p2.waitForSelector('.mesa-card[data-mesa="A|1"]:has-text("Aceptada")');
+    assert.strictEqual(await p2.locator('#excel-bloque').textContent(), '1\t300\t100\n', 'tabla de siempre: lo publicado, no lo aceptado antiguo');
+    assert.strictEqual(await p2.locator('#excel-bloque span.linea-distinta').count(), 1);
     const antes = w2.peticiones.length;
     await p2.getByRole('button', { name: 'Ver todas, incluidas las ya publicadas' }).click();
     assert.strictEqual(await p2.locator('#excel-bloque').textContent(), '1\t300\t100\n');

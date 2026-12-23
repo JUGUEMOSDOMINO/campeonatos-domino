@@ -390,7 +390,9 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
     await enviar(w9, { mesaN: '1', persona: P(1, 1), res: Y, estado: 'aceptado' }); await enviar(w9, { mesaN: '1', persona: P(2, 2), res: Y, estado: 'aceptado' });
     await elegir(p9); await p9.waitForSelector('.mesa-card[data-mesa="A|1"]:has-text("Aceptada")');
     const bloque = () => p9.locator('#excel-bloque').textContent(), siempre = await bloque(), peticiones = w9.peticiones.length;
-    assert.strictEqual(siempre, '1\t2\t0\t600\t410\t1\n', 'la tabla de siempre, sin cambios');
+    assert.strictEqual(siempre, '1\t2\t1\t640\t590\t1\n', 'publicada y no coincide con lo aceptado: la línea lleva lo publicado, nunca el valor antiguo');
+    assert.deepStrictEqual(await p9.$$eval('#excel-bloque span', (s) => s.map((x) => x.className)), ['linea-publicada linea-distinta'], 'marcada igual que en la vista completa');
+    assert(/Mesa 1 \(grupo A\): ya publicada y NO coincide/.test(await texto(p9.locator('#excel-notas'))));
     assert(await p9.isHidden('#excel-aviso'));
     await p9.getByRole('button', { name: 'Ver todas, incluidas las ya publicadas' }).click();
     assert.strictEqual(await bloque(), '1\t2\t1\t640\t590\t1\n5\t2\t0\t640\t590\t3\n', 'las publicadas llevan lo publicado');
@@ -410,7 +412,80 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
   }
   bien('«Ver todas»: las publicadas llevan lo publicado y se distinguen, la que no coincide con los envíos enseña los dos valores, las que no tienen resultado salen por su número, aviso de «solo para comprobar», se vuelve a la de siempre y no sale ninguna petición que no sea GET');
 
-  // ---- nada fuera de lo previsto ----
+  // ---- «Escribir el mío» guardado en este navegador (localStorage), por campeonato y jornada ----
+  {
+    const LS = `tumesa.mano.${T}.3`, OTRA = 'tumesa.mano.sp-otro-campeonato.3', linea2 = '3\t2\t1\t640\t590\t2\n';
+    const w10 = W.crear(), r10 = await abrir(b, { w: w10, ...opciones(), ctxOp: { serviceWorkers: 'block' } }), p10 = r10.pg;
+    const guardado = () => p10.evaluate((k) => localStorage.getItem(k), LS), poner = (k, v) => p10.evaluate(([a, c]) => localStorage.setItem(a, c), [k, v]);
+    const bloque = () => p10.locator('#excel-bloque').textContent(), t2 = () => tarjeta(p10, 'A', '2');
+    const recargar = async () => { await p10.reload(); await elegir(p10); await p10.waitForSelector('.mesa-card[data-mesa="A|2"]'); };
+    const publicar = async (o) => { const emp = Z.empJornada(), doc = { ...docJornada(3), emparejamientos: [emp[0], { ...emp[1], estado: 'jugada', ...o }, emp[2], emp[3]] };
+      await p10.route(`**/datos/_prueba/${T}/jornada_03.json*`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Z.K.cifrar(Z.K.clavePrueba(), JSON.stringify(doc))) })); };
+    await elegir(p10); await p10.waitForSelector('.mesa-card[data-mesa="A|2"]');
+    await p10.click('#jornada-abrir'); await p10.waitForSelector('#jornada-estado:has-text("están abiertos")');
+    await t2().getByRole('button', { name: 'Escribir el mío' }).click();
+    await p10.selectOption('#mio-partidas', '2-1'); await p10.fill('#mio-izq', '640'); await p10.fill('#mio-dcha', '590'); await p10.click('#mio-guardar'); await p10.click('#confirmar-si');
+    await p10.waitForSelector('.mesa-card[data-mesa="A|2"]:has-text("Escrito a mano")');
+    assert.deepStrictEqual(JSON.parse(await guardado()), { 'A|2': 'J|2-1|640-590' }, 'solo grupo, mesa y resultado');
+    await poner(OTRA, JSON.stringify({ 'A|1': 'J|2-0|600-410' }));
+    await recargar();
+    assert(/Escrito a mano: Soto-Mir gana 2-1/.test(await texto(t2())), await texto(t2()));
+    assert.strictEqual(await bloque(), linea2, 'al recargar vuelve a las líneas, y lo de otro campeonato no sale');
+    assert(!/Escrito a mano/.test(await texto(tarjeta(p10, 'A', '1'))));
+    bien('«Escribir el mío» se guarda (solo grupo, mesa y resultado) y al recargar vuelve a su mesa y a las líneas; lo de otro campeonato no se mezcla');
+
+    for (const malo of ['{basura', '[1,2]', 'null', '"texto"']) { await poner(LS, malo); await recargar(); assert(!/Escrito a mano/.test(await texto(t2())), malo); }
+    await poner(LS, JSON.stringify({ 'A|1': '<img src=x>', 'A|2': 'J|2-1|640-590', 'mesa rara': 'NO-JUGADA', 'A|3': 7 })); await recargar();
+    assert(/Escrito a mano/.test(await texto(t2())) && !/Escrito a mano/.test(await texto(tarjeta(p10, 'A', '1'))) && !/Escrito a mano/.test(await texto(tarjeta(p10, 'A', '3'))));
+    bien('dato dañado en el navegador: se ignora sin romper la página; de una mezcla solo vale lo bien formado');
+
+    await publicar({ p_izq: 2, p_dcha: 0, t_izq: 600, t_dcha: 410 }); await recargar();
+    assert(/Escrito a mano: Soto-Mir gana 2-1/.test(await texto(t2())) && /Publicado en la web: «Soto-Mir gana 2-0/.test(await texto(t2())), await texto(t2()));
+    assert.strictEqual(await bloque(), '3\t2\t0\t600\t410\t2\n', 'distinto: en la línea va lo publicado');
+    assert.strictEqual(await p10.locator('#excel-bloque span.linea-distinta').count(), 1);
+    assert(/Escrito a mano en esta página: «Soto-Mir gana 2-1/.test(await texto(p10.locator('#excel-notas'))));
+    assert(await guardado(), 'publicado distinto: se conserva');
+    await p10.getByRole('button', { name: 'Ver todas, incluidas las ya publicadas' }).click();
+    assert(/Escrito a mano en esta página: «Soto-Mir gana 2-1/.test(await texto(p10.locator('#excel-notas'))), 'la vista completa compara con lo recuperado');
+    await sinCortes320(p10, 'escrito a mano distinto de lo publicado');
+    await t2().getByRole('button', { name: 'Quitar lo escrito a mano' }).click(); await p10.click('#confirmar-no'); assert(await guardado(), 'sin confirmar no se quita');
+    await t2().getByRole('button', { name: 'Quitar lo escrito a mano' }).click(); await p10.click('#confirmar-si');
+    await p10.waitForFunction((k) => !localStorage.getItem(k), LS); assert(!/Escrito a mano/.test(await texto(t2())));
+    bien('publicado distinto: se conserva, se enseñan los dos valores, la línea lleva lo publicado y se puede quitar a mano');
+
+    await poner(LS, JSON.stringify({ 'A|2': 'J|2-1|640-590' }));
+    await publicar({ p_izq: 2, p_dcha: 1, t_izq: 640, t_dcha: 590 }); await recargar();
+    assert.strictEqual(await guardado(), null, 'publicado igual: se borra'); assert(!/Escrito a mano/.test(await texto(t2())));
+    assert.strictEqual(await p10.evaluate((k) => localStorage.getItem(k), OTRA), JSON.stringify({ 'A|1': 'J|2-0|600-410' }), 'lo del otro campeonato no se toca');
+    bien('publicado igual que lo escrito: se borra esa mesa del navegador y lo de otros campeonatos sigue');
+
+    // cerrar el campeonato: la confirmación dice lo que queda sin publicar y solo se borra después de confirmar
+    await publicar({ estado: 'pendiente' });
+    await poner(LS, JSON.stringify({ 'A|2': 'J|2-1|640-590' })); await recargar();
+    await p10.click('#cierre-abrir'); await p10.waitForSelector('#confirmar:not([hidden])');
+    assert(/1 resultado escrito a mano en este navegador sin publicar: jornada 3, mesa 2 \(grupo A\)/.test(await texto(p10.locator('#confirmar-texto'))), await texto(p10.locator('#confirmar-texto')));
+    await p10.click('#confirmar-no'); assert(await guardado(), 'sin confirmar no se borra');
+    w10.fallarEn = (m, ruta) => m === 'POST' && /\/cierre$/.test(ruta);
+    const cerrar = async () => { await p10.click('#cierre-abrir'); await p10.click('#confirmar-si'); await p10.fill('#confirmar-escribir', 'CERRAR'); await p10.click('#confirmar-si'); };
+    await cerrar(); await p10.waitForFunction(() => document.querySelector('#cierre-estado').textContent); assert(await guardado(), 'si el cierre falla no se borra');
+    w10.fallarEn = null; await p10.waitForSelector('#cierre-abrir:not([disabled])'); await cerrar(); await p10.waitForSelector('#cierre-estado:has-text("está cerrado")');
+    assert.strictEqual(await guardado(), null); assert(await p10.evaluate((k) => localStorage.getItem(k), OTRA), 'solo lo de este campeonato');
+    bien('cerrar el campeonato: la confirmación dice lo que queda sin publicar, y lo guardado se borra solo si se confirma y el cierre sale bien');
+    await r10.cerrar();
+  }
+  {
+    const bloqueado = () => { const s = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('tumesa.mano.')) throw new Error('bloqueado'); return s.call(this, k, v); }; };
+    const w11 = W.crear(), r11 = await abrir(b, { w: w11, ...opciones(), alIniciar: bloqueado }), p11 = r11.pg;
+    await elegir(p11); await p11.waitForSelector('.mesa-card[data-mesa="A|2"]');
+    await tarjeta(p11, 'A', '2').getByRole('button', { name: 'Escribir el mío' }).click();
+    await p11.selectOption('#mio-partidas', '2-1'); await p11.fill('#mio-izq', '640'); await p11.fill('#mio-dcha', '590'); await p11.click('#mio-guardar'); await p11.click('#confirmar-si');
+    await p11.waitForSelector('.mesa-card[data-mesa="A|2"]:has-text("Este navegador no lo guarda: cópialo al Excel antes de recargar.")');
+    assert.strictEqual(await p11.locator('#excel-bloque').textContent(), '3\t2\t1\t640\t590\t2\n');
+    await r11.cerrar();
+  }
+  bien('almacenamiento bloqueado: se avisa junto al resultado y la línea sigue saliendo');
+
+
   assert(w.peticiones.every((x) => x.cab.authorization === 'Bearer ' + Z.TOKEN && !x.cab.cookie), 'solo con el token, sin cookies');
   await r.cerrar(); await b.close(); console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 10).join('\n')); process.exit(1); });
