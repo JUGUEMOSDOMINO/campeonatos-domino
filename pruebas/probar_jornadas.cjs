@@ -14,7 +14,7 @@ const M3 = '5\t2\t0\t640\t590\t3\n';   // la mesa 3 ya está publicada: sale sie
 const estadosPOST = (w) => w.peticiones.filter((x) => x.metodo === 'POST' && /\/j\/\d+\/estado$/.test(x.ruta)).map((x) => JSON.parse(x.cuerpo));
 const tarjeta = (pg, grupo, mesa) => pg.locator(`.mesa-card[data-mesa="${grupo}|${mesa}"]`);
 const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 320, height: 800 }); const m = await pg.evaluate(() => { const a = window.innerWidth; return [...document.querySelectorAll('main *')].filter((e) => { const r = e.getBoundingClientRect(); return (r.width || r.height) && (r.right > a + 0.5 || r.left < -0.5); }).map((e) => e.tagName + '.' + e.className); }); await pg.setViewportSize({ width: 1000, height: 900 }); assert.deepStrictEqual(m, [], donde + ': a 320 px se corta algo'); };
-const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim());
+const texto = (loc) => loc.evaluate((x) => { const d = x.querySelector(':scope > details'); if (d) d.open = true; return x.innerText.replace(/\s+/g, ' ').trim(); }); // la mesa resuelta sale plegada: se abre y se lee
 
 (async () => {
   const b = await chromium.launch();
@@ -151,7 +151,7 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
   // ---- cerrar el campeonato: doble confirmación ----
   await pg.selectOption('#jornada-num', '3');
   const cierres = () => w.peticiones.filter((x) => x.metodo === 'POST' && x.ruta.endsWith('/cierre') && !/\/j\//.test(x.ruta));
-  await pg.click('#cierre-abrir'); await pg.waitForSelector('#confirmar:not([hidden])'); await pg.click('#confirmar-no'); assert.strictEqual(cierres().length, 0);
+  await pg.click('#plegar-cierre > summary'); await pg.click('#cierre-abrir'); await pg.waitForSelector('#confirmar:not([hidden])'); await pg.click('#confirmar-no'); assert.strictEqual(cierres().length, 0);
   await pg.click('#cierre-abrir'); await pg.click('#confirmar-si');
   await pg.waitForSelector('#confirmar-escribir:visible'); assert(await pg.isDisabled('#confirmar-si'), 'la segunda confirmación pide escribir una palabra'); assert.strictEqual(cierres().length, 0);
   await pg.click('#confirmar-no'); assert.strictEqual(cierres().length, 0, 'decir que no en la segunda tampoco cierra');
@@ -458,7 +458,7 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
     // cerrar el campeonato: la confirmación dice lo que queda sin publicar y solo se borra después de confirmar
     await publicar({ estado: 'pendiente' });
     await poner(LS, JSON.stringify({ 'A|2': 'J|2-1|640-590' })); await recargar();
-    await p10.click('#cierre-abrir'); await p10.waitForSelector('#confirmar:not([hidden])');
+    await p10.click('#plegar-cierre > summary'); await p10.click('#cierre-abrir'); await p10.waitForSelector('#confirmar:not([hidden])');
     assert(/1 resultado escrito a mano en este navegador sin publicar: jornada 3, mesa 2 \(grupo A\)/.test(await texto(p10.locator('#confirmar-texto'))), await texto(p10.locator('#confirmar-texto')));
     await p10.click('#confirmar-no'); assert(await guardado(), 'sin confirmar no se borra');
     w10.fallarEn = (m, ruta) => m === 'POST' && /\/cierre$/.test(ruta);
