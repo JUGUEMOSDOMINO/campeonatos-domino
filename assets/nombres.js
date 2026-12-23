@@ -186,6 +186,8 @@
     return x ? Object.keys(personas(d)).find((k) => k === x || (personas(d)[k].alias || []).includes(x)) || null : null;
   }
   const sitioForma = (x) => (x.w ? { w: x.w, u: x.u, q: x.q } : {});
+  // El nombre tal como se lee (tildes y mayúsculas cuentan): así se distingue lo que el árbitro corrige. `norm` sigue sirviendo para reconocer a la persona.
+  const exacto = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().normalize('NFC');
   // Todas las formas de una persona: [{ x (el registro), en: 'j' (en la ficha de su jugador) | 'nf' (no federado) }].
   function formasDePersona(d, cod) {
     const p = personas(d)[cod], out = [];
@@ -265,13 +267,14 @@
   // nombre: { op: 'nombre', cod, en: 'rk' | <id del campeonato>, de: { n, a, a2 }, a: { n, a, a2 } | null }. Cómo sale esa persona en ese campeonato (o en el ranking): `de` es lo que traía el archivo,
   // `a` lo que decide el árbitro. Con a: null (o igual que `de`) se quita la corrección.
   OPS_PERSONA.nombre = (d, op) => {
-    const cod = codigoVigente(d, op.cod), p = cod && personas(d)[cod], en = op.en;
+    // Con `j` (el código del ranking) se encuentra a quien aún no estaba en el archivo: su código de persona se crea en esta misma tanda y el de la vista previa era provisional.
+    const cod = op.j ? codigoDeJ(d, op.j) : codigoVigente(d, op.cod), p = cod && personas(d)[cod], en = op.en;
     if (!p || (en !== 'rk' && !IDW.test(en || ''))) return;
     const quitar = () => { if (!p.nom) return; if (en === 'rk') delete p.nom.rk; else if (p.nom.t) { delete p.nom.t[en]; if (!Object.keys(p.nom.t).length) delete p.nom.t; } if (!Object.keys(p.nom).length) delete p.nom; };
     if (op.a === null || op.a === undefined) { quitar(); return; }
     const c = { de: limpiaN(op.de), a: limpiaN(op.a) };
     if (!correccionOk(c)) return;
-    if (norm(nombreCompleto(c.de)) === norm(nombreCompleto(c.a))) { quitar(); return; }
+    if (exacto(nombreCompleto(c.de)) === exacto(nombreCompleto(c.a))) { quitar(); return; }
     p.nom = p.nom || {};
     if (en === 'rk') p.nom.rk = c; else (p.nom.t = p.nom.t || {})[en] = c;
   };
@@ -329,7 +332,7 @@
       for (const c of cambios) {
         if (!c || p.id !== c.u || (c.q !== 1 && c.q !== 2) || !c.a || !nombreOk(c.a)) continue;
         const k = 'j' + c.q, texto = [o[k + '_nombre'], o[k + '_apellido1'], o[k + '_apellido2']].filter(Boolean).join(' ');
-        if (norm(texto) !== norm(c.de) || norm(texto) === norm(nombreCompleto(c.a))) continue;
+        if (norm(texto) !== norm(c.de) || exacto(texto) === exacto(nombreCompleto(c.a))) continue;
         const viejoCorto = corto(o), n = {};
         for (const [clave, v] of Object.entries(o)) {
           if (clave === k + '_nombre') n[clave] = c.a.n;
@@ -391,6 +394,9 @@
   const FICTICIA = /^X{2,}\s+X{2,}\s*-\s*Z{2,}\s+Z{2,}$/i;
   const esFicticia = (x) => !!x.ficticia || FICTICIA.test(String(x.pareja == null ? '' : x.pareja).trim());
   const dividir = (pareja) => String(pareja).split(/\s+[-–—]\s+/).map((x) => x.trim());
+
+  // Cuántos jugadores trae el campeonato (`r`, como en `identificar`): la pareja de relleno «XXX - ZZZ» no es nadie.
+  const cuantos = (r) => ['A', 'B'].flatMap((g) => r.grupos[g] || []).filter((x) => !esFicticia(x)).flatMap((x) => (r.origen === 'pdf' ? dividir(x.pareja) : x.nombres)).filter(Boolean).length;
 
   /* Quién es cada jugador del campeonato, solo de los que ya están identificados (los pendientes no salen). r: lo que lee leerpdf.js (el PDF, con r.origen 'pdf') o lo que lee
      armarAccess (el Excel de Access o la Hoja de resumen puesta con esa forma). dec: las decisiones del árbitro (clave → código | 'NO'). pend: las claves que siguen pendientes.
@@ -534,9 +540,9 @@
         const p = cod ? personas(datos)[cod] : null, propios = [[f.nombre, f.apellido1].filter(Boolean).join(' '), [j.nombre, j.ap1, j.ap2].filter(Boolean).join(' ')];
         const corr = p && p.nom && p.nom.rk;
         if (corr) {
-          const ahora = norm(nombreCompleto({ n: r.nombre, a: r.apellido1, a2: r.apellido2 }));
-          if (ahora !== norm(nombreCompleto(corr.a))) {
-            if (ahora === norm(nombreCompleto(corr.de)) || (elegidos && elegidos[cod] === 'corr')) r = conNombreRk(r, corr.a);
+          const sale = nombreCompleto({ n: r.nombre, a: r.apellido1, a2: r.apellido2 }), ahora = norm(sale);
+          if (exacto(sale) !== exacto(nombreCompleto(corr.a))) {
+            if (ahora === norm(nombreCompleto(corr.de)) || ahora === norm(nombreCompleto(corr.a)) || (elegidos && elegidos[cod] === 'corr')) r = conNombreRk(r, corr.a);
             else conflictos.push({ cod, excel: nombreCompleto({ n: r.nombre, a: r.apellido1, a2: r.apellido2 }), excelN: { n: r.nombre, a: r.apellido1 || '', a2: r.apellido2 || '' }, de: corr.de, a: corr.a });
           }
           propios.push(nombreCompleto(corr.a));
@@ -657,6 +663,6 @@
     return out;
   }
 
-  const API = { conNombreEnRanking, conNombresEnJson, dudasNoFederados, codigoVigente, buscarPersonas, listaPersonas, torneosDe, correccionDe, formasDePersona, nombreCompleto, VERSION, VERSIONES, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
+  const API = { cuantos, conNombreEnRanking, conNombresEnJson, dudasNoFederados, codigoVigente, buscarPersonas, listaPersonas, torneosDe, correccionDe, formasDePersona, nombreCompleto, VERSION, VERSIONES, RUTA, norm, vacio, leer, aTexto, aplicar, formasDe, proponer, partir, identificar, registros, aplicarARanking, opsRanking, asignaciones, aliasMapa, reconocer, opsReconocidos, codigoDeJ, resumenCambios, textoPlan, contar, desdeExcel };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Nombres = API;
 })(typeof window !== 'undefined' ? window : globalThis);

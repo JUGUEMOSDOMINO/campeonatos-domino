@@ -390,7 +390,9 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   await subir(e4.pg, pdf('Torneo C de Ejemplo', '05/12/2026', filasPdf('Maty R. - Pau Vidal Soler', 'Lola Mora Pons - Pepe Gil', 'Eloy Sanz - Rosa Gil'), 'c3'));
   await identificarTodos(e4.pg);
   await e4.pg.waitForSelector('[id="nom-conflicto-A:5:1"]');
-  await e4.pg.check('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="g"]');
+  const guardada = e4.pg.locator('.nom-tarjeta[data-cod="J0001"] .nom-op').filter({ hasText: 'el que guardaste para este torneo' });
+  assert(/^Matilde Ruiz Soler · el que guardaste para este torneo, Ranking/.test(await guardada.locator('label').textContent()), 'el guardado es una sola línea, con sus etiquetas: ' + await guardada.locator('label').textContent());
+  await guardada.locator('input[name="nom-pag-A:5:1"]').check();
   assert(/Se guarda cómo sale/.test(await e4.pg.textContent('#nombres-plan-texto')), await e4.pg.textContent('#nombres-plan-texto'));
   await marcar(e4.pg);
   await e4.pg.click('#publicar');
