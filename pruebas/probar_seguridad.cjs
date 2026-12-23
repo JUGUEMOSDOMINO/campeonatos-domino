@@ -32,6 +32,20 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   const sigue = require('child_process').execFileSync('git', ['ls-files', '-z'], { cwd: raiz }).toString().split('\0').filter(Boolean);
   assert.deepStrictEqual(sigue.filter((f) => /\.(xlsx|xlsm|xls)$/i.test(f)), [], 'hay un Excel en el repositorio');
   bien('ningún .xlsx, .xlsm ni .xls versionado');
+  // Lista cerrada de imágenes y PDF: una imagen puede llevar nombres o teléfonos y ninguna prueba de texto los ve. Añadir aquí solo las que no llevan datos de personas.
+  const IMAGENES = [
+    'assets/libro-portada.jpg', 'icon-512.png', 'icon-512.png.jpeg',
+    'img/banner-calendario.png', 'img/favicon-192.png', 'img/favicon-32.png', 'img/favicon.svg', 'img/logo-barra-oscuro.svg', 'img/logo-barra.svg',
+    'img/jaume-i/logo-blanca-doble.jpg', 'img/jaume-i/logo-federacion.jpg', 'img/jaume-i/logo-torrefiel.jpg',
+    'img/torrefiel-17/bases-17-torrefiel.jpeg', 'pruebas/datos/sp-ejemplo/normativa.pdf',
+  ];
+  const nuevas = sigue.filter((f) => /\.(jpe?g|png|gif|webp|svg|ico|bmp|tiff?|heic|heif|avif|pdf)$/i.test(f) && !IMAGENES.includes(f));
+  assert.deepStrictEqual(nuevas, [], 'imagen o PDF que no está en la lista cerrada: ' + nuevas.join(', ') +
+    '. Las imágenes y los documentos con datos de personas no van al repositorio: se suben cifrados desde el panel (publicar.html, «Subir archivo»). Si no lleva ningún dato, añádelo a la lista IMAGENES de pruebas/probar_seguridad.cjs.');
+  bien('ninguna imagen ni PDF fuera de la lista cerrada');
+  const calendario = fs.readFileSync(path.join(raiz, 'calendario-domino-españa-2027.html'), 'utf8');
+  assert(calendario.includes('Este contenido se está preparando.') && !/<img[^>]*calendario|\sdownload[\s=>]/i.test(calendario), 'la página del calendario no enseña ni deja descargar ninguna imagen');
+  bien('calendario: «Este contenido se está preparando.», sin imagen ni descarga');
   bien('las 4 páginas: CSP exacta, referrer, robots noindex/nofollow, googlebot noarchive/nosnippet, sin estilos/scripts/on* en línea ni frame-ancestors');
   // Las páginas sueltas (juego, retos, casos del libro y federación): sin conexión a GitHub, así que connect-src solo 'self'.
   const CSP_SUELTAS = CSP.replace(' https://api.github.com', '');
