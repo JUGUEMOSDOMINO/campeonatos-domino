@@ -14,7 +14,7 @@ const dialogo = async (pg) => { await pg.waitForSelector('#confirmar:not([hidden
 (async () => {
   const b = await chromium.launch();
   const w = W.crear(), { pg } = await abrir(b, { w, ...datos(14, 14) });
-  await elegir(pg); await pg.waitForSelector('#cierre-situacion');
+  await elegir(pg); await pg.waitForSelector('#paso-cierre:not([hidden])'); await pg.click('#plegar-cierre > summary'); await pg.waitForSelector('#cierre-situacion');
 
   // sin crear: nada que cerrar ni reabrir
   await pg.waitForFunction(() => /todavía no existe/.test(document.querySelector('#cierre-situacion').textContent));

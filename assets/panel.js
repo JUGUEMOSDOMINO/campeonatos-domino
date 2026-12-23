@@ -120,6 +120,8 @@
         repetidos.length ? `${repetidos.map(quien).join(' y ')}: mismo código de persona. No se registra a ninguno hasta que lo corrijas en el paso 6 de la mesa de control.` : '',
         m.compartidas.length ? `${nj(m.compartidas.length, 'grupo de jugadores comparte', 'grupos de jugadores comparten')} las 4 cifras (${m.compartidas.map((g) => g.map(quien).join(' y ')).join('; ')}): al entrar elegirán su nombre.` : '',
         m.huerfanos.length ? `Hay ${nj(m.huerfanos.length, 'entrada registrada que no es', 'entradas registradas que no son')} de nadie de esta lista (alguien se ha cambiado de código de persona). Vuelve a registrar las licencias.` : ''].filter(Boolean).join(' '));
+      const falta = m.faltan.length, avisos = !!(m.sinLicencia.length || sinPersona.length || repetidos.length || m.compartidas.length || m.huerfanos.length || cambiadas);
+      raiz.Plegables.apartado('plegar-licencias', (falta ? (falta === 1 ? 'falta 1' : `faltan ${falta}`) : nj(m.registrables.length, 'registrada', 'registradas')) + (avisos ? ' · con avisos' : ''), !!(falta || avisos || !m.registrables.length));
       $('#licencias-registrar').disabled = !m.registrables.length || ocupadoAhora || todoBien;
       $('#licencias-modificar').disabled = !m.registrables.length || ocupadoAhora;
       poner($('#licencias-tabla tbody'), m.parejas.map((p) => el('tr', null,

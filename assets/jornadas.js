@@ -64,7 +64,10 @@
     else if (e.cerrado) { grises.add('cierre-abrir'); txt = 'El campeonato ya está cerrado en el intermediario, por eso «Cerrar» está en gris. Para que los jugadores puedan enviar otra vez, usa «Reabrir el campeonato».'; }
     else { grises.add('cierre-reabrir'); txt = 'El campeonato está abierto en el intermediario: no hay nada que reabrir.'; }
     $('#cierre-situacion').textContent = u(txt); aplicarOcupado();
+    raiz.Plegables.apartado('plegar-cierre', !e ? 'no se sabe' : !e.creado ? 'aún no existe' : e.cerrado ? 'cerrado' : 'abierto', !e);
   }
+  // Lo que ha pasado al cerrar o reabrir el campeonato: su apartado se abre para que se lea.
+  function decirCierre(txt) { $('#cierre-estado').textContent = txt; raiz.Plegables.apartado('plegar-cierre', null, true); }
   async function leerEstado() { try { estadoW = await ctx.cliente.estadoCampeonato(); } catch (e) { estadoW = null; } pintarCierre(); }
   async function trabajar(fn) {                     // una sola cosa a la vez: si ya se está trabajando, no hace nada
     if (ocupado) return;
@@ -95,7 +98,7 @@
   /* ---------- cargar: la lista de mesas de la web y lo que hay en el intermediario ---------- */
   async function cargar(limpiar = true, jornada) {
     const mia = ++ronda;
-    if (limpiar) { mensaje(''); poner($('#mesas-lista')); mesas = []; filas = []; $('#aceptar-coinciden').hidden = true; }   // lo que hay en pantalla es de otra jornada: fuera
+    if (limpiar) { mensaje(''); guardarVistas(); $('#mesas-cab').hidden = true; poner($('#mesas-lista')); mesas = []; filas = []; $('#aceptar-coinciden').hidden = true; }   // lo que hay en pantalla es de otra jornada: fuera
     j = jornada || +$('#jornada-num').value; soloLectura = anterior(j);
     let doc;
     try { doc = await ctx.det.leer(`${ctx.det.base}/${ctx.t}/jornada_${pad(j)}.json`, true); } catch (e) { if (mia === ronda) { mesas = []; filas = []; sinLeer = true; pintar(); mensaje(`No encuentro la jornada ${j} publicada en la web.`, true); } return; }
@@ -124,9 +127,81 @@
     // Parejas: «solo las que acabaron por tiempo» (la ganadora por debajo de 300) para comprobarlas con las actas.
     const tiempo = parejas ? filas.filter(porTiempo) : [], soloT = parejas && $('#solo-tiempo').checked;
     if (parejas) $('label[for=solo-tiempo]').textContent = `Ver solo las que han acabado por tiempo (${tiempo.length})`;
-    poner($('#mesas-lista'), hay && !(soloLectura && envioW === 'sin_abrir') ? (soloT ? tiempo : filas).map(tarjeta) : null);
+    const ver = hay && !(soloLectura && envioW === 'sin_abrir') ? (soloT ? tiempo : filas) : [];
+    // Lo publicado que no coincide con lo que hay aquí también abre su mesa.
+    const distintas = new Set(ver.length ? raiz.Revision.bloque(filas, mio(), vistosDe(j), tipoP(), publicados).distintas.map((d) => `${d.mesa.grupo}|${d.mesa.mesa}`) : []);
+    const sitioAntes = dondeEstoy(), formulario = guardarFormulario();
+    guardarVistas();
+    poner($('#mesas-lista'), ver.map((f) => tarjeta(f, distintas.has(clave(f)))));
+    pintarResumen(ver.length, soloT ? tiempo.length : null);
     pintarExcel();
+    reponerFormulario(formulario);
+    volver(sitioAntes);
     aplicarOcupado();
+  }
+
+  /* ---------- las mesas plegadas: cada una en su sitio; repintar respeta lo abierto, lo escrito y la pantalla ---------- */
+  const vistas = new Map();   // 'campeonato/jornada|grupo|mesa' → { abierta, firma }
+  function guardarVistas() {
+    for (const a of raiz.document.querySelectorAll('#mesas-lista .mesa-card')) a.vista.abierta = a.querySelector('details').open;
+  }
+  const resuelta = (f) => !!mio()[clave(f)] || (!dejadas.has(clave(f)) && (f.estado === 'aceptada' || (f.estado === 'sin_envios' && !f.mesa.pendiente)));
+  function pintarResumen(n, soloTiempo) {
+    $('#mesas-cab').hidden = !n && soloTiempo === null;
+    const falta = filas.filter((f) => !resuelta(f)).length;
+    $('#mesas-resumen').textContent = `Mesas · ${filas.length}, ${!falta ? 'ninguna pendiente' : falta === 1 ? 'falta 1' : `faltan ${falta}`}`
+      + (soloTiempo === null ? '' : ` (se ven ${soloTiempo}: solo las acabadas por tiempo)`);
+  }
+  // El resultado en corto, para la línea de la mesa plegada: «2-0, 640-590».
+  const breve = (res) => {
+    const l = res && raiz.Envios.leerResultado(res, tipoP());
+    if (!l) return null;
+    if (l.noJugada) return 'no se ha jugado';
+    return l.partidas ? `${l.partidas.join('-')}, ${l.tantos.join('-')}` : l.tantos.join('-') + (l.porTiempo ? ' por tiempo' : '');
+  };
+  const brevePublicado = (p) => (p.estado !== 'jugada' ? ESTADO_PUBLICADO[p.estado] : tipoP() === 'parejas' ? `${p.t_izq}-${p.t_dcha}` : `${p.p_izq}-${p.p_dcha}, ${p.t_izq}-${p.t_dcha}`);
+  function lineaDe(f, pub) {
+    const manual = mio()[clave(f)];
+    if (manual) return ['escrita a mano', breve(manual)];
+    if (dejadas.has(clave(f))) return ['pendiente, para más tarde'];
+    if (pub && (f.estado === 'sin_envios' || f.estado === 'aceptada')) return ['publicada', brevePublicado(pub)];
+    if (f.estado === 'sin_jugadores') return ['faltan jugadores por identificar'];
+    if (f.estado === 'sin_envios') return [f.mesa.pendiente ? 'sin envíos' : 'publicada'];
+    if (f.estado === 'coinciden') return ['coinciden, falta aceptar', breve(f.resultado)];
+    if (f.estado === 'aceptada') return ['aceptada', breve(f.resultado)];
+    if (f.estado === 'a_medias') return ['a medias', breve(f.resultado)];
+    return ['por revisar'];
+  }
+  // Lo que se está viendo se queda donde está aunque cambie el alto de lo de arriba.
+  function dondeEstoy() {
+    const e = [...raiz.document.querySelectorAll('#mesas-lista .mesa-card, #paso-excel, #paso-cierre')].find((x) => { const r = x.getBoundingClientRect(); return r.height && r.bottom > 0 && r.top < raiz.innerHeight; });
+    const foco = raiz.document.activeElement;
+    return { mesa: e && e.dataset.mesa, id: e && e.id, top: e && e.getBoundingClientRect().top, foco: foco && foco.tagName === 'SUMMARY' && foco.closest('#mesas-lista') ? foco.closest('.mesa-card').dataset.mesa : null };
+  }
+  function volver(antes) {
+    if (antes.foco) { const s = $(`.mesa-card[data-mesa="${antes.foco}"] summary`); if (s) s.focus({ preventScroll: true }); }
+    const e = antes.mesa ? $(`.mesa-card[data-mesa="${antes.mesa}"]`) : antes.id ? $(`#${antes.id}`) : null;
+    if (e) raiz.scrollBy(0, e.getBoundingClientRect().top - antes.top);
+  }
+  // «Escribir el mío» a medias: se vuelve a montar en su mesa con lo que había escrito.
+  const CAMPOS = '#mio-partidas, #mio-izq, #mio-dcha';
+  let enEspera = null;   // si su mesa no está a la vista (fallo de red, filtro), se guarda hasta que vuelva
+  function guardarFormulario() {
+    const form = $('#mesas-lista .mio-form');
+    if (!form) return enEspera;
+    return { k: form.closest('.mesa-card').k, valores: [...form.querySelectorAll(CAMPOS)].map((x) => x.value), foco: form.contains(raiz.document.activeElement) ? raiz.document.activeElement.id : '' };
+  }
+  function reponerFormulario(antes) {
+    enEspera = antes;
+    if (!antes || soloLectura) return;
+    const card = [...raiz.document.querySelectorAll('#mesas-lista .mesa-card')].find((a) => a.k === antes.k);
+    if (!card) return;
+    enEspera = null;
+    card.querySelector('details').open = true;
+    formularioMio(filas.find((f) => clave(f) === card.dataset.mesa));
+    [...card.querySelectorAll(CAMPOS)].forEach((x, i) => { x.value = antes.valores[i]; });
+    card.querySelector('#mio-partidas').dispatchEvent(new raiz.Event('change'));
+    if (antes.foco) { const x = card.querySelector(`#${antes.foco}`); if (x) x.focus({ preventScroll: true }); }
   }
   const clave = (f) => `${f.mesa.grupo}|${f.mesa.mesa}`;
   // ¿acabó por tiempo? Lo escrito a mano, o el resultado de la mesa, o cualquiera de los envíos que se leen (la ganadora no llegó a 300).
@@ -139,7 +214,7 @@
     const bajo = (r) => { const l = r && raiz.Envios.leerResultado(r, 'parejas'); return !!(l && l.porTiempo && Math.max(...l.tantos) < raiz.Envios.AVISO_TIEMPO_BAJO); };
     return bajo(mio()[clave(f)] || f.resultado) || !!(f.juicio && f.juicio.envios.some((e) => bajo(e.resultado)));
   };
-  function tarjeta(f) {
+  function tarjeta(f, distinta) {
     const manual = mio()[clave(f)], pareja = (ids) => ids.map((i) => (((ctx.modelo().parejas || []).find((p) => p.id === i) || {}).corto) || 'Pareja ' + i).join(' / ');
     const acciones = [], cambio = !manual && raiz.Revision.cambiada(f, vistosDe(j));
     const boton = (txt, fn, clase) => el('button', { type: 'button', class: 'boton ' + (clase || 'sec') + ' chico', onclick: fn }, txt);
@@ -180,9 +255,19 @@
     if (tipoP() === 'parejas' && tiempoBajo(f)) avisos.push(el('p', { class: 'nota aviso-tiempo-bajo' }, `Acabó por tiempo y la pareja ganadora está por debajo de ${raiz.Envios.AVISO_TIEMPO_BAJO} tantos. Comprueba el acta. Es solo un aviso: puedes aceptarla igualmente.`));
     if (cambio) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoCambio(f)));
     else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
-    return el('article', { class: 'mesa-card estado-' + f.estado, 'data-mesa': clave(f) },
-      el('h3', null, `Grupo ${f.mesa.grupo} · mesa ${f.mesa.numero}`), el('p', { class: 'mesa-parejas' }, `${pareja(f.mesa.izq)} contra ${pareja(f.mesa.dcha)}`),
+    const marcas = [reclamadas ? 'con reclamación' : null, avisos.length ? 'con aviso' : null, distinta ? 'no coincide con la web' : null];
+    const det = el('details', null,
+      el('summary', null, el('h3', null, `Grupo ${f.mesa.grupo} · mesa ${f.mesa.numero}`), ' · ', el('span', { class: 'mesa-parejas' }, `${pareja(f.mesa.izq)} contra ${pareja(f.mesa.dcha)}`), ' · ',
+        el('span', { class: 'mesa-corto' }, [...lineaDe(f, pub), ...marcas].filter(Boolean).join(' · '))),
       el('p', { class: 'mesa-estado' }, estado), avisos, reclamadas, lineas, acciones.length ? el('div', { class: 'acciones' }, acciones) : null, el('div', { class: 'mio-hueco' }));
+    const card = el('article', { class: 'mesa-card estado-' + f.estado, 'data-mesa': clave(f) }, det);
+    card.k = `${ctx.t}/${j}|${clave(f)}`;
+    // Se abre sola la que pide algo (sin resolver, con reclamación, aviso o sin cuadrar con la web). La que ya se ha visto se queda como estaba, salvo que cambie y pida algo.
+    const previa = vistas.get(card.k), firma = det.textContent, pide = !resuelta(f) || !!(avisos.length || reclamadas || distinta);
+    det.open = previa && previa.firma === firma ? previa.abierta : pide || !!(previa && previa.abierta);
+    card.vista = { firma, abierta: det.open };
+    vistas.set(card.k, card.vista);
+    return card;
   }
 
   // La mesa con reclamación: un aviso que se ve siempre y, al abrirlo, quién (como en los demás envíos), el resultado reclamado y la hora. Solo para mirar: sin botones, y lo aceptado no cambia.
@@ -261,7 +346,7 @@
       if (!res) return mensaje(parejas ? raiz.Envios.TEXTO_TANTOS_PARTIDA : raiz.Envios.TEXTO_TANTOS, true);
       const hay = f.juicio ? f.juicio.envios.filter((e) => !e.anterior && e.lado).length : 0;
       const si = await confirmar(`Vas a escribir tú el resultado de esta mesa: ${leible(res, f.mesa)}.${hay ? ` Los ${hay} envíos de los jugadores se descartan (verán «Lo ha corregido la mesa de control»).` : ''} El resultado va al bloque para pegar en el Excel.`, '', 'Sí, escribirlo');
-      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res, tipoP()), (plan) => { mioDe(plan.j)[clave(f)] = res; guardarMano(plan.j); });
+      if (si) await hacerPlan(() => raiz.Revision.planEscribirMio(f, res, tipoP()), (plan) => { mioDe(plan.j)[clave(f)] = res; guardarMano(plan.j); for (const x of raiz.document.querySelectorAll('.mio-form')) x.remove(); });
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     hueco.append(el('div', { class: 'mio-form' }, el('label', { for: 'mio-partidas' }, 'Resultado de la mesa'), sel, tantos, el('div', { class: 'acciones' }, guardar, el('button', { type: 'button', class: 'boton sec chico', onclick: () => hueco.replaceChildren() }, 'Cancelar'))));
   }
@@ -367,7 +452,7 @@
       return mensaje(`La jornada ${jj} está cerrada, pero el campeonato todavía no: ${e.message} Puedes volver a intentarlo con «Cerrar también el campeonato».`, true);
     }
     cierrePendiente = null; borrarMano(); pintar(); await leerEstado();
-    $('#cierre-estado').textContent = 'El campeonato está cerrado en el intermediario.';
+    decirCierre('El campeonato está cerrado en el intermediario.');
     mensaje(`Jornada ${jj} cerrada. El campeonato también está cerrado en el intermediario: los jugadores ya no pueden enviar.`);
   }
   async function terminarElCierre() {
@@ -380,17 +465,17 @@
   /* ---------- cerrar el campeonato ---------- */
   async function cerrarCampeonato() {
     if (!(await confirmarCierreCampeonato(''))) return;
-    try { await ctx.cliente.cerrarCampeonato(true); } catch (e) { return ($('#cierre-estado').textContent = e.message); }
+    try { await ctx.cliente.cerrarCampeonato(true); } catch (e) { return decirCierre(e.message); }
     cierrePendiente = null; borrarMano(); pintar(); await leerEstado();
-    $('#cierre-estado').textContent = 'El campeonato está cerrado en el intermediario.';
+    decirCierre('El campeonato está cerrado en el intermediario.');
   }
   // Reabrir el campeonato ({cerrado:false}): quita el cierre, así que ya no se borra a los 60 días. NO reabre las jornadas: eso lo hace cada «Reabrir los envíos». También con doble confirmación (la segunda, escribiendo REABRIR).
   async function reabrirCampeonato() {
     if (!(await confirmar('Vas a reabrir el campeonato en el intermediario: se cancela el borrado de los 60 días. Las jornadas siguen cerradas: para que los jugadores puedan enviar, reabre después la jornada con su botón «Reabrir los envíos». Lo que ya enviaron se conserva y sus sellos no cambian. Si hace falta, se puede volver a cerrar con «Cerrar el campeonato».', '', 'Sí, seguir'))) return;
     if (!(await confirmar('Última comprobación: vas a reabrir el campeonato entero. Se puede volver a cerrar con «Cerrar el campeonato» de este apartado.', 'REABRIR', 'Sí, reabrir el campeonato'))) return;
-    try { await ctx.cliente.cerrarCampeonato(false); } catch (e) { return ($('#cierre-estado').textContent = e.message); }
+    try { await ctx.cliente.cerrarCampeonato(false); } catch (e) { return decirCierre(e.message); }
     pintar(); await leerEstado();
-    $('#cierre-estado').textContent = 'El campeonato está reabierto en el intermediario. Las jornadas siguen como estaban: reabre la que haga falta.';
+    decirCierre('El campeonato está reabierto en el intermediario. Las jornadas siguen como estaban: reabre la que haga falta.');
   }
 
   // El selector de partida o jornada, con sus palabras (parejas: «Partida»), y lo que solo existe en parejas (abrir sola, solo por tiempo).
@@ -441,6 +526,7 @@
   raiz.document.addEventListener('panel-campeonato', (ev) => { ctx = ev.detail; if (!ctx) return ocultar(); mostrar(); });
   raiz.document.addEventListener('DOMContentLoaded', () => {
     $('#jornada-num').addEventListener('change', (ev) => { if (ocupado) { ev.target.value = String(j); return; } trabajar(() => cargar()).catch(() => {}); });
+    for (const [id, abrir] of [['#mesas-abrir', true], ['#mesas-cerrar', false]]) $(id).addEventListener('click', () => { for (const d of raiz.document.querySelectorAll('#mesas-lista .mesa-card > details')) d.open = abrir; });
     $('#jornada-leer').addEventListener('click', () => { trabajar(() => cargar(false).then(() => mensaje(''))).catch(() => {}); });
     $('#jornada-abrir').addEventListener('click', () => { trabajar(abrirLista).catch(() => mensaje('No se ha podido mandar la lista. Prueba otra vez.', true)); });
     $('#jornada-cerrar').addEventListener('click', () => { trabajar(cerrarOReabrir).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)); });
@@ -450,8 +536,8 @@
       if (rechazadas.length || cambiadas.length) mensaje([rechazadas.length ? textoRechazo(rechazadas) : '', cambiadas.length ? textoCambio(cambiadas) : ''].filter(Boolean).join(' '), true);
     }).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)));
     $('#jornada-cerrar-campeonato').addEventListener('click', () => { trabajar(terminarElCierre).catch(() => mensaje('No se ha podido hacer. Prueba otra vez.', true)); });
-    $('#cierre-abrir').addEventListener('click', () => { trabajar(cerrarCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido cerrar. Prueba otra vez.')); });
-    $('#cierre-reabrir').addEventListener('click', () => { trabajar(reabrirCampeonato).catch(() => ($('#cierre-estado').textContent = 'No se ha podido reabrir. Prueba otra vez.')); });
+    $('#cierre-abrir').addEventListener('click', () => { trabajar(cerrarCampeonato).catch(() => decirCierre('No se ha podido cerrar. Prueba otra vez.')); });
+    $('#cierre-reabrir').addEventListener('click', () => { trabajar(reabrirCampeonato).catch(() => decirCierre('No se ha podido reabrir. Prueba otra vez.')); });
     $('#solo-tiempo').addEventListener('change', () => pintar());
     $('#excel-copiar').addEventListener('click', async () => {
       try { await raiz.navigator.clipboard.writeText($('#excel-bloque').textContent); mensaje('Copiado. Pégalo en la hoja del Excel.'); } catch (e) { mensaje('Este navegador no me deja copiar. Selecciona el texto y cópialo a mano.', true); }

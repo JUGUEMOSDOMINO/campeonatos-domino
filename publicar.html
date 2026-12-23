@@ -11,8 +11,9 @@
 <link rel="icon" type="image/svg+xml" href="./img/favicon.svg?v=20261206b">
 <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
 <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
-<link rel="stylesheet" href="assets/estilo.css?v=20261208a">
-<link rel="stylesheet" href="assets/panel.css?v=20261223c">
+<link rel="stylesheet" href="assets/estilo.css?v=20261223d">
+<link rel="stylesheet" href="assets/panel.css?v=20261223d">
+<script src="assets/plegables.js?v=20261223d" defer></script>
 <script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
 <script src="assets/contrato.js?v=20261212a" defer></script>
 <script src="assets/persona.js?v=20261205i" defer></script>
@@ -35,8 +36,8 @@
 <script src="assets/extras.js?v=20261223c" defer></script>
 <script src="assets/web.js?v=20261214d" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
-<script src="assets/archivos.js?v=20261128c" defer></script>
-<script src="assets/publicar.js?v=20261223c" defer></script>
+<script src="assets/archivos.js?v=20261223d" defer></script>
+<script src="assets/publicar.js?v=20261223d" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -45,21 +46,28 @@
 </div></header>
 <main>
   <h1 class="tit-publicar">Mesa de control</h1>
-  <p class="nota">Aquí se gestionan los campeonatos y los archivos. Con «Subir archivo» eliges un archivo y la mesa dice qué ha reconocido y qué va a hacer antes de tocar nada: un Excel de campeonato (parejas, individual o Súper Prestigio), el Excel del ranking, la Hoja de resumen de un organizador, el Excel que sale de Access, el PDF «Clasificación Partida», el contenido de una de las páginas del libro o de la federación (su .html o el retos.js), la imagen del calendario de España (.jpg o .png) u otro archivo cualquiera. Lo reconoce por lo que lleva dentro, no por su nombre. Si el organizador te da un archivo por cada partida (cada uno con la clasificación hasta ella), puedes elegir varias partidas de un torneo a la vez: la mesa saca el número de cada una, las ordena, te enseña la lista y las publica todas, sin borrar las que ya estaban. Con el PDF o el Excel de Access de otra mesa, antes de leerlo te enseña cómo ha entendido el formato (miles, fecha, grupos, jugadores, licencias, descanso) y tú lo confirmas o lo cambias. Todo se lee en tu ordenador. A la web sube solo lo que se ve en ella (la hoja WEB, o la clasificación del organizador, sin licencias; del ranking, también sus licencias), siempre cifrado con la contraseña. El archivo original nunca va a la web: se guarda como copia en programas-domino, que es privado. El contenido de las páginas del libro y de la federación se revisa (sin código, sin estilos dentro y sin enlaces a otras webs) y sube siempre cifrado. El calendario también, y de él no se guarda copia. Los borradores no van cifrados. Guarda el Excel antes de elegirlo.</p>
+  <details class="categoria plegable" id="ayuda-subir">
+    <summary><span class="cat-nombre">Cómo funciona «Subir archivo»</span></summary>
+    <p class="nota">Aquí se gestionan los campeonatos y los archivos. Con «Subir archivo» eliges un archivo y la mesa dice qué ha reconocido y qué va a hacer antes de tocar nada: un Excel de campeonato (parejas, individual o Súper Prestigio), el Excel del ranking, la Hoja de resumen de un organizador, el Excel que sale de Access, el PDF «Clasificación Partida», el contenido de una de las páginas del libro o de la federación (su .html o el retos.js), la imagen del calendario de España (.jpg o .png) u otro archivo cualquiera. Lo reconoce por lo que lleva dentro, no por su nombre. Si el organizador te da un archivo por cada partida (cada uno con la clasificación hasta ella), puedes elegir varias partidas de un torneo a la vez: la mesa saca el número de cada una, las ordena, te enseña la lista y las publica todas, sin borrar las que ya estaban. Con el PDF o el Excel de Access de otra mesa, antes de leerlo te enseña cómo ha entendido el formato (miles, fecha, grupos, jugadores, licencias, descanso) y tú lo confirmas o lo cambias. Todo se lee en tu ordenador. A la web sube solo lo que se ve en ella (la hoja WEB, o la clasificación del organizador, sin licencias; del ranking, también sus licencias), siempre cifrado con la contraseña. El archivo original nunca va a la web: se guarda como copia en programas-domino, que es privado. El contenido de las páginas del libro y de la federación se revisa (sin código, sin estilos dentro y sin enlaces a otras webs) y sube siempre cifrado. El calendario también, y de él no se guarda copia. Los borradores no van cifrados. Guarda el Excel antes de elegirlo.</p>
+  </details>
 
   <section class="paso" id="paso-token" aria-labelledby="t-token">
-    <h2 id="t-token">1. Conexión</h2>
-    <div id="token-estado"></div>
-    <div id="token-env-estado"></div>
+    <details class="categoria plegable" id="plegar-token">
+      <summary><h2 class="cat-nombre" id="t-token">1. Conexión</h2><span class="cat-n"></span></summary>
+      <div id="token-estado"></div>
+      <div id="token-env-estado"></div>
+    </details>
     <p class="aviso-rojo" id="aviso-tokens">Quita los tokens al terminar la jornada, sobre todo si el ordenador no es tuyo.</p>
   </section>
 
   <section class="paso" id="paso-clave" aria-labelledby="t-clave">
-    <h2 id="t-clave">2. Contraseña de la web</h2>
-    <div id="clave-estado"></div>
-    <div id="panel-clave" class="panel"></div>
-    <pre class="registro" id="registro-clave" hidden></pre>
-    <div class="acciones" id="reintento-clave" hidden></div>
+    <details class="categoria plegable" id="plegar-clave">
+      <summary><h2 class="cat-nombre" id="t-clave">2. Contraseña de la web</h2><span class="cat-n"></span></summary>
+      <div id="clave-estado"></div>
+      <div id="panel-clave" class="panel"></div>
+      <pre class="registro" id="registro-clave" hidden></pre>
+      <div class="acciones" id="reintento-clave" hidden></div>
+    </details>
   </section>
 
   <section class="paso" id="paso-torneos" aria-labelledby="t-torneos">
@@ -91,25 +99,29 @@
   </section>
 
   <section class="paso" id="paso-archivos" aria-labelledby="t-archivos">
-    <h2 id="t-archivos">5. Archivos para descargar</h2>
-    <p class="nota">Los programas y guías que tienes en programas-domino (privado), para descargarlos sin entrar en GitHub. Lo que subes con «Subir archivo» (paso 4) se guarda aquí, en entregables/del_arbitro/ (una subcarpeta por categoría), y nunca en la web pública.</p>
-    <div class="acciones sin-margen"><button class="boton sec" id="archivos-actualizar" type="button">Actualizar la lista</button></div>
-    <div id="archivos-estado" class="nota sep-10" aria-live="polite"></div>
-    <div id="archivos-lista" class="categorias-archivos"></div>
+    <details class="categoria plegable" id="plegar-archivos">
+      <summary><h2 class="cat-nombre" id="t-archivos">5. Archivos para descargar</h2><span class="cat-n"></span></summary>
+      <p class="nota">Los programas y guías que tienes en programas-domino (privado), para descargarlos sin entrar en GitHub. Lo que subes con «Subir archivo» (paso 4) se guarda aquí, en entregables/del_arbitro/ (una subcarpeta por categoría), y nunca en la web pública.</p>
+      <div class="acciones sin-margen"><button class="boton sec" id="archivos-actualizar" type="button">Actualizar la lista</button></div>
+      <div id="archivos-estado" class="nota sep-10" aria-live="polite"></div>
+      <div id="archivos-lista" class="categorias-archivos"></div>
+    </details>
   </section>
 
   <section class="paso" id="paso-nombres" aria-labelledby="t-nombres">
-    <h2 id="t-nombres">6. Nombres y jugadores</h2>
-    <p class="nota">Cada persona tiene un código. Aquí buscas a una persona para ver su código, cambiar cómo sale su nombre en cada campeonato o en el ranking, unirla con otra o separarla.</p>
-    <div class="acciones sin-margen"><input type="text" id="persona-buscar" aria-label="Buscar a una persona" placeholder="Nombre, licencia o código" autocomplete="off"><button class="boton" id="persona-buscar-boton" type="button">Buscar</button></div>
-    <div id="persona-lista" class="sep-10" aria-live="polite"></div>
-    <div id="persona-ficha" class="sep-10"></div>
-    <h3 class="subtitulo">Revisar todo lo publicado</h3>
-    <p class="nota">Mira los campeonatos que ya están en la web y da su código a cada jugador. Sirve la primera vez, o si hay jugadores sin identificar.</p>
-    <div class="acciones sin-margen"><button class="boton sec" id="revisar-publicados" type="button">Revisar nombres de los campeonatos publicados</button></div>
-    <div id="revision-nombres" class="sep-10" aria-live="polite"></div>
-    <pre class="registro" id="nombres-registro" hidden></pre>
-    <div class="acciones" id="nombres-reintento" hidden></div>
+    <details class="categoria plegable" id="plegar-nombres">
+      <summary><h2 class="cat-nombre" id="t-nombres">6. Nombres y jugadores</h2></summary>
+      <p class="nota">Cada persona tiene un código. Aquí buscas a una persona para ver su código, cambiar cómo sale su nombre en cada campeonato o en el ranking, unirla con otra o separarla.</p>
+      <div class="acciones sin-margen"><input type="text" id="persona-buscar" aria-label="Buscar a una persona" placeholder="Nombre, licencia o código" autocomplete="off"><button class="boton" id="persona-buscar-boton" type="button">Buscar</button></div>
+      <div id="persona-lista" class="sep-10" aria-live="polite"></div>
+      <div id="persona-ficha" class="sep-10"></div>
+      <h3 class="subtitulo">Revisar todo lo publicado</h3>
+      <p class="nota">Mira los campeonatos que ya están en la web y da su código a cada jugador. Sirve la primera vez, o si hay jugadores sin identificar.</p>
+      <div class="acciones sin-margen"><button class="boton sec" id="revisar-publicados" type="button">Revisar nombres de los campeonatos publicados</button></div>
+      <div id="revision-nombres" class="sep-10" aria-live="polite"></div>
+      <pre class="registro" id="nombres-registro" hidden></pre>
+      <div class="acciones" id="nombres-reintento" hidden></div>
+    </details>
   </section>
 
   <section class="paso" id="paso-revision" aria-labelledby="t-rev" hidden>
@@ -129,9 +141,11 @@
   </section>
 
   <section class="paso" id="paso-envios" aria-labelledby="t-envios">
-    <h2 id="t-envios">9. Envíos de los jugadores</h2>
-    <p class="nota">Solo para los campeonatos de Super-Prestigio. Abrir los envíos crea, una sola vez, la clave que protege lo que mandan los jugadores. Después, el panel de envíos reparte los códigos y revisa lo que llega. Cerrar o reabrir los envíos de un campeonato se hace allí (apartado 6), porque esta página no habla con el intermediario.</p>
-    <div id="envios-caja"></div>
+    <details class="categoria plegable" id="plegar-envios">
+      <summary><h2 class="cat-nombre" id="t-envios">9. Envíos de los jugadores</h2></summary>
+      <p class="nota">Solo para los campeonatos de Super-Prestigio. Abrir los envíos crea, una sola vez, la clave que protege lo que mandan los jugadores. Después, el panel de envíos reparte los códigos y revisa lo que llega. Cerrar o reabrir los envíos de un campeonato se hace allí (apartado 6), porque esta página no habla con el intermediario.</p>
+      <div id="envios-caja"></div>
+    </details>
     <p class="sep-10"><a class="boton sec" id="envios-enlace" href="envios.html">Ir al panel de envíos</a></p>
   </section>
 </main>

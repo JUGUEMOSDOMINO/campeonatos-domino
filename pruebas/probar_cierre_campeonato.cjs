@@ -74,7 +74,7 @@ const dialogo = (pg) => pg.waitForSelector('#confirmar:not([hidden])');
     assert(!/campeonato está cerrado/i.test(await pg.textContent('#cierre-estado')));
     assert(await pg.isHidden('#jornada-cerrar-campeonato'), 'decir que no no deja nada pendiente');
     // el cierre a mano (escribir CERRAR) sigue ahí
-    await pg.click('#cierre-abrir'); await dialogo(pg); await pg.click('#confirmar-si'); await pg.waitForSelector('#confirmar-escribir:visible');
+    await pg.click('#plegar-cierre > summary'); await pg.click('#cierre-abrir'); await dialogo(pg); await pg.click('#confirmar-si'); await pg.waitForSelector('#confirmar-escribir:visible');
     assert(await pg.isDisabled('#confirmar-si')); await pg.fill('#confirmar-escribir', 'CERRAR'); await pg.click('#confirmar-si');
     await pg.waitForSelector('#cierre-estado:has-text("cerrado")'); assert.deepStrictEqual(cierresCampeonato(w), [{ cerrado: true }]);
     await r.cerrar();

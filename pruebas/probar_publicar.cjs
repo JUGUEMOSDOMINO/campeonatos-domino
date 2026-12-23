@@ -262,7 +262,7 @@ const hora = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madri
       assert.strictEqual(await alto('#plegable-web > summary'), await alto('#archivos-lista details.categoria > summary'));
     }
     bien('paso 3: los dos plegables tienen el mismo borde, color, línea separadora y letra que las categorías de «Archivos para descargar»');
-    const h = await pg.$$eval('section.paso > h2', (l) => l.map((x) => x.textContent));
+    const h = await pg.$$eval('section.paso h2', (l) => l.map((x) => x.textContent));
     assert(h.includes('5. Archivos para descargar') && !h.includes('Archivos para descargar'), h.join('|'));
     assert.deepStrictEqual(h.slice(0, 5), ['1. Conexión', '2. Contraseña de la web', '3. Campeonatos', '4. Subir archivo', '5. Archivos para descargar']);
     assert.strictEqual(new Set(h.map((x) => x.split('.')[0])).size, h.length);

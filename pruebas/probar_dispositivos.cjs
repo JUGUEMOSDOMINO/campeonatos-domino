@@ -380,6 +380,10 @@ function llegaAPuntC() {
       await pg.waitForFunction(() => !document.body.dataset.espera);
     }
     await mira('mesa · listas plegadas');
+    // Los apartados desplegables, plegados (aquí arrancan abiertos para medir lo de dentro).
+    await pg.evaluate(() => document.querySelectorAll('details.plegable').forEach((d) => { d.open = false; }));
+    await mira('mesa · apartados plegados');
+    await pg.evaluate(() => document.querySelectorAll('details.plegable').forEach((d) => { d.open = true; }));
     {
       const t = await pg.$$eval('#plegable-web > summary, #plegable-borr > summary', (l) => l.map((x) => ({ t: x.querySelector('.cat-nombre').textContent + ' | ' + x.querySelector('.cat-n').textContent, ok: x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().height >= 40 && x.getBoundingClientRect().right <= document.documentElement.clientWidth })));
       if (t.length !== 2 || t.some((x) => !/^(En la web \| \d+ campeonatos?|Borradores \| \d+ borradores?)$/.test(x.t) || !x.ok)) throw new Error('mesa · listas plegadas: los títulos no se leen enteros o son pequeños para el dedo: ' + JSON.stringify(t));
@@ -544,6 +548,8 @@ function llegaAPuntC() {
       await Z.enviar(q.w, { mesaN: '2', persona: P(3, 1), res: NO }); await Z.enviar(q.w, { mesaN: '2', persona: P(4, 1), res: NO });
       await qp.click('#jornada-leer'); await qp.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
       await miraQ('mesas leídas: una incoherente, una que coincide y una ya jugada');
+      await qp.click('#mesas-cerrar'); await miraQ('mesas plegadas');
+      await qp.click('#mesas-abrir'); await miraQ('mesas abiertas');
       await qp.locator('.mesa-card[data-mesa="A|1"] button:has-text("Escribir el mío")').click(); await qp.waitForSelector('#mio-partidas');
       await miraQ('«Escribir el mío»');
       await qp.selectOption('#mio-partidas', '2-0'); await qp.fill('#mio-izq', '600'); await qp.fill('#mio-dcha', '900'); await qp.click('#mio-guardar');
@@ -564,6 +570,7 @@ function llegaAPuntC() {
       await qp.selectOption('#jornada-num', '3'); await qp.waitForSelector('#jornada-estado:has-text("jornada 3")');
       await qp.click('#jornada-cerrar'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('confirmar cerrar la jornada');
       await qp.click('#confirmar-no');
+      await miraQ('cerrar el campeonato · plegado'); await qp.click('#plegar-cierre > summary');
       await qp.click('#cierre-abrir'); await qp.waitForSelector('#confirmar:not([hidden])'); await miraQ('cerrar el campeonato · primera confirmación');
       await qp.click('#confirmar-si'); await qp.waitForSelector('#confirmar-escribir:not([hidden])'); await miraQ('cerrar el campeonato · escribir la palabra');
       await qp.click('#confirmar-no');

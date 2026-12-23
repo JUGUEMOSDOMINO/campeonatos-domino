@@ -98,12 +98,14 @@
     }
 
     const cargar = () => Espera.tarea('archivos', 'Cargando los archivos…', leer);
+    // El recuadro del apartado plegado; si algo falla, se abre.
+    const situacion = (texto, abrir) => raiz.Plegables.apartado('plegar-archivos', texto, abrir);
     async function leer() {
-      if (!M.token.obtener()) { $('archivos-lista').replaceChildren(); E.listo = false; decir('Primero pega el token de GitHub en el paso 1.'); return false; }
+      if (!M.token.obtener()) { situacion('falta el token'); $('archivos-lista').replaceChildren(); E.listo = false; decir('Primero pega el token de GitHub en el paso 1.'); return false; }
       decir(''); for (const n of $('archivos-lista').querySelectorAll('.cat-n')) n.textContent = '…';
       try {
         const ac = await M.acceso('prog');
-        if (!ac.ok) { $('archivos-lista').replaceChildren(); E.listo = false; decir(ac.msg); return false; }
+        if (!ac.ok) { situacion('no se pudo cargar', true); $('archivos-lista').replaceChildren(); E.listo = false; decir(ac.msg); return false; }
         const arbol = await M.llamar('prog', '/git/trees/main?recursive=1');
         E.archivos = new Map((arbol.tree || []).filter((t) => t.type === 'blob' && t.path.startsWith('entregables/')).map((t) => [t.path.slice('entregables/'.length), { size: t.size || 0, sha: t.sha }]));
         const d = await leerDescargasRepo();
@@ -117,6 +119,7 @@
         E.listo = true;
         return true;
       } catch (e) {
+        situacion('no se pudo cargar', true);
         decir(e instanceof M.ErrorGH ? e.message : 'No se han podido leer los archivos. Prueba otra vez dentro de un minuto.');
         return false;
       }
@@ -154,6 +157,7 @@
       if (!filas.length) extra.push('Todavía no hay archivos con descripción en entregables/DESCARGAS.md.');
       if (sinLinea) extra.push(`Hay ${sinLinea} ${sinLinea === 1 ? 'archivo' : 'archivos'} sin descripción en DESCARGAS.md: no se enseñan.`);
       if (truncado) extra.push('GitHub ha devuelto la lista cortada: puede que falten archivos.');
+      situacion(`${filas.length} ${filas.length === 1 ? 'archivo' : 'archivos'}${sinLinea ? ` · ${sinLinea} sin descripción` : ''}`, truncado);
       if (extra.length) caja.append(nodo('p', extra.join(' '), 'nota'));
       decir('');
     }

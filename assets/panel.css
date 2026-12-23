@@ -34,7 +34,12 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 /* La jornada: una tarjeta por mesa, con lo que ha enviado cada jugador y sus acciones. */
 .mesas-lista { display: grid; gap: 10px; }
 .mesa-card { border: 1px solid var(--linea); border-left: 6px solid var(--tinta2); border-radius: var(--radio); padding: 10px 12px; background: var(--fondo); min-width: 0; overflow-wrap: anywhere; }
-.mesa-card h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.mesa-card summary { cursor: pointer; min-height: 44px; padding: 10px 0; box-sizing: border-box; line-height: 1.5; }
+.mesa-card h3 { display: inline; margin: 0; font-size: 1.05rem; }
+.mesa-card details[open] > summary { margin-bottom: 4px; }
+.mesa-corto { font-weight: 700; }
+.mesas-cab h3 { margin: 12px 0 0; font-size: 1.1rem; }
+.mesas-cab[hidden] { display: none; }
 .mesa-card p { margin: 0 0 6px; }
 .mesa-parejas { color: var(--tinta2); }
 .mesa-estado { font-weight: 700; }
