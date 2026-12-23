@@ -1620,7 +1620,7 @@
   // Lo que el árbitro escribe a mano se pinta siempre como texto (el() usa nodos de texto) y nunca se evalúa.
   const isoDe = (f) => (/^\d{4}-\d{2}-\d{2}/.test(String(f == null ? '' : f)) ? String(f).slice(0, 10) : '');
   const nombreCompleto = (n, a, a2) => [n, a, a2].filter(Boolean).join(' ');
-  const claveForma = (n, a) => NM.norm(nombreCompleto(n, a));      // dos formas con el mismo nombre y primer apellido son la misma (aunque una lleve segundo apellido y la otra no): no hay nada que elegir
+  const talCual = (t) => String(t).replace(/\s+/g, ' ').trim().normalize('NFC');      // dos nombres son el mismo si se leen igual: las tildes, las mayúsculas y el segundo apellido cuentan
   // Lo que va detrás del nombre y el primer apellido de una forma registrada («Matilde Ruiz Soler», «Matilde», «Ruiz» → «Soler»): el segundo apellido (contrato 1.1). Vacío si no lo hay.
   const segundoApellidoDe = (t, n, a) => {
     const w = String(t == null ? '' : t).trim().split(/\s+/).filter(Boolean), base = nombreCompleto(n, a).split(/\s+/).filter(Boolean);
@@ -1669,6 +1669,30 @@
     return `${como} ${donde}: ${j ? etiquetaJ(j) : pr.cod}.`;
   }
 
+  // Todos los nombres con que consta una persona (`j`: su código del ranking), uno por nombre distinto y con sus etiquetas: el de este archivo (el primero), el guardado para este torneo, el del ranking
+  // (el que puso el árbitro o el de la licencia) y el de cada torneo en que jugó (el corregido en él, si lo hay).
+  function opcionesNombre(despues, j, pagina, cam, corr) {
+    const cod = NM.codigoDeJ(despues, j), p = (cod && despues.personas[cod]) || {}, ix = jugadorDe(j), por = new Map();
+    const pon = (x, etiqueta) => {
+      const k = talCual(textoN(x));
+      if (!k) return {};
+      const o = por.get(k) || por.set(k, { k, n: x.n, a: x.a || '', a2: x.a2 || '', etiquetas: new Set() }).get(k);
+      o.etiquetas.add(etiqueta);
+      return o;
+    };
+    pon({ n: pagina[0] || '', a: pagina[1] || '', a2: pagina[2] || '' }, 'este torneo').archivo = true;
+    if (corr) pon(corr.a, 'el que guardaste para este torneo');
+    const rk = p.nom && p.nom.rk ? p.nom.rk.a : ix && { n: ix.nombre, a: ix.ap1, a2: ix.ap2 };
+    if (rk) pon(rk, 'Ranking').ranking = true;
+    const formas = NM.formasDePersona(despues, cod).map((f) => f.x).filter((x) => !(x.c === cam.c && x.f === cam.f));
+    for (const x of formas.sort((u, v) => (v.f || '').localeCompare(u.f || ''))) {
+      const q = x.n === undefined ? NM.partir(x.t, ix) : x, k = NM.norm(x.t);
+      const c = x.w && p.nom && p.nom.t && Object.hasOwn(p.nom.t, x.w) ? p.nom.t[x.w] : null;
+      pon(c && (NM.norm(textoN(c.de)) === k || NM.norm(textoN(c.a)) === k) ? c.a : { n: q.n, a: q.a, a2: segundoApellidoDe(x.t, q.n, q.a) }, dondeForma(x));
+    }
+    return [...por.values()];
+  }
+
   // Las tarjetas de los jugadores con más de una forma conocida (para elegir cómo sale en la página del campeonato), y las operaciones de esta subida. Todo sale de lo que hay en pantalla.
   function vistaNombres(b) {
     const n = E.nom;
@@ -1681,21 +1705,22 @@
     for (const s of ids) {
       if (s.cod === null || vistos.has(s.cod)) continue;
       vistos.add(s.cod);
-      const forms = [], claves = new Set();
-      for (const x of NM.formasDe(despues, s.cod)) { const a2 = segundoApellidoDe(x.t, x.n, x.a), k = claveForma(x.n, x.a); if (!claves.has(k)) { claves.add(k); forms.push({ ...x, a2, k }); } }
       const corr = NM.correccionDe(n.datos, cam.w, Number(s.num), s.quien);
-      if (forms.length < 2 && !corr) continue;
       const pj = porId.get(Number(s.num));
       const pagina = pj ? (s.quien === 1 ? [pj.j1_nombre, pj.j1_apellido1, pj.j1_apellido2] : [pj.j2_nombre, pj.j2_apellido1, pj.j2_apellido2]) : [s.texto, '', ''];
-      cards.push({ cod: s.cod, s, forms, pagina, corr, igual: !!corr && mismoN(soloN({ n: pagina[0] || '', a: pagina[1] || '', a2: pagina[2] || '' }), corr.de) });
+      const opciones = opcionesNombre(despues, s.cod, pagina, cam, corr);
+      if (opciones.length < 2 && !corr) continue;
+      cards.push({ cod: s.cod, s, opciones, pagina, corr, igual: !!corr && NM.norm(nombreCompleto(...pagina)) === NM.norm(textoN(corr.de)) });
     }
     // Lo que se guardó para este campeonato se aplica solo si el archivo trae lo mismo que traía entonces; si no, el árbitro elige (el del archivo es el que sale mientras no elija).
     for (const c of cards) if (c.igual && !n.elegidos[c.s.clave] && !n.quitadas.has(c.s.clave)) {
       const a = c.corr.a;
-      n.elegidos[c.s.clave] = { cod: c.cod, n: a.n, a: a.a || '', a2: a.a2 || '', guardada: true, otro: !c.forms.some((f) => f.k === claveForma(a.n, a.a)) };
+      n.elegidos[c.s.clave] = { cod: c.cod, n: a.n, a: a.a || '', a2: a.a2 || '', guardada: true };
     }
+    // Jugadores del archivo sin nombre en el ranking (no federados o sin identificar): «Todos como en el ranking» no los toca.
+    const sin = NM.cuantos(rsParaBloque()) - ids.filter((s) => s.cod !== null).length;
     const opsNombre = opsDeNombres(cards, despues, cam);
-    return { ids, cam, ops: [...ops, ...opsNombre], despues, cards };
+    return { ids, cam, ops: [...ops, ...opsNombre], despues, cards, sin };
   }
   // Lo que se guarda de lo elegido en esta subida: qué nombre sale en ESTE campeonato cuando no es el que trae el archivo (o se olvida lo guardado si se pide).
   function opsDeNombres(cards, despues, cam) {
@@ -1703,7 +1728,7 @@
     for (const c of cards) {
       const cl = c.s.clave, ele = n.elegidos[cl], vale = ele && ele.cod === c.cod && escritoValido(ele), pg = soloN({ n: c.pagina[0] || '', a: c.pagina[1] || '', a2: c.pagina[2] || '' }), cod = NM.codigoDeJ(despues, c.cod);
       if (!cod || !cam.w) continue;
-      const op = (a) => ops.push({ op: 'nombre', cod, en: cam.w, de: pg, a });
+      const op = (a) => ops.push({ op: 'nombre', cod, j: c.cod, en: cam.w, de: pg, a });
       if (vale && ele.guardada) { if (!c.igual) op(aOp(ele)); }               // lo guardado se mantiene (si el archivo cambió, se anota qué traía ahora)
       else if (vale) op(aOp(ele));
       else if (c.corr && n.quitadas.has(cl)) op(null);
@@ -1752,7 +1777,7 @@
   const idDe = (t) => String(t).replace(/[^A-Za-z0-9:_-]+/g, '_');
   function grupoOpciones(nombre, leyenda, opciones, sel, alElegir, extra) {
     const hijos = opciones.map((o) => {
-      const id = `${nombre}-${idDe(o.v || 'archivo')}`, r = el('input', { type: 'radio', name: nombre, id, value: o.v, checked: o.v === sel });
+      const id = `${nombre}-${o.id || idDe(o.v || 'archivo')}`, r = el('input', { type: 'radio', name: nombre, id, value: o.v, checked: o.v === sel });
       r.addEventListener('change', () => { if (r.checked) { alElegir(o.v); repintarNombres(id); } });
       return el('div', { class: 'nom-op' }, r, el('div', { class: 'nom-op-texto' }, el('label', { for: id }, o.t), o.v === 'otro' && o.v === sel ? o.campos : null));
     });
@@ -1773,25 +1798,58 @@
   }
   function tarjetaNombre(c) {
     const n = E.nom, j = jugadorDe(c.cod), s = c.s;
-    const sinTexto = (x) => nombreCompleto(x.n, x.a, x.a2);
     // en la página de este campeonato
-    const ele = n.elegidos[s.clave], vale = ele && ele.cod === c.cod ? ele : null, conflicto = c.corr && !c.igual;
-    const selPag = !vale ? (n.quitadas.has(s.clave) && conflicto ? 'olvidar' : c.corr && c.igual && !n.quitadas.has(s.clave) ? '' : '') : vale.guardada && conflicto ? 'g' : vale.otro ? 'otro' : 'f:' + claveForma(vale.n, vale.a);
-    const paginaOps = [{ v: '', t: `${nombreCompleto(c.pagina[0], c.pagina[1], c.pagina[2])} · el que trae este archivo${c.corr && c.igual ? ' (olvidar lo guardado)' : ''}` },
-      ...(conflicto ? [{ v: 'g', t: `${textoN(c.corr.a)} · el que guardaste para este campeonato` }, { v: 'olvidar', t: 'El del archivo, y olvidar lo guardado' }] : []),
-      ...c.forms.filter((x) => x.k !== claveForma(c.pagina[0], c.pagina[1])).map((x) => ({ v: 'f:' + x.k, t: `${sinTexto(x)} · ${dondeForma(x)}` })), { v: 'otro', t: 'Escribir otro', campos: vale && vale.otro ? camposEscritos(`nom-pag-${idDe(s.clave)}-otro`, vale, () => refrescarNombres()) : null }];
+    const ele = n.elegidos[s.clave], vale = ele && ele.cod === c.cod ? ele : null;
+    const archivo = c.opciones[0], guardado = c.corr ? talCual(textoN(c.corr.a)) : null, conflicto = !!c.corr && !c.igual && guardado !== archivo.k;
+    const selPag = !vale ? (n.quitadas.has(s.clave) && conflicto ? 'olvidar' : '') : vale.otro ? 'otro' : talCual(textoN(vale)) === archivo.k ? '' : 'f:' + talCual(textoN(vale));
+    const rotulo = (o) => `${o.k} · ${[...o.etiquetas].join(', ')}`;
+    const paginaOps = [{ v: '', t: rotulo(archivo) + (c.corr && c.igual ? ' (olvidar lo guardado)' : '') },
+      ...(conflicto ? [{ v: 'olvidar', t: 'El del archivo, y olvidar lo guardado' }] : []),
+      ...c.opciones.slice(1).map((o, i) => ({ v: 'f:' + o.k, id: 'f' + i, t: rotulo(o) })), { v: 'otro', t: 'Escribir otro', campos: vale && vale.otro ? camposEscritos(`nom-pag-${idDe(s.clave)}-otro`, vale, () => refrescarNombres()) : null }];
     const alPag = (v) => {
-      n.quitadas.delete(s.clave);
-      if (v === '') { delete n.elegidos[s.clave]; if (c.corr && c.igual) n.quitadas.add(s.clave); }
-      else if (v === 'olvidar') { delete n.elegidos[s.clave]; n.quitadas.add(s.clave); }
-      else if (v === 'g') n.elegidos[s.clave] = { cod: c.cod, n: c.corr.a.n, a: c.corr.a.a || '', a2: c.corr.a.a2 || '', guardada: true, otro: true };
-      else if (v === 'otro') n.elegidos[s.clave] = { cod: c.cod, otro: true, n: c.pagina[0] || '', a: c.pagina[1] || '', a2: c.pagina[2] || '' };
-      else { const f = c.forms.find((x) => 'f:' + x.k === v); if (f) n.elegidos[s.clave] = { cod: c.cod, n: f.n, a: f.a, a2: f.a2 || '' }; }
+      if (v === 'olvidar') elegirNombre(c, archivo, true);
+      else if (v === 'otro') { n.quitadas.delete(s.clave); n.elegidos[s.clave] = { cod: c.cod, otro: true, n: c.pagina[0] || '', a: c.pagina[1] || '', a2: c.pagina[2] || '' }; }
+      else elegirNombre(c, c.opciones.find((o) => (v ? 'f:' + o.k === v : o.archivo)), c.igual);
     };
     return el('div', { class: 'nom-tarjeta', 'data-cod': c.cod },
       el('h4', null, j ? etiquetaJ(j) : c.cod), el('p', { class: 'nota sin-margen' }, `Pareja ${s.num} (grupo ${s.grupo}), jugador ${s.quien}: en el archivo viene como «${s.texto}».`),
       conflicto ? el('p', { class: 'nota caja', id: 'nom-conflicto-' + idDe(s.clave) }, `Ojo: para este campeonato tenías guardado que saliera como «${textoN(c.corr.a)}», pero el archivo ahora trae otro nombre (antes «${textoN(c.corr.de)}»). Elige cuál sale. Mientras no elijas, sale el del archivo y no se toca lo guardado.`) : null,
       grupoOpciones(`nom-pag-${idDe(s.clave)}`, 'En la página de este campeonato', paginaOps, selPag, alPag));
+  }
+  // Pone a una persona uno de sus nombres. El del archivo no lleva elección; `olvidar`: además se quita lo guardado para este torneo.
+  function elegirNombre(c, o, olvidar) {
+    const n = E.nom, cl = c.s.clave;
+    n.quitadas.delete(cl);
+    if (o.archivo) { delete n.elegidos[cl]; if (c.corr && olvidar) n.quitadas.add(cl); return; }
+    n.elegidos[cl] = { cod: c.cod, n: o.n, a: o.a, a2: o.a2, ...(c.corr && talCual(textoN(c.corr.a)) === o.k ? { guardada: true } : {}) };
+  }
+  // Los dos botones para todos a la vez. Nada se guarda hasta confirmar la subida; «Deshacer» vuelve a lo de antes del último botón pulsado.
+  function todosComo(cards, sin, como) {
+    const n = E.nom, antes = { elegidos: Object.fromEntries(Object.entries(n.elegidos).map(([k, e]) => [k, { ...e }])), quitadas: new Set(n.quitadas) };
+    const estado = (c) => { const e = n.elegidos[c.s.clave]; return `${e && e.cod === c.cod && escritoValido(e) ? talCual(textoN(e)) : c.opciones[0].k}|${n.quitadas.has(c.s.clave)}`; };
+    let cambiadas = 0;
+    for (const c of cards) {
+      const previo = estado(c), o = como === 'ranking' ? c.opciones.find((x) => x.ranking) : c.opciones[0];
+      if (o) elegirNombre(c, o, true);
+      if (estado(c) !== previo) cambiadas++;
+    }
+    const hecho = !cambiadas ? 'No había nada que cambiar.' : cambiadas === 1 ? 'Cambiada 1 persona.' : `Cambiadas ${cambiadas} personas.`;
+    const resto = como !== 'ranking' || !sin ? '' : sin === 1 ? ' 1 no tiene nombre en el ranking: se queda como estaba.' : ` ${sin} no tienen nombre en el ranking: se quedan como estaban.`;
+    n.masivo = { texto: hecho + resto, antes: cambiadas ? antes : null };
+  }
+  function masivoUI(v) {
+    const n = E.nom, m = n.masivo;
+    const boton = (id, texto, fn, foco) => el('button', { type: 'button', id, class: 'boton sec', onclick: () => { fn(); repintarNombres(foco || id); } }, texto);
+    return el('div', { id: 'nom-masivo' },
+      el('div', { class: 'acciones' }, boton('nom-todos-torneo', 'Todos como en este torneo', () => todosComo(v.cards, v.sin, 'torneo')), boton('nom-todos-ranking', 'Todos como en el ranking', () => todosComo(v.cards, v.sin, 'ranking'))),
+      m ? el('p', { class: 'nota caja', id: 'nom-masivo-aviso', role: 'status' }, m.texto) : null,
+      m && m.antes ? el('div', { class: 'acciones sin-margen' }, boton('nom-deshacer', 'Deshacer', () => { Object.assign(n, { elegidos: m.antes.elegidos, quitadas: m.antes.quitadas, masivo: null }); }, 'nom-todos-torneo')) : null);
+  }
+  // Torneos publicados de los que el archivo de nombres no tiene anotado ningún jugador (el que se está subiendo no cuenta). Sale del índice y del archivo, ya leídos: no se abre ningún torneo.
+  function avisoSinAnotar(datos, wActual) {
+    const anotados = new Set([...Object.values(datos.jugadores).flatMap((j) => j.formas), ...datos.no_federados].map((x) => x.w));
+    const k = (((E.indices && E.indices.web) || {}).torneos || []).filter((t) => t && t.tipo !== 'ranking' && M.ID_OK.test(t.id || '') && t.id !== wActual && !anotados.has(t.id)).length;
+    return k ? el('p', { class: 'nota caja', id: 'nombres-sin-anotar' }, `${k === 1 ? 'Hay 1 torneo publicado' : `Hay ${k} torneos publicados`} con los nombres sin anotar: aquí puede faltar algún nombre. Se anotan en el apartado 6, con «Revisar nombres de los campeonatos publicados».`) : null;
   }
   function refrescarNombres() {
     const n = E.nom;
@@ -1809,9 +1867,11 @@
     const v = n.vista;
     const cards = v ? v.cards : [];
     return [t, n.nota ? el('p', { class: 'nota caja', id: 'nombres-nota' }, n.nota) : null,
-      cards.length ? el('p', { class: 'nota' }, 'En la página de este campeonato, cada persona sale como se registró en él. Si ya se había registrado con otro nombre, puedes elegir cuál sale. En el ranking sale siempre el nombre del Excel de la Federación; las otras formas salen en la ficha del jugador. Lo que cambies aquí se guarda al confirmar.')
+      cards.length ? el('p', { class: 'nota' }, 'En la página de este campeonato, cada persona sale como se registró en él. Si consta con otro nombre en el ranking o en otro torneo, puedes elegir cuál sale. En el ranking sale siempre el nombre del Excel de la Federación; las otras formas salen en la ficha del jugador. Lo que cambies aquí se guarda al confirmar.')
         : el('p', { class: 'nota', id: 'nombres-aviso' }, 'Nadie tiene todavía más de un nombre conocido: no hay nada que elegir. Lo de este campeonato se anota al confirmar.'),
+      v ? avisoSinAnotar(n.datos, v.cam.w) : null,
       el('p', { class: 'nota caja', id: 'nombres-mal', hidden: !nombresEscritosMal() }, nombresEscritosMal() ? AVISO_NOMBRE_MAL : ''),
+      cards.length ? masivoUI(v) : null,
       cards.map(tarjetaNombre)];
   }
 
@@ -1929,7 +1989,7 @@
   const parteNombre = (p, q) => (p && p[`j${q}_nombre`] ? { n: p[`j${q}_nombre`], a: p[`j${q}_apellido1`] || '', a2: p[`j${q}_apellido2`] || '' } : null);
   const publicadoComo = (json, u, q) => parteNombre(((json && json.participantes) || []).find((p) => p.id === u), q);
   const textoN = (x) => (x ? nombreCompleto(x.n, x.a, x.a2) : '');
-  const mismoN = (x, y) => NM.norm(textoN(x)) === NM.norm(textoN(y));
+  const mismoN = (x, y) => talCual(textoN(x)) === talCual(textoN(y));
   const soloN = (x) => ({ n: x.n, a: x.a || '', a2: x.a2 || '' });
   const aOp = (x) => ({ n: String(x.n || '').trim(), a: String(x.a || '').trim(), ...(String(x.a2 || '').trim() ? { a2: String(x.a2).trim() } : {}) });
   const etiquetaPersona = (x) => { const n = NM.torneosDe(E.nom6.datos, x.cod).length; return `${x.nombre || 'Sin nombre'} · ${x.lics.length ? 'licencia ' + String(x.lics[0]).padStart(4, '0') : 'sin licencia de la FVD'} · ${n === 1 ? '1 campeonato' : n + ' campeonatos'}`; };
