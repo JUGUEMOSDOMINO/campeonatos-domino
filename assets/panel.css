@@ -58,3 +58,5 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 .opcion-chica[hidden] { display: none; }
 .opcion-chica input { margin-top: .2rem; flex: none; width: 1.25rem; height: 1.25rem; }
 .opcion-chica label { min-width: 0; overflow-wrap: anywhere; }
+/* Nombres de los jugadores: cada botón de opción, a la altura de su nombre (sin el margen de .paso label). */
+.nom-op .nom-op-texto label { margin: 0; }

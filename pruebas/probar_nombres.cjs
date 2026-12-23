@@ -317,6 +317,20 @@ ok('nombre: cada campeonato y el ranking se corrigen por separado; escribir lo m
   assert.deepStrictEqual(N.aplicar(d0, [{ op: 'nombre', cod: 'ZZZZZZZZZ', en: 'rk', de, a: { n: 'Ana', a: 'Sol' } }]), d0);
   assert.deepStrictEqual(N.leer(N.aTexto(d)).datos, d, 'se guarda y se lee igual');
 });
+ok('nombre: un cambio de solo tildes o mayúsculas también se guarda, se aplica al campeonato publicado y al ranking, y no cambia la versión del archivo', () => {
+  const d0 = base(), j = cod(d0, 'J0001'), W = 'torneo-b-2026-11-20';
+  const de = { n: 'Matilde', a: 'Ruiz' }, a = { n: 'Matílde', a: 'RUIZ' };
+  const d = N.aplicar(d0, [{ op: 'nombre', cod: j, en: W, de, a }, { op: 'nombre', cod: j, en: 'rk', de, a }]);
+  assert.deepStrictEqual(d.personas[j].nom, { rk: { de, a }, t: { [W]: { de, a } } });
+  assert.strictEqual(d.version, d0.version);
+  assert.deepStrictEqual(N.aplicar(d, [{ op: 'nombre', cod: j, en: W, de, a: { n: ' Matilde ', a: 'Ruiz' } }]).personas[j].nom, { rk: { de, a } }, 'lo mismo que traía quita la corrección');
+  const json = { participantes: [{ id: 4, j1_nombre: 'Matilde', j1_apellido1: 'Ruiz', j2_nombre: 'Pau', j2_apellido1: 'Vidal', corto: 'Ruiz-Vidal' }] };
+  const r = N.conNombresEnJson(json, [{ u: 4, q: 1, de: 'Matilde Ruiz', a }]);
+  assert.deepStrictEqual([r.cambio, r.json.participantes[0].j1_nombre, r.json.participantes[0].j1_apellido1], [true, 'Matílde', 'RUIZ']);
+  assert.strictEqual(N.conNombresEnJson(r.json, [{ u: 4, q: 1, de: 'Matilde Ruiz', a }]).cambio, false, 'repetirlo no cambia nada');
+  const f = N.aplicarARanking({ ranking: [{ puesto: 1, nombre: 'Matilde', apellido1: 'Ruiz', licencia: '46/ 0101' }] }, IX, d).doc.ranking[0];
+  assert.deepStrictEqual([f.nombre, f.apellido1], ['Matílde', 'RUIZ']);
+});
 ok('un nombre corregido en un campeonato sigue reconociendo a la persona al revisar y al calcular los códigos', () => {
   const d0 = base(), j = cod(d0, 'J0001');
   const d = N.aplicar(d0, [{ op: 'nombre', cod: j, en: 'torneo-b-2026-11-20', de: { n: 'Maty', a: 'Ruiz' }, a: { n: 'Matilde', a: 'Ruiz', a2: 'Soler' } }]);

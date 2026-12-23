@@ -113,9 +113,9 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   await pg.click('.pend[data-clave="A:7:2"] button:has-text("No federado")');
   assert.strictEqual(await pg.locator('.pend').count(), 0);
   assert(/Se guardan 6 nombres nuevos/.test(await plan(pg)), await plan(pg));
-  assert.strictEqual(await pg.locator('.nom-tarjeta').count(), 1, 'solo Matilde tiene dos nombres distintos; Pau Vidal Soler y Pau Vidal son el mismo');
+  assert.deepStrictEqual(await pg.$$eval('.nom-tarjeta', (l) => l.map((x) => x.dataset.cod)), ['J0001', 'J0002', 'J0004'], 'Matilde (otro nombre), Pau (sin segundo apellido en un torneo) y Eloy (con segundo apellido en el ranking); Lola sale igual en todas partes');
   const tj = pg.locator('.nom-tarjeta[data-cod="J0001"]');
-  assert((await tj.textContent()).includes('Maty Ruiz · el que trae este archivo') && (await tj.textContent()).includes('Matilde Ruiz · «1º Torneo de ejemplo» (10/10/2026)'), await tj.textContent());
+  assert((await tj.textContent()).includes('Maty Ruiz · este torneo') && (await tj.textContent()).includes('Matilde Ruiz · «1º Torneo de ejemplo» (10/10/2026)'), await tj.textContent());
   assert.strictEqual(await tj.locator('input[name="nom-pag-A:5:1"]:checked').getAttribute('value'), '', 'por defecto, la forma del archivo');
   assert.strictEqual(await pg.locator('input[name^="nom-rk"], .nom-pregunta').count(), 0, 'ya no se elige el nombre del ranking');
   assert(!/último registro|En el ranking/.test(await tj.textContent()), await tj.textContent());
@@ -154,8 +154,8 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   // regla 2: elegir otra forma para la página de este campeonato
   const tj2 = pg.locator('.nom-tarjeta[data-cod="J0001"]');
   await captura(pg, '2-elegir-entre-formas', '.nom-tarjeta[data-cod="J0001"]');
-  await tj2.locator('input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]').check();
-  await pg.waitForSelector('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]:checked');
+  await tj2.locator('input[name="nom-pag-A:5:1"][value="f:Matilde Ruiz"]').check();
+  await pg.waitForSelector('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:Matilde Ruiz"]:checked');
   // el apartado 6 («Nombres y jugadores») con esta subida a medias: buscar a alguien no deshace lo que se ha elegido en la subida
   const planAntes = await plan(pg);
   assert(/cómo sale cada persona que has cambiado/.test(planAntes), planAntes);
@@ -164,7 +164,7 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   assert.strictEqual(await pg.locator('#persona-aviso').filter({ hasText: /Abre antes la contraseña|Pega primero/ }).count(), 0, 'la prueba tiene que llegar a leer el archivo de nombres: ' + await pg.locator('#persona-aviso').allTextContents());
   assert.strictEqual(await pg.locator('#persona-lista li, #persona-cabecera').count() > 0, true, 'encuentra a Lola');
   await pg.click('#persona-lista li button, #persona-lista li a', { timeout: 3000 }).catch(() => {});
-  assert(await pg.locator('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:matilde ruiz"]').isChecked(), 'lo elegido en la subida sigue elegido');
+  assert(await pg.locator('.nom-tarjeta[data-cod="J0001"] input[name="nom-pag-A:5:1"][value="f:Matilde Ruiz"]').isChecked(), 'lo elegido en la subida sigue elegido');
   assert.strictEqual(await plan(pg), planAntes, 'y el plan de la subida es el mismo');
   bien('buscar a una persona en el apartado 6 con una subida a medias no pierde lo elegido en la subida (estado propio, no el de la subida)');
   // dos subidas casi a la vez: otra mesa guarda en medio, sin perder nada de lo suyo ni de lo nuestro
@@ -278,6 +278,87 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
     const claro = JSON.stringify([...e.api.repos.web.values()].map((x) => x.texto.toString())); assert(!/Maty Ruiz/.test(claro), 'en la web, el JSON va cifrado');
     bien(fijado ? 'con un nombre fijado de antes en el archivo, se lee sin error, el ranking sale igual («Matilde Ruiz») y el archivo lo conserva; las formas de los dos torneos se guardan con su campeonato y fecha'
       : 'torneo de Access del 1/10 («Matilde Ruiz Soler») y torneo de sus programas del 1/11 («Maty Ruiz»): el ranking sale «Matilde Ruiz» como en el Excel, la ficha lleva «Maty Ruiz» con su campeonato y el archivo guarda las dos formas; el plan dice «Se guardan 3 formas nuevas»');
+    assert.deepStrictEqual(e.errores, []);
+  }
+  /* ---- Todas las formas de cada persona y los botones para todos a la vez ---- */
+  console.log('Todas las formas y botones para todos');
+  {
+    const JUG5 = [...JUG, ['J0005', 'Rosa', 'Gil', 'Mas', '925']];
+    const lista5 = () => XLSX.write({ SheetNames: ['Jugadores', 'Licencias'], Sheets: {
+      Jugadores: XLSX.utils.aoa_to_sheet([[], ['Código', 'Nombre', '1er apellido', '2º apellido', 'Licencia vigente'], ...JUG5]),
+      Licencias: XLSX.utils.aoa_to_sheet([[], ['Licencia', 'Código de jugador', 'Asociación', 'Año desde', 'Año hasta'], ...[...LIC, [925, 'J0005', 2020, null]].map((l) => [l[0], l[1], 'Asociación de ejemplo', l[2], l[3]])]) } }, { type: 'buffer', bookType: 'xlsx' });
+    const forma = (cod, t, n, a, c, f, w, u, q) => ({ op: 'forma', cod, t, n, a, c, f, w, u, q });
+    const LIGA = 'liga-de-ejemplo-2026-09-10', ABIERTO = 'abierto-de-ejemplo-2026-10-20', COPA = 'copa-de-ejemplo-2026-11-01';
+    const semillaD = NM.aplicar(NM.vacio(), [
+      forma('J0001', 'Maty Ruiz', 'Maty', 'Ruiz', 'Liga de ejemplo', '2026-09-10', LIGA, 1, 1),
+      forma('J0001', 'Maty Ruiz Soler', 'Maty', 'Ruiz', 'Abierto de ejemplo', '2026-10-20', ABIERTO, 1, 1),
+      forma('J0001', 'Matilde Ruiz Soler', 'Matilde', 'Ruiz', 'Copa de ejemplo', '2026-11-01', COPA, 1, 1),
+      forma('J0002', 'Pau Vidal', 'Pau', 'Vidal', 'Liga de ejemplo', '2026-09-10', LIGA, 1, 2),
+      forma('J0004', 'Elóy Sanz Roca', 'Elóy', 'Sanz', 'Liga de ejemplo', '2026-09-10', LIGA, 2, 1)]);
+    const entrada = (id, nombre, fecha) => ({ id, nombre, tipo: 'parejas', fecha, estado: 'terminado' });
+    const e = await escenario({ semilla: (a) => {
+      a.poner('prog', 'entregables/DESCARGAS.md', DESCARGAS);
+      a.poner('prog', 'entregables/del_arbitro/ranking-fvd/Ranking_FVD_2026-27.xlsx', lista5());
+      a.poner('prog', RUTA, NM.aTexto(semillaD));
+      a.ponerCifrado('datos/indice.json', JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:00:00Z', torneos: [entrada(LIGA, 'Liga de ejemplo', '2026-09-10'), entrada('otro-de-ejemplo-2026-08-01', 'Otro de ejemplo', '2026-08-01')] }));
+    } });
+    await abrir(e.pg);
+    await subir(e.pg, pdf('Torneo F de Ejemplo', '22/11/2026', filasPdf('Matilde Ruiz - Pau Vidal Soler', 'Lola Mora - Pepe Gil', 'Eloy Sanz Roca - Rosa Gil'), 'f'));
+    await e.pg.click('.pend[data-clave="A:3:2"] button:has-text("No federado")');
+    assert.strictEqual(await e.pg.locator('.pend').count(), 0, await e.pg.textContent('#revision'));
+    const opciones = (cod) => e.pg.locator(`.nom-tarjeta[data-cod="${cod}"] .nom-op label`).allTextContents();
+    assert.deepStrictEqual(await opciones('J0001'), ['Matilde Ruiz · este torneo', 'Matilde Ruiz Soler · Ranking, «Copa de ejemplo» (01/11/2026)',
+      'Maty Ruiz Soler · «Abierto de ejemplo» (20/10/2026)', 'Maty Ruiz · «Liga de ejemplo» (10/09/2026)', 'Escribir otro']);
+    assert.deepStrictEqual(await opciones('J0002'), ['Pau Vidal Soler · este torneo, Ranking', 'Pau Vidal · «Liga de ejemplo» (10/09/2026)', 'Escribir otro']);
+    assert.deepStrictEqual(await opciones('J0003'), ['Lola Mora · este torneo', 'Lola Mora Pons · Ranking', 'Escribir otro']);
+    assert.deepStrictEqual(await opciones('J0004'), ['Eloy Sanz Roca · este torneo, Ranking', 'Elóy Sanz Roca · «Liga de ejemplo» (10/09/2026)', 'Escribir otro']);
+    assert.strictEqual(await e.pg.textContent('#nombres-sin-anotar'), 'Hay 1 torneo publicado con los nombres sin anotar: aquí puede faltar algún nombre. Se anotan en el apartado 6, con «Revisar nombres de los campeonatos publicados».');
+    bien('cada persona lleva todas sus formas, una por nombre distinto, con «Ranking» y los torneos de cada una (también la que solo difiere en el ranking o en una tilde), y se avisa de los torneos publicados sin anotar');
+
+    // lo que queda marcado en cada tarjeta, por persona
+    const marcados = () => e.pg.$$eval('.nom-tarjeta', (cs) => cs.map((c) => c.querySelector('input:checked').closest('.nom-op').querySelector('label').textContent.split(' · ')[0]));
+    const elegir = (cod, nombre) => e.pg.locator(`.nom-tarjeta[data-cod="${cod}"] .nom-op`).filter({ has: e.pg.locator('label', { hasText: new RegExp('^' + nombre + ' ·') }) }).locator('input').check();
+    const aviso = () => e.pg.textContent('#nom-masivo-aviso');
+    const DEL_TORNEO = ['Matilde Ruiz', 'Pau Vidal Soler', 'Lola Mora', 'Eloy Sanz Roca', 'Rosa Gil'];
+    assert.deepStrictEqual(await marcados(), DEL_TORNEO);
+    assert.strictEqual(await e.pg.locator('#nom-deshacer').count(), 0, 'sin pulsar nada no hay nada que deshacer');
+    await e.pg.click('#nom-todos-torneo');
+    assert.strictEqual(await aviso(), 'No había nada que cambiar.');
+    await elegir('J0003', 'Lola Mora Pons');
+    await e.pg.click('#nom-todos-torneo');
+    assert.strictEqual(await aviso(), 'Cambiada 1 persona.');
+    await e.pg.click('#nom-todos-ranking');
+    assert.strictEqual(await aviso(), 'Cambiadas 3 personas. 1 no tiene nombre en el ranking: se queda como estaba.');
+    const DEL_RANKING = ['Matilde Ruiz Soler', 'Pau Vidal Soler', 'Lola Mora Pons', 'Eloy Sanz Roca', 'Rosa Gil Mas'];
+    assert.deepStrictEqual(await marcados(), DEL_RANKING);
+    await captura(e.pg, '4-botones', '#nom-masivo');
+    bien('«Todos como en el ranking» pone a cada uno como consta en el ranking y dice cuántos no tienen nombre en él');
+    await elegir('J0001', 'Maty Ruiz');
+    const mezcla = ['Maty Ruiz', ...DEL_RANKING.slice(1)];
+    assert.deepStrictEqual(await marcados(), mezcla);
+    await e.pg.click('#nom-todos-torneo');
+    assert.deepStrictEqual(await marcados(), DEL_TORNEO);
+    assert.strictEqual(await aviso(), 'Cambiadas 3 personas.');
+    await e.pg.click('#nom-deshacer');
+    assert.deepStrictEqual(await marcados(), mezcla, '«Deshacer» vuelve a lo de antes de pulsar');
+    assert.strictEqual(await e.pg.locator('#nom-deshacer, #nom-masivo-aviso').count(), 0);
+    await elegir('J0004', 'Elóy Sanz Roca');
+    bien('después de un botón se cambia a quien se quiera, una a una; «Todos como en este torneo» y «Deshacer»');
+    await e.pg.setViewportSize({ width: 320, height: 800 });
+    await e.pg.click('#nom-todos-torneo'); await e.pg.click('#nom-deshacer'); await e.pg.click('#nom-todos-ranking'); await e.pg.click('#nom-deshacer');
+    const anchos = await e.pg.$$eval('#nom-masivo, .nom-tarjeta, .nom-tarjeta *, #nom-masivo *, #nombres-sin-anotar', (l) => l.filter((x) => x.getBoundingClientRect().right > 320.5).map((x) => x.textContent));
+    assert.deepStrictEqual(anchos, [], 'a 320 px nada se sale');
+    await captura(e.pg, '3-todas-las-formas', '.nom-tarjeta[data-cod="J0001"]');
+    await e.pg.setViewportSize({ width: 320, height: 800 });
+    await publicar(e.pg);
+    const d = archivoNombres(e.api), W = 'torneo-f-de-ejemplo-2026-11-22';
+    const guardado = (j) => { const p = d.personas[NM.codigoDeJ(d, j)]; return p.nom && p.nom.t && p.nom.t[W] ? NM.nombreCompleto(p.nom.t[W].a) : null; };
+    assert.deepStrictEqual(['J0001', 'J0002', 'J0003', 'J0004', 'J0005'].map(guardado), ['Maty Ruiz', null, 'Lola Mora Pons', 'Elóy Sanz Roca', 'Rosa Gil Mas'], 'se guarda lo elegido, también el cambio de una sola tilde');
+    assert.strictEqual(d.version, semillaD.version);
+    const par = e.api.json('borr', `datos/${W}/jornada_07.json`).participantes;
+    assert.deepStrictEqual(par.flatMap((x) => [1, 2].map((q) => [x['j' + q + '_nombre'], x['j' + q + '_apellido1'], x['j' + q + '_apellido2']].filter(Boolean).join(' '))).filter((t) => /Mat|Lola|Sanz|Rosa/.test(t)).sort(),
+      ['Elóy Sanz Roca', 'Lola Mora Pons', 'Maty Ruiz', 'Rosa Gil Mas']);
+    bien('a 320 px nada se sale; al confirmar se publica y se guarda lo elegido, también el cambio de una sola tilde, sin cambiar la versión del archivo de nombres');
     assert.deepStrictEqual(e.errores, []);
   }
   for (const c of contextos) await c.close();
