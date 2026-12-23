@@ -710,8 +710,8 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
   border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
-  /* Recorte de la imagen como fondo: la imagen entera está en la página del calendario. */
-  background: #f5f3ea url("../img/calendario-domino-españa-2027.jpg?v=2") -18px -19px / 340px auto no-repeat;
+  /* Solo el logo y los adornos, recortados del calendario: la imagen entera lleva datos de personas y no va en claro. */
+  background: #f5f3ea url("../img/banner-calendario.png") -0.29px -0.11px / 54.31px 54.31px no-repeat;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
