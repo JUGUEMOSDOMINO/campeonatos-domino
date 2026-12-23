@@ -7,7 +7,7 @@ const { recordarPrueba } = require('./cripto_prueba.cjs');
 const base = process.argv[2] || 'http://localhost:8765';
 const raiz = path.join(__dirname, '..');
 const PAGINAS = ['index.html', 'torneo.html', 'ranking.html', 'publicar.html'];
-const SUELTAS = ['federacion-jaume-i.html', 'jugar.html', 'retos.html', 'ejemplos-libro.html'];
+const SUELTAS = ['federacion-jaume-i.html', 'jugar.html', 'retos.html', 'ejemplos-libro.html', 'calendario-domino-españa-2027.html'];
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'";
 // La portada lleva además el chat de jugadores (un iframe de cbox.ws que solo se carga al abrir la ventana). Es la única página con frame-src.
 const CSP_DE = (f) => (f === 'index.html' ? CSP.replace("object-src", "frame-src https://www5.cbox.ws; object-src") : CSP);
@@ -47,7 +47,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert(!/\son[a-z]+\s*=/i.test(h), f + ': atributo on*');
     assert(!/(src|href)="(?!https:\/\/)[a-z][a-z0-9+.-]*:(?!image)/i.test(h.replace(/href="data:image[^"]*"/g, '')), f + ': enlace con esquema raro');
   }
-  bien('las 4 páginas sueltas: CSP exacta, referrer, robots, googlebot y sin estilos, scripts ni on* en línea');
+  bien('las 5 páginas sueltas: CSP exacta, referrer, robots, googlebot y sin estilos, scripts ni on* en línea');
   // El intermediario de resultados (Cloudflare Workers): solo resultado.html puede hablar con él. Su dirección está en dos líneas seguidas de ese archivo
   // (el connect-src de la CSP y <meta name="intermediario">) y es lo único que hay que cambiar si cambia el subdominio de la cuenta. Aquí se lee de ahí y se comprueba que:
   // coinciden, es un nombre exacto «<Worker>.<subdominio>.workers.dev» (el Worker, el de intermediario/wrangler.toml), sin comodín ni ruta, y ninguna otra página lo lleva.
