@@ -469,6 +469,7 @@
       if (o) return { tipo: 'pdf', o };
       return rs.tabla ? { tipo: 'columnas', tabla: rs.tabla } : { tipo: 'otro' };      // sin filas de clasificación ni nada que lo parezca, es otro PDF
     }
+    if (window.Extras.tipoImagen(bytes)) return { tipo: 'imagen' };                  // ¿el calendario? Se pregunta (pedirCalendario)
     if (!esZip(bytes)) {   // texto: ¿el contenido de una de las páginas sueltas (su .html o el retos.js)?
       let texto = null;
       try { texto = bytes.length <= 2000000 ? new TextDecoder('utf-8', { fatal: true }).decode(bytes) : null; } catch (e) { texto = null; }
@@ -526,6 +527,7 @@
     else if (r.tipo === 'tabla') pedirTabla(r);
     else if (r.tipo === 'libro') pedirLibro(r);
     else if (r.tipo === 'extra') pedirExtra(r);
+    else if (r.tipo === 'imagen') await pedirCalendario(bytes);
     else await ofrecerGuardar(r.tipo === 'error' ? `No he podido reconocerlo: ${r.motivo}` : r.motivo ? `No es un archivo que la mesa publique. ${r.motivo}` : 'No es un archivo que la mesa publique: no es un Excel de campeonato ni del ranking, ni una Hoja de resumen, ni lo que sale de Access, ni el PDF «Clasificación Partida».');
   }
   function cancelarSubida() {
@@ -903,7 +905,7 @@
     pedirFormato(r.o, ctx);
   }
   const MAX_LOTE = 16;
-  const TXT_TIPO = { detalle: 'es el Excel de Access con todas las partidas (súbelo solo: ya trae todas)', campeonato: 'es un Excel de campeonato', ranking: 'es el Excel del ranking', columnas: 'parece una clasificación, pero sus columnas no son las que conozco (súbela sola y di dónde está cada dato)', otro: 'no es un archivo que la mesa publique', error: 'no se ha podido leer' };
+  const TXT_TIPO = { imagen: 'es una imagen (súbela sola)', detalle: 'es el Excel de Access con todas las partidas (súbelo solo: ya trae todas)', campeonato: 'es un Excel de campeonato', ranking: 'es el Excel del ranking', columnas: 'parece una clasificación, pero sus columnas no son las que conozco (súbela sola y di dónde está cada dato)', otro: 'no es un archivo que la mesa publique', error: 'no se ha podido leer' };
   const NOMBRE_VARIOS = { access: 'Excel de Access', pdf: 'PDF', hoja: 'Hoja de resumen' };
   function bloquearLote(razones) {
     Object.assign(E, { modo: null, lote: null, items: null, fmt: null });
@@ -2509,7 +2511,7 @@
   function pedirExtra(r) {
     E.modo = 'extra';
     const X = window.Extras;
-    const sel = el('select', { id: 'extra-pagina' }, Object.entries(X.PAGINAS).map(([v, t]) => el('option', { value: v, selected: v === r.pagina }, t)));
+    const sel = el('select', { id: 'extra-pagina' }, Object.entries(X.PAGINAS).filter(([v]) => v !== 'calendario').map(([v, t]) => el('option', { value: v, selected: v === r.pagina }, t)));
     const estado = el('p', { id: 'extra-estado', class: 'nota sep-10', 'aria-live': 'polite' });
     const subir = el('button', { type: 'button', class: 'boton', id: 'extra-subir', disabled: true }, 'Cifrar y subir');
     const salida = { pre: el('pre', { class: 'registro', id: 'registro-extra', hidden: true }), acc: el('div', { class: 'acciones', id: 'reintento-extra', hidden: true }) };
@@ -2534,6 +2536,30 @@
       el('label', { for: 'extra-pagina', class: 'etiqueta-campo' }, 'Página'), sel, estado,
       el('div', { class: 'acciones' }, subir, el('button', { type: 'button', class: 'boton sec', onclick: cancelarSubida }, 'Cancelar')), salida.pre, salida.acc);
     revisarExtra();
+  }
+
+  // El calendario de España: una imagen con datos de personas. Se cifra en el navegador y sube a datos/extra-calendario.json; nunca en claro ni con copia en programas-domino.
+  async function pedirCalendario(bytes) {
+    E.modo = 'extra';
+    const estado = el('p', { id: 'calendario-estado', class: 'nota sep-10', 'aria-live': 'polite' });
+    const subir = el('button', { type: 'button', class: 'boton', id: 'calendario-subir', disabled: true }, 'Sí, cifrar y subir');
+    const otra = el('button', { type: 'button', class: 'boton sec', id: 'calendario-no', onclick: () => { E.tipo = 'otro'; ofrecerGuardar('No es un archivo que la mesa publique.'); } }, 'No es el calendario');
+    const salida = { pre: el('pre', { class: 'registro', id: 'registro-extra', hidden: true }), acc: el('div', { class: 'acciones', id: 'reintento-extra', hidden: true }) };
+    const decir = (t, mal) => { estado.className = 'nota sep-10' + (mal ? ' caja' : ''); estado.textContent = t; };
+    let plan = null;
+    subir.addEventListener('click', async () => {
+      if (!plan) return;
+      const p = plan; plan = null; subir.disabled = true; otra.disabled = true;
+      await correr(p.pasos, salida, 'Calendario subido y cifrado. Se verá en la web en uno o dos minutos.');
+    });
+    poner($('#lectura'), el('p', { class: 'nota' }, 'Es una imagen. ¿Es el calendario de España?'), estado,
+      el('div', { class: 'acciones' }, subir, otra, el('button', { type: 'button', class: 'boton sec', onclick: cancelarSubida }, 'Cancelar')), salida.pre, salida.acc);
+    const d = window.Extras.deImagen(bytes);
+    if (d.datos) { try { (await createImageBitmap(new Blob([bytes]))).close(); } catch (e) { d.problemas = ['La imagen está dañada: no se puede abrir.']; } }
+    if (d.problemas.length) { decir('No se puede subir como calendario. ' + d.problemas.join(' '), true); return; }
+    try { plan = M.planExtra('calendario', d.datos); } catch (e) { decir(e.message, true); return; }
+    decir('Si lo es, se cifra con la contraseña de la web y sustituye al calendario que hubiera.');
+    subir.disabled = false;
   }
 
   document.addEventListener('DOMContentLoaded', () => {

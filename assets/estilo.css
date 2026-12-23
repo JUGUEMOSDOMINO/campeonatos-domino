@@ -738,6 +738,8 @@ mark { background: var(--oro); color: var(--medalla-texto); font-weight: 800; bo
 /* VISOR DE CALENDARIO 2027 */
 .visor-calendario { margin: 18px 0; text-align: center; }
 .visor-calendario img { max-width: 100%; height: auto; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.15); }
+.visor-calendario.ampliado { overflow: auto; text-align: left; }
+.visor-calendario.ampliado img { max-width: none; min-width: 200%; }
 .acciones-calendario { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 16px 0 24px; }
 
 /* BOTÓN + VER LIBRO MÁS ALTO Y CON LETRA MÁS GRANDE */

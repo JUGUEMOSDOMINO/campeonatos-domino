@@ -5,7 +5,8 @@
    Lo usan la web (al pintar) y la mesa (publicar.html: valida, cifra en el navegador y sube; nunca en claro). */
 (function (raiz) {
   'use strict';
-  const PAGINAS = { retos: 'Ejemplos y jugadas del libro (retos.html)', 'ejemplos-libro': 'Casos prácticos de la normativa (ejemplos-libro.html)', 'federacion-jaume-i': 'Federación y clubes (federacion-jaume-i.html)' };
+  const PAGINAS = { retos: 'Ejemplos y jugadas del libro (retos.html)', 'ejemplos-libro': 'Casos prácticos de la normativa (ejemplos-libro.html)', 'federacion-jaume-i': 'Federación y clubes (federacion-jaume-i.html)', calendario: 'Calendario Dominó España (calendario-domino-españa-2027.html)' };
+  const DE_TEXTO = Object.keys(PAGINAS).filter((p) => p !== 'calendario'); // las que se suben como texto; el calendario es una imagen
   const ruta = (p) => `extra-${p}.json`;
   const MAX_TEXTO = 2000000;
 
@@ -178,12 +179,12 @@
     if (/\banexos\s*=\s*\[/.test(texto)) return 'retos';
     try { const j = JSON.parse(texto); if (j && Array.isArray(j.anexos)) return 'retos'; } catch (e) { /* no es JSON */ }
     if (!/<(!doctype|html|body)\b/i.test(texto)) return null;
-    for (const p of Object.keys(PAGINAS)) if (new RegExp(`assets/${p}\\.(css|js)\\b`).test(texto)) return p;
+    for (const p of DE_TEXTO) if (new RegExp(`assets/${p}\\.(css|js)\\b`).test(texto)) return p;
     return null;
   }
   /* Archivo elegido → { datos (listo para cifrar), problemas: [texto], resumen: texto }. Si hay problemas, no se sube nada. */
   function deArchivo(pagina, texto, doc) {
-    if (!PAGINAS[pagina]) return { datos: null, problemas: ['Elige para qué página es.'] };
+    if (!DE_TEXTO.includes(pagina)) return { datos: null, problemas: ['Elige para qué página es.'] };
     if (typeof texto !== 'string' || !texto.trim()) return { datos: null, problemas: ['El archivo está vacío.'] };
     if (texto.length > MAX_TEXTO) return { datos: null, problemas: [`El archivo es demasiado grande (más de ${MAX_TEXTO / 1000000} MB).`] };
     if (pagina === 'retos') {
@@ -203,15 +204,33 @@
     return { datos: { tipo: 'extra', pagina, html }, problemas: [], resumen: `una página con ${letras.split(' ').length} palabras.` };
   }
 
+  /* ---------- el calendario: una imagen JPG o PNG, entera, como data: ---------- */
+  const MAX_IMAGEN = 3 * 1024 * 1024;
+  const CALENDARIO = /^<img src="(data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2})" alt="[^"<>]*">$/;
+  // 'jpeg' | 'png' | null, por los primeros bytes (no por el nombre).
+  const tipoImagen = (u) => (u[0] === 0xff && u[1] === 0xd8 && u[2] === 0xff ? 'jpeg' : [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => u[i] === b) ? 'png' : null);
+  /* Bytes de la imagen → { datos (listo para cifrar), problemas }. Una imagen cortada no lleva su marca de final; que además se vea lo comprueba la mesa. */
+  function deImagen(u) {
+    const tipo = tipoImagen(u);
+    if (!tipo) return { datos: null, problemas: ['No es una imagen JPG ni PNG.'] };
+    if (u.length > MAX_IMAGEN) return { datos: null, problemas: [`La imagen pesa ${(u.length / 1048576).toFixed(1).replace('.', ',')} MB y el máximo son ${MAX_IMAGEN / 1048576} MB. Guárdala más pequeña o con menos calidad y vuelve a elegirla.`] };
+    let bin = '';
+    for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    const cola = bin.slice(-4096);
+    if (!cola.includes(tipo === 'jpeg' ? '\xff\xd9' : 'IEND')) return { datos: null, problemas: ['La imagen está dañada o cortada. Vuelve a guardarla y elígela otra vez.'] };
+    return { datos: { tipo: 'extra', pagina: 'calendario', html: `<img src="data:image/${tipo};base64,${btoa(bin)}" alt="Calendario Dominó España 2027">` }, problemas: [] };
+  }
+
   /* ---------- lo que pinta la web ---------- */
-  /* Datos descifrados → lo que se pinta: { fragmento } (ejemplos-libro, federacion-jaume-i) o { anexos } (retos), o null si no valen (entonces: «se está preparando»). */
+  /* Datos descifrados → lo que se pinta: { fragmento } (ejemplos-libro, federacion-jaume-i), { anexos } (retos) o { imagen } (calendario), o null si no valen (entonces: «se está preparando»). */
   function paraPintar(datos, pagina, doc) {
     if (!datos || datos.tipo !== 'extra' || datos.pagina !== pagina || !PAGINAS[pagina]) return null;
     if (pagina === 'retos') { const r = validarAnexos(datos.anexos, doc); return r.anexos ? { anexos: r.anexos } : null; }
+    if (pagina === 'calendario') { const m = typeof datos.html === 'string' && CALENDARIO.exec(datos.html); return m ? { imagen: m[1] } : null; } // solo esa imagen, nada más
     if (typeof datos.html !== 'string' || datos.html.length > MAX_TEXTO) return null;
     return { fragmento: limpiar(datos.html, doc).fragmento };
   }
 
-  const Extras = { PAGINAS, ruta, reconocer, limpiar, aTexto, pintar, validarAnexos, literalAJson, leerAnexos, deArchivo, paraPintar };
+  const Extras = { PAGINAS, tipoImagen, deImagen, ruta, reconocer, limpiar, aTexto, pintar, validarAnexos, literalAJson, leerAnexos, deArchivo, paraPintar };
   if (typeof module !== 'undefined' && module.exports) module.exports = Extras; else raiz.Extras = Extras;
 })(typeof window !== 'undefined' ? window : globalThis);

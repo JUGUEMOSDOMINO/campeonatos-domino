@@ -11,7 +11,7 @@ Cualquiera puede descargar cualquier archivo y todo su historial, sin contraseñ
 - Excel ni hojas de cálculo: `.xlsx`, `.xlsm`, `.xls`, `.ods`, `.csv`.
 - Documentos con datos de jugadores: Word, PDF sin cifrar, fotos de actas, capturas de pantalla.
 - Licencias federativas, teléfonos, correos, DNI ni direcciones de personas.
-  - **Excepciones:** las licencias del Ranking FVD pueden ir dentro del JSON cifrado de tipo «ranking» que genera `publicar.html`. En los campeonatos (SP, parejas, individual): desde el 08/12, `j1_licencia` y `j2_licencia` van dentro del JSON cifrado de cada campeonato (y en los borradores del repositorio privado); nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. El teléfono sigue prohibido en todo.
+  - **Excepciones:** las licencias del Ranking FVD pueden ir dentro del JSON cifrado de tipo «ranking» que genera `publicar.html`. En los campeonatos (SP, parejas, individual): desde el 08/12, `j1_licencia` y `j2_licencia` van dentro del JSON cifrado de cada campeonato (y en los borradores del repositorio privado); nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. El teléfono sigue prohibido en todo, con una sola excepción (decisión de Jeel, 23/12): la imagen del calendario de España, que va siempre cifrada en `datos/extra-calendario.json` y se sube desde «Subir archivo» de `publicar.html`. En claro, nunca.
 - Contraseñas, tokens o claves (la contraseña de la web tampoco, ni en un comentario).
 - Archivos en `datos/` que no estén cifrados (salvo `datos/clave.json` y `.gitkeep`).
 
