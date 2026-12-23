@@ -19,8 +19,11 @@
   const tp = (t) => TIPOS[t] || TIPOS.parejas;
 
   /* ---------- paso 1: token ---------- */
+  // El recuadro de un apartado plegado y, si hay que actuar, abrirlo (assets/plegables.js).
+  const apartado = (id, texto, abrir) => window.Plegables.apartado(id, texto, abrir);
   function pintarToken(msg, malo) {
     const t = M.token.obtener();
+    apartado('plegar-token', t ? 'conectado' : 'falta el token', !t || !!malo);
     if (t) {
       poner($('#token-estado'),
         el('p', null, 'Hay un token guardado en este navegador.'),
@@ -87,10 +90,11 @@
   const btn = (txt, fn, principal) => el('button', { type: 'button', class: principal ? 'boton' : 'boton sec', onclick: fn }, txt);
   const salidaClave = () => ({ pre: $('#registro-clave'), acc: $('#reintento-clave') });
   async function pintarClave() {
-    const caja = $('#clave-estado');
-    if (!M.token.obtener()) { poner(caja, el('p', { class: 'nota' }, 'Pega primero el token en el paso 1.')); return; }
+    const caja = $('#clave-estado'), situacion = (texto, abrir) => apartado('plegar-clave', texto, abrir);
+    if (!M.token.obtener()) { situacion('falta el token'); poner(caja, el('p', { class: 'nota' }, 'Pega primero el token en el paso 1.')); return; }
     let st;
-    try { st = await M.estadoClave(); } catch (e) { if (!siCaduco(e)) poner(caja, el('p', { class: 'nota caja' }, e.message)); return; }
+    try { st = await M.estadoClave(); } catch (e) { situacion('no se pudo comprobar', true); if (!siCaduco(e)) poner(caja, el('p', { class: 'nota caja' }, e.message)); return; }
+    situacion(st.pendiente ? 'cambio a medias' : !st.hay ? 'sin contraseña' : !st.abierta ? 'falta escribirla' : 'guardada', !!(st.pendiente || !st.hay || !st.abierta));
     if (st.pendiente) {
       poner(caja, el('p', { class: 'nota caja' }, 'Hay un cambio de contraseña a medias: parte de la web ya está cifrada con la contraseña nueva y parte con la de antes. Termínalo antes de hacer nada más.'),
         el('div', { class: 'acciones' }, btn('Terminar el cambio', terminarCambio, true)));
@@ -232,6 +236,7 @@
     E.indices = { web: null, borr: null };
     let res;
     try { res = { web: await cargarRepo('web'), borr: await cargarRepo('borr') }; } catch (e) { if (!siCaduco(e)) { poner($('#estado-mesa'), e.message); } return; }
+    if (res.web.estado !== 'ok') apartado('plegar-token', res.web.estado === 'sinAcceso' ? 'sin acceso' : 'no se pudo cargar', true);
     pintarLista('web', res.web); pintarLista('borr', res.borr);
     pintarRestos(res); pintarEnvios();
     if (res.web.estado === 'ok' && res.web.enClaro && !res.web.soloLectura && M.claveJson && M.claveAbierta && !M.pendiente && !E.cifradoSolo) await cifrarSolo();

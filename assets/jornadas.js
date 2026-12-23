@@ -185,15 +185,18 @@
   }
   // «Escribir el mío» a medias: se vuelve a montar en su mesa con lo que había escrito.
   const CAMPOS = '#mio-partidas, #mio-izq, #mio-dcha';
+  let enEspera = null;   // si su mesa no está a la vista (fallo de red, filtro), se guarda hasta que vuelva
   function guardarFormulario() {
     const form = $('#mesas-lista .mio-form');
-    if (!form) return null;
+    if (!form) return enEspera;
     return { k: form.closest('.mesa-card').k, valores: [...form.querySelectorAll(CAMPOS)].map((x) => x.value), foco: form.contains(raiz.document.activeElement) ? raiz.document.activeElement.id : '' };
   }
   function reponerFormulario(antes) {
+    enEspera = antes;
     if (!antes || soloLectura) return;
     const card = [...raiz.document.querySelectorAll('#mesas-lista .mesa-card')].find((a) => a.k === antes.k);
     if (!card) return;
+    enEspera = null;
     card.querySelector('details').open = true;
     formularioMio(filas.find((f) => clave(f) === card.dataset.mesa));
     [...card.querySelectorAll(CAMPOS)].forEach((x, i) => { x.value = antes.valores[i]; });

@@ -942,4 +942,7 @@ header.portada {
 .plegable > summary h2 { display: flex; align-items: center; margin: 0; font-size: 1.1rem; }
 .plegable > summary .cat-n:empty { display: none; }
 .plegable[open] > summary { margin-bottom: 10px; }
+.paso .plegable + p { margin-top: 10px; }
+#ayuda-subir { max-width: 760px; margin: 0 0 14px; }
+#ayuda-subir > summary .cat-nombre { display: flex; align-items: center; }
 @media (max-width: 480px) { .plegable > summary .cat-n { min-width: 0; max-width: 40%; padding: 8px; } .plegable > summary .cat-nombre { padding: 10px; font-size: 1.02rem; } }

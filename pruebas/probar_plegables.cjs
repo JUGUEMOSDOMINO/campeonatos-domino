@@ -4,6 +4,7 @@
 const assert = require('assert');
 const { chromium } = require('playwright');
 const Z = require('./panel_comun.cjs');
+const { instalar, sembrar, recordarWeb, TOKEN } = require('./api_simulada.cjs');
 const { T, W, personas, abrir, elegir, actualJornada, personasJornada, docJornada, enviar } = Z;
 let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
 const X = 'J|2-1|640-590', Y = 'J|2-0|600-410';
@@ -83,6 +84,10 @@ const tocable = async (pg, sel) => assert((await pg.$eval(sel, (s) => s.getBound
     await pg.waitForFunction(() => !document.querySelector('#jornada-leer').disabled);
     assert.deepStrictEqual(await pg.evaluate(() => ['#mio-partidas', '#mio-izq', '#mio-dcha'].map((s) => (document.querySelector(s) || {}).value)), ['2-1', '640', '59']);
     assert(Math.abs((await pg.evaluate(() => window.scrollY)) - antes) <= 2, 'la pantalla no se mueve');
+    // una lectura que falla vacía la lista: lo escrito vuelve con la siguiente que va bien
+    w.caido = 'abortar'; await pg.click('#jornada-leer'); await pg.waitForFunction(() => !document.querySelector('.mesa-card'));
+    w.caido = false; await pg.selectOption('#jornada-num', '2'); await pg.waitForSelector('#jornada-estado:has-text("anterior")'); await pg.waitForFunction(() => !document.querySelector('#jornada-num').disabled); await pg.selectOption('#jornada-num', '3'); await pg.waitForSelector('.mio-form');
+    assert.strictEqual(await pg.inputValue('#mio-izq'), '640', 'tras un fallo de red, lo escrito sigue');
     await pg.fill('#mio-dcha', '590'); await pg.click('#mio-guardar'); await pg.click('#confirmar-si');
     await pg.waitForFunction(() => /escrita a mano/.test(document.querySelector('.mesa-card[data-mesa="A|2"] summary').textContent));
     assert.strictEqual(await pg.locator('.mio-form').count(), 0, 'ya guardado: el formulario se va');
@@ -111,6 +116,68 @@ const tocable = async (pg, sel) => assert((await pg.$eval(sel, (s) => s.getBound
     await sinCortes(p2, 'envíos, todo abierto');
     bien('#paso-cierre abre su apartado; a 320 px nada se corta, en claro y en oscuro');
     await r2.cerrar();
+  }
+
+  /* ============ publicar.html ============ */
+  const panel = async ({ token = true, acceso } = {}) => {
+    const ctx = await b.newContext({ viewport: { width: 1000, height: 900 } });
+    const api = await instalar(ctx, { acceso, plegado: true });
+    api.ponerCifrado('datos/indice.json', JSON.stringify({ version: '1.0', publicado: '2026-01-01T00:00:00Z', torneos: [] }) + '\n'); sembrar(api, 'web', 'sp-ejemplo');
+    api.poner('prog', 'entregables/DESCARGAS.md', '## Manuales y guías\n\n| Archivo | Para qué sirve | Fecha |\n|---|---|---|\n| `guia.pdf` | Guía inventada | 2026-12-01 |\n');
+    api.poner('prog', 'entregables/guia.pdf', 'x');
+    await recordarWeb(ctx);
+    if (token) await ctx.addInitScript((t) => localStorage.setItem('tumesa.token', t), TOKEN);
+    const pg = await ctx.newPage(), errores = [];
+    pg.on('pageerror', (e) => errores.push(e.message)); pg.on('console', (m) => /Content Security Policy|Refused to/i.test(m.text()) && errores.push(m.text()));
+    await pg.goto(Z.base + '/publicar.html');
+    return { pg, cerrar: async () => { assert.deepStrictEqual(errores, []); await ctx.close(); } };
+  };
+  const recuento = (pg, id) => texto(pg, `#${id} > summary .cat-n`);
+  {
+    const { pg, cerrar } = await panel({ token: false });
+    await pg.waitForSelector('#token');
+    assert.strictEqual(await abierto(pg, '#plegar-token'), true, 'sin token: el paso 1 abierto');
+    assert.strictEqual(await recuento(pg, 'plegar-token'), 'falta el token');
+    await cerrar();
+    bien('publicar sin token: «1. Conexión · falta el token», abierto');
+  }
+  {
+    const { pg, cerrar } = await panel();
+    await pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await pg.waitForSelector('#archivos-lista li.archivo', { state: 'attached' });
+    await pg.waitForSelector('#envios-campeonato', { state: 'attached' });
+    assert.strictEqual(await recuento(pg, 'plegar-token'), 'conectado');
+    assert.strictEqual(await recuento(pg, 'plegar-clave'), 'guardada');
+    assert.strictEqual(await recuento(pg, 'plegar-archivos'), '1 archivo');
+    for (const id of ['ayuda-subir', 'plegar-token', 'plegar-clave', 'plegar-archivos', 'plegar-nombres', 'plegar-envios']) { assert.strictEqual(await abierto(pg, '#' + id), false, id + ' plegado'); await tocable(pg, `#${id} > summary`); }
+    assert.strictEqual(await pg.locator('#paso-torneos > details.plegable, #paso-excel details, #paso-revision details.plegable, #paso-publicar details.plegable').count(), 0, '3, 4, 7 y 8 no se pliegan');
+    assert(await pg.isVisible('#aviso-tokens') && await pg.isVisible('#envios-enlace') && await pg.isVisible('#archivo'), 'el aviso de los tokens, el enlace al panel y «Subir archivo» a la vista');
+    bien('publicar: ayuda y apartados 1, 2, 5, 6 y 9 plegados con su situación; 3, 4, 7 y 8 sin plegar; el aviso de los tokens y el enlace al panel a la vista');
+    await sinCortes(pg, 'publicar, plegado');
+
+    await pg.click('#plegar-archivos > summary'); await pg.click('#archivos-actualizar'); await pg.waitForFunction(() => !document.body.dataset.espera);
+    await pg.click('#plegar-nombres > summary'); await pg.fill('#persona-buscar', 'Ana'); await pg.click('#actualizar'); await pg.waitForFunction(() => !document.body.dataset.espera);
+    assert.deepStrictEqual([await abierto(pg, '#plegar-archivos'), await abierto(pg, '#plegar-nombres'), await pg.inputValue('#persona-buscar')], [true, true, 'Ana'], 'actualizar no cierra ni borra');
+    bien('actualizar las listas no cierra lo que se había abierto ni borra lo escrito');
+
+    await pg.click('#plegar-nombres > summary');
+    const antes = await pg.$$eval('main details', (l) => l.map((d) => d.open));
+    await pg.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    assert((await pg.$$eval('main details', (l) => l.map((d) => d.open))).every(Boolean), 'al imprimir sale todo');
+    await pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    assert.deepStrictEqual(await pg.$$eval('main details', (l) => l.map((d) => d.open)), antes, 'después vuelve como estaba');
+    await pg.evaluate(() => { location.hash = '#paso-envios'; });
+    await pg.waitForFunction(() => document.querySelector('#plegar-envios').open);
+    await pg.evaluate(() => document.querySelectorAll('main details').forEach((d) => { d.open = true; }));
+    await sinCortes(pg, 'publicar, abierto');
+    bien('al imprimir sale todo y luego vuelve; #paso-envios abre su apartado; a 320 px nada se corta, en claro y en oscuro');
+    await cerrar();
+  }
+  {
+    const { pg, cerrar } = await panel({ acceso: { prog: false } });
+    await pg.waitForFunction(() => document.querySelector('#plegar-archivos').open);
+    assert.strictEqual(await recuento(pg, 'plegar-archivos'), 'no se pudo cargar');
+    await cerrar();
+    bien('si la lista de archivos falla, el apartado 5 se abre solo y lo dice en el título');
   }
 
   await b.close();

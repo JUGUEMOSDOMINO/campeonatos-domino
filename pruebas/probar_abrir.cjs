@@ -18,7 +18,7 @@ const RUTA = 'datos/sp-ejemplo/envios.json';
   await pg.goto(base + '/publicar.html'); await pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' });
   await pg.waitForFunction(() => !document.body.dataset.espera, null, { timeout: 60000 });
 
-  assert.deepStrictEqual(await pg.$$eval('section.paso > h2', (l) => l.map((x) => x.textContent).slice(-1)), ['9. Envíos de los jugadores'], 'es el paso 9');
+  assert.deepStrictEqual(await pg.$$eval('section.paso h2', (l) => l.map((x) => x.textContent).slice(-1)), ['9. Envíos de los jugadores'], 'es el paso 9');
   await pg.waitForSelector('#envios-campeonato option[value="sp-ejemplo"]', { state: 'attached' });
   assert.deepStrictEqual(await pg.$$eval('#envios-campeonato option', (o) => o.map((x) => x.value).filter(Boolean)).then((l) => l.sort()), ['sp-ejemplo', 'sp-ejemplo-anterior', 'parejas-ejemplo-2026-11-14'].filter((x) => api.json('web', 'datos/indice.json').torneos.some((y) => y.id === x)).sort(), 'los sp y las parejas en juego');
   assert.strictEqual(await pg.locator('#envios-enlace[href="envios.html"]').count(), 1, 'enlace a envios.html');

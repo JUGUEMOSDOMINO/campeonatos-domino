@@ -33,6 +33,8 @@ function sembrar(api, clave, id, op = {}) {
 }
 
 async function instalar(ctx, opciones = {}) {
+  // Los apartados desplegables arrancan abiertos para mirar lo de dentro; { plegado: true } los deja como salen (probar_plegables.cjs).
+  if (!opciones.plegado) await ctx.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { for (const d of document.querySelectorAll('details.plegable')) d.open = true; }));
   const api = {
     repos: { web: new Map(), borr: new Map(), prog: new Map() },
     puts: [], putsProg: [], dels: [], reqs: [], log: [], logProg: [], violaciones: [], // log: 'PUT clave ruta' / 'DELETE clave ruta' en orden; violaciones: veces que la web pública apuntó a archivos que no existían
