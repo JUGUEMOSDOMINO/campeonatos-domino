@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
 <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
 <link rel="stylesheet" href="assets/estilo.css?v=20261208a">
-<link rel="stylesheet" href="assets/panel.css?v=20261214c">
+<link rel="stylesheet" href="assets/panel.css?v=20261223a">
 <script src="assets/cifra.js?v=20261205h" defer></script>
 <script src="assets/codigos.js?v=20261207a" defer></script>
 <script src="assets/persona.js?v=20261205i" defer></script>
@@ -23,11 +23,11 @@
 <script src="assets/buzon.js?v=20261215c" defer></script>
 <script src="assets/reparto.js?v=20261214a" defer></script>
 <script src="assets/huella.js?v=20261215d" defer></script>
-<script src="assets/revision.js?v=20261215b" defer></script>
+<script src="assets/revision.js?v=20261223a" defer></script>
 <script src="assets/mesa.js?v=20261207b" defer></script>
 <script src="assets/web.js?v=20261214d" defer></script>
 <script src="assets/panel.js?v=20261215e" defer></script>
-<script src="assets/jornadas.js?v=20261215c" defer></script>
+<script src="assets/jornadas.js?v=20261223a" defer></script>
 </head>
 <body data-pagina="panel">
 <header class="barra"><div class="barra-in">
@@ -87,8 +87,9 @@
     <h2 id="t-excel">5. Resultados para el Excel</h2>
     <p id="excel-intro"></p>
     <p id="excel-vacio" class="nota"></p>
+    <p id="excel-aviso" class="nota" hidden>Esta tabla es para comprobar. Si la pegas entera encima de lo que ya tecleaste, saldrán mesas repetidas o perderás correcciones.</p>
     <pre id="excel-bloque" class="excel-bloque"></pre>
-    <div class="acciones"><button type="button" class="boton" id="excel-copiar">Copiar las líneas</button></div>
+    <div class="acciones"><button type="button" class="boton" id="excel-copiar">Copiar las líneas</button><button type="button" class="boton sec" id="excel-todas" hidden>Ver todas, incluidas las ya publicadas</button></div>
     <div id="excel-notas"></div>
   </section>
   <section class="paso" id="paso-cierre" aria-labelledby="t-cierre" hidden>

@@ -382,6 +382,34 @@ const texto = (loc) => loc.innerText().then((x) => x.replace(/\s+/g, ' ').trim()
   }
   bien('delegación: dos envíos iguales de la misma pareja con «delegado» coinciden con un aviso visible (confirmarlo con ellos) y no entran en «Aceptar todas»; sin «delegado», solo ha enviado una pareja; a 320 px sin cortes');
 
+  // ---- «Ver todas, incluidas las ya publicadas»: solo lectura, para comprobar ----
+  {
+    const pub = (m, o) => ({ ...m, estado: 'jugada', p_izq: 2, p_dcha: 1, t_izq: 640, t_dcha: 590, ...o });
+    const emp = Z.empJornada(), doc3 = { ...docJornada(3), emparejamientos: [pub(emp[0]), emp[1], emp[2], emp[3]] };   // mesa 1 publicada con 2-1; mesa 2 pendiente; mesa 3 publicada sin envíos
+    const w9 = W.crear(), r9 = await abrir(b, { w: w9, ...opciones(), jornadas: { 1: docJornada(1), 2: docJornada(2), 3: doc3 } }), p9 = r9.pg;
+    await enviar(w9, { mesaN: '1', persona: P(1, 1), res: Y, estado: 'aceptado' }); await enviar(w9, { mesaN: '1', persona: P(2, 2), res: Y, estado: 'aceptado' });
+    await elegir(p9); await p9.waitForSelector('.mesa-card[data-mesa="A|1"]:has-text("Aceptada")');
+    const bloque = () => p9.locator('#excel-bloque').textContent(), siempre = await bloque(), peticiones = w9.peticiones.length;
+    assert.strictEqual(siempre, '1\t2\t0\t600\t410\t1\n', 'la tabla de siempre, sin cambios');
+    assert(await p9.isHidden('#excel-aviso'));
+    await p9.getByRole('button', { name: 'Ver todas, incluidas las ya publicadas' }).click();
+    assert.strictEqual(await bloque(), '1\t2\t1\t640\t590\t1\n5\t2\t0\t640\t590\t3\n', 'las publicadas llevan lo publicado');
+    assert.deepStrictEqual(await p9.$$eval('#excel-bloque span', (s) => s.map((x) => x.className)), ['linea-publicada linea-distinta', 'linea-publicada']);
+    const notas = await texto(p9.locator('#excel-notas'));
+    assert(/Ya publicadas en la web: mesa 1 \(grupo A\), mesa 3 \(grupo A\)\./.test(notas), notas);
+    assert(/Mesa 1 \(grupo A\): ya publicada y NO coincide/.test(notas) && /Publicado: «Inventada-Imaginaria gana 2-1 en partidas \(640-590 en tantos\)»/.test(notas) && /En los envíos: «Inventada-Imaginaria gana 2-0 en partidas \(600-410 en tantos\)»/.test(notas), notas);
+    assert(!/Mesa 3 \(grupo A\): ya publicada y NO/.test(notas), notas);
+    assert(/Sin resultado: mesa 2 \(grupo A\)\./.test(notas), notas);
+    assert(/para comprobar/.test(await texto(p9.locator('#excel-aviso'))));
+    await p9.click('#excel-copiar'); assert.strictEqual(await p9.evaluate(() => navigator.clipboard.readText()), await bloque());
+    await sinCortes320(p9, 'vista completa');
+    await p9.getByRole('button', { name: 'Volver a la tabla de siempre' }).click();
+    assert.strictEqual(await bloque(), siempre); assert(await p9.isHidden('#excel-aviso'));
+    assert.deepStrictEqual(w9.peticiones.slice(peticiones).filter((x) => x.metodo !== 'GET'), [], 'solo lectura: nada que no sea GET');
+    await r9.cerrar();
+  }
+  bien('«Ver todas»: las publicadas llevan lo publicado y se distinguen, la que no coincide con los envíos enseña los dos valores, las que no tienen resultado salen por su número, aviso de «solo para comprobar», se vuelve a la de siempre y no sale ninguna petición que no sea GET');
+
   // ---- nada fuera de lo previsto ----
   assert(w.peticiones.every((x) => x.cab.authorization === 'Bearer ' + Z.TOKEN && !x.cab.cookie), 'solo con el token, sin cookies');
   await r.cerrar(); await b.close(); console.log(`\n${ok} comprobaciones bien`);

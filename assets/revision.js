@@ -166,6 +166,45 @@
     return { lineas, texto: lineas.map((l) => l.join('\t')).join('\n') + (lineas.length ? '\n' : ''), noDisputados, sinResultado };
   }
 
-  const API = { MOTIVO, CELDA_PEGAR_PARTIDA, instruccionPartida, leer, planAceptarTodos, planAceptarUno, planDescartar, planEscribirMio, planTerminar, cambiada, ejecutar, bloque };
+  /* «Ver todas»: el bloque con TODAS las mesas, también las ya publicadas, solo para comprobar (no cambia nada). De una publicada va lo que dice la web (`publicados`: { 'grupo|mesa': emparejamiento }),
+     que puede llevar una corrección hecha en el Excel; de las demás, lo mismo que en `bloque`. `distinta`: hay envíos (si hay aceptados, solo esos) o algo escrito a mano que no coincide con lo publicado.
+     Los descartados por la mesa de control no cuentan (assets/juicio.js ya los quita). → { lineas: [{ campos, publicada, distinta }], texto, publicadas, distintas: [{ mesa, publicado, envios: [res], mano }], aparte: [{ mesa, estado }], sinResultado: [mesa] } */
+  function bloqueCompleto(filas, publicados, manuales, vistos, tipo) {
+    const parejas = tipo === 'parejas', lineas = [], publicadas = [], distintas = [], aparte = [], sinResultado = [];
+    const num = (x) => Number.isInteger(x);
+    const difiere = (res, p) => {
+      const l = E().leerResultado(res, tipo);
+      if (!l) return false;
+      if (l.noJugada) return p.estado !== 'nd';
+      return p.estado !== 'jugada' || l.tantos[0] !== p.t_izq || l.tantos[1] !== p.t_dcha || (!parejas && (l.partidas[0] !== p.p_izq || l.partidas[1] !== p.p_dcha));
+    };
+    for (const f of filas) {
+      const m = f.mesa, numero = m.numero != null ? m.numero : m.mesa;
+      if (m.pendiente) {
+        const b = bloque([f], manuales, vistos, tipo);
+        if (b.lineas.length) lineas.push({ campos: b.lineas[0], publicada: false, distinta: false });
+        else if (b.noDisputados.length) aparte.push({ mesa: m, estado: 'no_jugada' });
+        else sinResultado.push(m);
+        continue;
+      }
+      const p = publicados[clave(m)];
+      if (!p) { sinResultado.push(m); continue; }
+      publicadas.push(m);
+      const cs = contados(f).concat(f.juicio ? f.juicio.envios.filter((e) => e.anterior) : []).filter((e) => e.resultado);
+      const aceptados = cs.filter((e) => e.servidor.estado === 'aceptado');
+      const envios = unicos((aceptados.length ? aceptados : cs).map((e) => e.resultado)).filter((r) => difiere(r, p));
+      const mano = manuales && manuales[clave(m)] && difiere(manuales[clave(m)], p) ? manuales[clave(m)] : null;
+      const distinta = !!(envios.length || mano);
+      if (distinta) distintas.push({ mesa: m, publicado: p, envios, mano });
+      const cifras = parejas ? [p.t_izq, p.t_dcha] : [p.p_izq, p.p_dcha, p.t_izq, p.t_dcha];
+      if (p.estado !== 'jugada') aparte.push({ mesa: m, estado: p.estado });
+      else if (!cifras.every(num) || (!parejas && !PAREJA.test(String(m.izq[0])))) sinResultado.push(m);
+      else lineas.push({ campos: parejas ? [numero, ...cifras] : [m.izq[0], ...cifras, numero], publicada: true, distinta });
+    }
+    if (parejas) lineas.sort((a, b) => a.campos[0] - b.campos[0]);
+    return { lineas, texto: lineas.map((l) => l.campos.join('\t')).join('\n') + (lineas.length ? '\n' : ''), publicadas, distintas, aparte, sinResultado };
+  }
+
+  const API = { bloqueCompleto, MOTIVO, CELDA_PEGAR_PARTIDA, instruccionPartida, leer, planAceptarTodos, planAceptarUno, planDescartar, planEscribirMio, planTerminar, cambiada, ejecutar, bloque };
   if (nodo) module.exports = API; else raiz.Revision = API;
 })(typeof window !== 'undefined' ? window : globalThis);
