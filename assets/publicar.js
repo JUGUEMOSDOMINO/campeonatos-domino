@@ -3,7 +3,7 @@
    lo que va a la web. El original que sube el árbitro nunca va a la web: su copia va a programas-domino (privado). Los textos que vienen de un JSON se pintan siempre como texto. */
 (function () {
   'use strict';
-  const { el, poner, instante, TIPOS, ESTADOS } = window.TuMesa;
+  const { el, poner, instante, TIPOS, ESTADOS, conJugadores } = window.TuMesa;
   const C = window.Contrato;
   const P = window.Partidas;
   const M = window.Mesa;
@@ -109,7 +109,7 @@
         abrir.disabled = true; msg.className = 'nota'; msg.textContent = 'Comprobando…';
         const abierta = await Espera.tarea('abrir-clave', 'Comprobando la contraseña…', () => M.abrirClave(campo.value.trim(), recordar.checked));
         if (abierta === undefined) return;
-        if (abierta) { await cargarTorneos(); return; }
+        if (abierta) { await cargarTorneos(); if (esEquipos() && E.json) actualizarBoton(); return; }
         abrir.disabled = false; msg.className = 'nota caja'; msg.textContent = 'Esa contraseña no es la correcta. Revísala y vuelve a probar.';
       }, true);
       campo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') abrir.click(); });
@@ -348,8 +348,16 @@
   };
   const nombreDe = (e) => e.nombre || e.id;
 
+  /* mesa.js no conoce el campeonato por equipos: llama «partidas» a sus jornadas y actualiza los códigos de persona (datos/personas.json), que sus jugadores no tienen.
+     Aquí se cambia el nombre en los rótulos y en los mensajes, y ese paso se quita: un campeonato por equipos no escribe nunca en personas.json. */
+  async function paraEquipos(tipo, hacerPlan) {
+    if (tipo !== 'equipos') return hacerPlan();
+    const enJornadas = (x) => { if (x && x.message) x.message = x.message.replace(/partida/g, 'jornada'); throw x; };
+    const plan = await hacerPlan().catch(enJornadas);
+    return { ...plan, unidad: 'jornada', pasos: plan.pasos.filter((p) => !p.txt.includes('personas.json')).map((p) => ({ txt: p.txt.replace(/partida/g, 'jornada'), fn: () => p.fn().catch(enJornadas) })) };
+  }
   function panelPublicar(e, panel) {
-    conPlan(panel, () => M.planPublicarBorrador(e.id), (plan) => {
+    conPlan(panel, () => paraEquipos(e.tipo, () => M.planPublicarBorrador(e.id)), (plan) => {
       if (!plan.mezcla) {
         confirmar(panel, plan, [
           el('p', null, el('b', null, `Publicar «${nombreDe(e)}» en la web`)),
@@ -379,7 +387,7 @@
     });
   }
   function panelOcultar(e, panel) {
-    conPlan(panel, () => M.planOcultar(e.id), (plan) => {
+    conPlan(panel, () => paraEquipos(e.tipo, () => M.planOcultar(e.id)), (plan) => {
       confirmar(panel, plan, [
         el('p', null, el('b', null, `Ocultar «${nombreDe(e)}»`)),
         el('p', null, `Se copian ${plan.archivos} archivos a campeonatos-borradores, se quita de indice.json y se borran de campeonatos-domino. Deja de verse en la web.`),
@@ -390,7 +398,7 @@
   }
   function panelEliminar(clave, e, panel) {
     const id = e.id;
-    conPlan(panel, () => M.planEliminar(clave, id), (plan) => {
+    conPlan(panel, () => paraEquipos(e.tipo, () => M.planEliminar(clave, id)), (plan) => {
       const campo = el('input', { type: 'text', 'aria-label': 'Escribe el id para confirmar', autocomplete: 'off', placeholder: id });
       const si = el('button', { type: 'button', class: 'boton', disabled: true }, 'Eliminar para siempre');
       campo.addEventListener('input', () => { si.disabled = campo.value !== id; });
@@ -442,7 +450,7 @@
     poner(panel, el('div', { class: 'aviso-accion' },
       el('p', null, el('b', null, 'Editar los datos visibles')),
       el('p', null, 'Cambia el nombre, la temporada y el estado en actual.json y en indice.json, y el puesto en la portada (dentro de los campeonatos con el mismo estado). Las jornadas ya publicadas conservan el nombre que tenían.'),
-      el('p', null, el('b', null, 'Ojo: '), 'la próxima vez que publiques este campeonato desde el Excel, se sobrescriben el nombre, la temporada y el estado con lo que diga la hoja INICIO. Para que el cambio dure, cámbialo también allí. El puesto en la portada se conserva.')),
+      el('p', null, el('b', null, 'Ojo: '), `la próxima vez que publiques este campeonato desde el Excel, se sobrescriben el nombre, la temporada y el estado con lo que diga ${e.tipo === 'equipos' ? 'el Excel' : 'la hoja INICIO'}. Para que el cambio dure, cámbialo también allí. El puesto en la portada se conserva.`)),
     campo('Nombre', nombre, 'ed-nombre'), campo('Temporada', temporada, 'ed-temporada'), campo('Estado', estado, 'ed-estado'), campo('Puesto en la portada (1 es el primero)', orden, 'ed-orden'),
     nota, el('div', { class: 'acciones' }, guardar, cancelar(panel)));
   }
@@ -451,8 +459,8 @@
   const esZip = (u) => u.length > 4 && u[0] === 0x50 && u[1] === 0x4b && u[2] === 3 && u[3] === 4;        // un .xlsx es un zip
   const esPdfBytes = (u) => u.length > 4 && u[0] === 0x25 && u[1] === 0x50 && u[2] === 0x44 && u[3] === 0x46;
   const LEER = { cellFormula: false, cellHTML: false, cellStyles: false, cellNF: false };
-  const CARPETA_COPIA = { campeonato: 'Torneos', hoja: 'Torneos', access: 'Torneos', pdf: 'Torneos', ranking: 'Ranking FVD' };
-  const NOMBRE_TIPO = { campeonato: 'Excel del campeonato', ranking: 'Excel del ranking', hoja: 'Hoja de resumen', access: 'Excel de Access', pdf: 'PDF de la clasificación' };
+  const CARPETA_COPIA = { campeonato: 'Torneos', equipos: 'Torneos', hoja: 'Torneos', access: 'Torneos', pdf: 'Torneos', ranking: 'Ranking FVD' };
+  const NOMBRE_TIPO = { campeonato: 'Excel del campeonato', equipos: 'Excel del campeonato por equipos', ranking: 'Excel del ranking', hoja: 'Hoja de resumen', access: 'Excel de Access', pdf: 'PDF de la clasificación' };
   const refrescarArchivos = () => { if (AR && AR.refrescar) AR.refrescar(); };
 
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
@@ -501,6 +509,7 @@
       }
       const wb = XLSX.read(bytes, { type: 'array', sheets: 'WEB', ...LEER }), ws = wb.Sheets && wb.Sheets.WEB;
       if (!ws) return { tipo: 'otro' };
+      if (window.Equipos.es(ws)) return { tipo: 'equipos', ws, wb };      // antes del tope de filas: su hoja WEB llega a la 633 (assets/equipos.js pone el suyo)
       const rg = XLSX.utils.decode_range(ws['!ref'] || 'A1'), esRanking = RK.es(ws);     // el del ranking tiene una fila por jugador: hasta la 603
       if (rg.e.r + 1 > (esRanking ? RK.FILA_MAX + 5 : MAX_FILAS) || rg.e.c + 1 > MAX_COLUMNAS) return { tipo: 'error', motivo: 'La hoja WEB es mucho más grande de lo normal. ¿Es el Excel del campeonato?' };
       return { tipo: esRanking ? 'ranking' : 'campeonato', ws, wb };
@@ -523,7 +532,7 @@
     try { E.prog = await M.acceso('prog'); } catch (e) { if (siCaduco(e)) return; E.prog = { ok: false }; }
     const r = await reconocer(bytes);
     E.tipo = r.tipo;
-    if (r.tipo === 'campeonato') await revisar(r.ws, r.wb, bytes.buffer);
+    if (r.tipo === 'campeonato' || r.tipo === 'equipos') await revisar(r.ws, r.wb, bytes.buffer);
     else if (r.tipo === 'ranking') await revisarRanking(r.ws);
     else if (r.tipo === 'hoja') await revisarResumen(r.wb);
     else if (r.tipo === 'detalle') await revisarDetalle(r);
@@ -1055,7 +1064,7 @@
   const propuestaDe = (que) => `${que} de «${E.titulo || E.orig.nombre}».`;
 
   // La frase de antes de actuar: qué ha reconocido y qué va a hacer.
-  const QUE = { campeonato: () => `un Excel de campeonato ${({ sp: 'del Súper Prestigio', parejas: 'de parejas', individual: 'individual' })[E.json.torneo.tipo] || ''}`.trim(), ranking: () => 'el Excel del ranking', hoja: () => 'la Hoja de resumen de un organizador',
+  const QUE = { equipos: () => 'un Excel del campeonato por equipos', campeonato: () => `un Excel de campeonato ${({ sp: 'del Súper Prestigio', parejas: 'de parejas', individual: 'individual' })[E.json.torneo.tipo] || ''}`.trim(), ranking: () => 'el Excel del ranking', hoja: () => 'la Hoja de resumen de un organizador',
     access: () => 'el Excel de Access (el que exporta la clasificación)', pdf: () => 'el PDF «Clasificación Partida»' };
   function frase() {
     const c = E.copia, bloque = ['hoja', 'access', 'pdf'].includes(E.tipo), hayCopia = c && !c.motivo && c.categoria;
@@ -1121,14 +1130,18 @@
   const yaPublicada = (k) => publicadas(E.pub, E.json.torneo.id).has(k) || !!E.pub.existentes[k];
   const enWeb = (id) => (((E.indices.web || {}).torneos) || []).some((x) => x.id === id);
   const sinPub0 = { indice: null, actual: null, existentes: {} };
-  const unidad = () => (E.json.torneo.tipo === 'sp' ? 'jornada' : 'partida');
+  const esEquipos = () => E.tipo === 'equipos';
+  // En el SP y en equipos se publica por jornadas; en el resto, por partidas (en equipos, «partida» es una mesa).
+  const porJornadas = (tipo) => tipo === 'sp' || tipo === 'equipos';
+  const unidad = () => (porJornadas(E.json.torneo.tipo) || esEquipos() ? 'jornada' : 'partida');
 
   async function revisar(ws, wb, bytes) {
     try {
-      E.raw = C.leer(ws);
-      E.json = C.construir(E.raw, null);
-      E.partidas = [{ k: E.json.jornada.numero, raw: E.raw, json: E.json }]; E.aviso = null; E.omitidas = [];
-      if (wb && (wb.SheetNames || []).includes('_WEBC') && Number.isInteger(E.json.torneo.n_jornadas)) {
+      const lector = esEquipos() ? window.Equipos : C;      // el campeonato por equipos tiene su propio contrato (2.0)
+      E.raw = lector.leer(ws);
+      E.json = lector.construir(E.raw, null);
+      E.partidas = [{ k: E.json.jornada.numero || 1, raw: E.raw, json: E.json }]; E.aviso = null; E.omitidas = [];
+      if (!esEquipos() && wb && (wb.SheetNames || []).includes('_WEBC') && Number.isInteger(E.json.torneo.n_jornadas)) {
         poner($('#lectura'), el('p', { class: 'nota' }, `Leyendo las demás ${unidad()}s del Excel…`));
         await new Promise((r) => setTimeout(r, 30)); // deja pintar el aviso antes de la lectura, que tarda unos segundos
         try { const r = P.listar(E.raw, P.leerHojas(XLSX, bytes, wb, E.json.torneo.n_jornadas)); E.partidas = r.partidas; E.aviso = r.aviso; E.omitidas = r.omitidas || []; }
@@ -1148,7 +1161,7 @@
       return;
     }
     E.titulo = E.json.torneo.nombre || '';
-    await montarCopia(false, propuestaDe(NOMBRE_TIPO.campeonato));
+    await montarCopia(false, propuestaDe(NOMBRE_TIPO[E.tipo]));
     leido();
     nuevaSeleccion();
     pintarRevision();
@@ -1163,7 +1176,9 @@
   // Las comprobaciones de cada partida contra lo publicado, contando con las otras que se suben a la vez.
   function validar() {
     const id = E.json.torneo.id;
-    for (const p of E.partidas) p.vals = C.validar(p.raw, p.json, { ...E.pub, tambien: [...E.sel].filter((k) => k !== p.k) });
+    for (const p of E.partidas) p.vals = esEquipos()
+      ? window.Equipos.comprobar(p.raw, { indices: [E.indices.web, E.indices.borr], actual: E.pub.actual })
+      : C.validar(p.raw, p.json, { ...E.pub, tambien: [...E.sel].filter((k) => k !== p.k) });
     // avisos del campeonato entero (no de una partida)
     E.avisosTorneo = [];
     if (E.dest === 'borr' && enWeb(id)) E.avisosTorneo.push({ cod: 'M01', gravedad: 'avisa', msg: 'Este campeonato ya está en la web. El borrador es una copia aparte: la web no cambia hasta que lo publiques.' });
@@ -1242,6 +1257,12 @@
   // Pinta la lista y la vista previa de la partida más reciente de las marcadas. No toca el registro de la última subida.
   function repintar(enfocar) {
     validar();
+    if (esEquipos()) {
+      poner($('#revision'), window.EquiposPanel.revision({ json: E.json, raw: E.raw, avisosTorneo: E.avisosTorneo, partida: E.partidas[0], el, cuadro, listaVals, ETIQ }));
+      $('#paso-revision').hidden = false; $('#paso-publicar').hidden = false;
+      actualizarBoton();
+      return;
+    }
     const sel = marcadas(), foco = sel.length ? sel[sel.length - 1] : E.partidas[E.partidas.length - 1];
     const j = foco.json, t = j.torneo, jo = j.jornada;
     const nombreJ = t.tipo === 'sp' ? 'Jornada' : 'Partida';
@@ -1289,7 +1310,7 @@
     const n = sel.length, u = unidad();
     $('#publicar').textContent = (E.dest === 'borr' ? 'Guardar como borrador' : 'Publicar en la web') + (n > 1 ? ` (${n} ${u}s)` : '');
     $('#guardar-solo').hidden = !bloquea;
-    const fc = faltaDeCopia();
+    const fc = faltaDeCopia() || (esEquipos() && E.dest === 'web' && !M.claveAbierta ? 'Falta la contraseña de la web (paso 2): un campeonato por equipos no se publica sin ella.' : '');
     $('#publicar').disabled = !E.dest || !n || bloquea || falta || !!fc;
     $('#pub-nota').textContent = !E.dest ? 'Elige dónde guardarlo.' : !n ? `Marca al menos una ${u}.` : bloquea ? 'Corrige lo que se marca en rojo, guarda el Excel y elígelo otra vez, desmarca esa ' + u + ' o guarda solo el archivo.' : falta ? 'Marca las casillas para poder publicar.' : fc;
   }
@@ -1314,7 +1335,7 @@
   // js: las partidas marcadas, de menor a mayor. Cada una escribe su archivo; actual.json e indice.json se escriben una vez, al final.
   function planExcel(clave, js, esReciente) {
     const id = js[0].torneo.id, nn = (j) => String(j.jornada.numero).padStart(2, '0');
-    const u = js[0].torneo.tipo === 'sp' ? 'jornada' : 'partida';
+    const u = porJornadas(js[0].torneo.tipo) ? 'jornada' : 'partida';
     const msg = `${clave === 'web' ? 'Publicar' : 'Borrador'} ${id}: ${js.length > 1 ? u + 's ' : u + ' '}${js.map((j) => j.jornada.numero).join(', ')}`;
     const rActual = `datos/${id}/actual.json`, ultimo = js[js.length - 1];
     const pasos = js.map((j) => ({ txt: `Escribir jornada_${nn(j)}.json`, fn: () => M.poner(clave, `datos/${id}/jornada_${nn(j)}.json`, C.aTexto(j), msg) }));
@@ -1855,7 +1876,7 @@
   // Torneos publicados de los que el archivo de nombres no tiene anotado ningún jugador (el que se está subiendo no cuenta). Sale del índice y del archivo, ya leídos: no se abre ningún torneo.
   function avisoSinAnotar(datos, wActual) {
     const anotados = new Set([...Object.values(datos.jugadores).flatMap((j) => j.formas), ...datos.no_federados].map((x) => x.w));
-    const k = (((E.indices && E.indices.web) || {}).torneos || []).filter((t) => t && t.tipo !== 'ranking' && M.ID_OK.test(t.id || '') && t.id !== wActual && !anotados.has(t.id)).length;
+    const k = (((E.indices && E.indices.web) || {}).torneos || []).filter((t) => t && conJugadores(t) && M.ID_OK.test(t.id || '') && t.id !== wActual && !anotados.has(t.id)).length;
     return k ? el('p', { class: 'nota caja', id: 'nombres-sin-anotar' }, `${k === 1 ? 'Hay 1 torneo publicado' : `Hay ${k} torneos publicados`} con los nombres sin anotar: aquí puede faltar algún nombre. Se anotan en el apartado 6, con «Revisar nombres de los campeonatos publicados».`) : null;
   }
   function refrescarNombres() {
@@ -1906,7 +1927,7 @@
       for (const t of entradas) {
         const a = await M.leer('web', `datos/${t.id}/actual.json`);
         if (!a) continue;
-        if (t.tipo === 'ranking') rankings.push({ t, actual: a.json }); else torneos.push({ t, actual: a.json, slots: slotsDe(t, a.json) });
+        if (t.tipo === 'ranking') rankings.push({ t, actual: a.json }); else if (conJugadores(t)) torneos.push({ t, actual: a.json, slots: slotsDe(t, a.json) });
       }
       const base = n.nuevo ? NM.aplicar(NM.vacio(), n.ops0) : n.datos;
       E.rev = { torneos, rankings, slots: torneos.flatMap((x) => x.slots), dec: {}, mismos: {}, base, ops0: n.nuevo ? n.ops0 : [] };
