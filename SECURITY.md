@@ -13,11 +13,21 @@ Todo eso va cifrado con la contraseña de la web (ver «La contraseña de la web
 Nunca entran en el repositorio:
 
 - teléfonos, direcciones de correo ni cuentas bancarias (el segundo apellido sí puede ir, en los campeonatos y en `otros_nombres` del ranking, como se explica arriba). Única excepción para los teléfonos (decisión de Jeel, 23/12): los que lleva la imagen del calendario de España, que solo entra cifrada, en `datos/extra-calendario.json`, y solo para la página del calendario. En claro, nunca;
-- números de licencia en claro: desde el 08/12, `j1_licencia` y `j2_licencia` van dentro del JSON cifrado de cada campeonato (y en los borradores del repositorio privado), y las del ranking dentro de su JSON cifrado; nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. El teléfono sigue prohibido en todo, salvo en ese calendario cifrado;
+- números de licencia en claro: desde el 08/12, `j1_licencia` y `j2_licencia` van dentro del JSON cifrado de cada campeonato (y en los borradores del repositorio privado), y las del ranking dentro de su JSON cifrado; nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. El campeonato por equipos lleva además las de todos sus jugadores (ver «Campeonato por equipos»). El teléfono sigue prohibido en todo, salvo en ese calendario cifrado;
 - ningún Excel (el `.gitignore` deja fuera `*.xlsx`, `*.xlsm` y `*.xls`);
 - el token de GitHub.
 
 Dos barreras lo impiden. `publicar.html` lee solo las hojas que se explican en «Qué hojas lee `publicar.html` y adónde va cada dato» (más abajo), en el ordenador de la mesa, y su validación V06 bloquea cualquier nombre con cifras o con arroba y cualquier texto libre que parezca un teléfono. De la Hoja de resumen de un organizador lee todas sus hojas (Campeonato, Grupo A, Grupo B y Sustituciones) en el ordenador de la mesa: a la web sube solo la clasificación (nombre completo, zona, puesto y cifras, sin licencias), y el bloque con licencias para el ranking se copia al portapapeles y no sale de ese ordenador. Del Excel del ranking lee solo su hoja WEB (`assets/ranking.js`, validaciones VR0 a VR6). Además, `pruebas/probar_contrato.cjs` comprueba esas validaciones y `pruebas/probar_licencias.cjs`, que ningún archivo sin cifrar lleva licencias (solo van dentro del JSON cifrado del ranking y de cada campeonato) y que en `datos/` no hay ninguna legible; V21 bloquea cualquier licencia que no sea un número de 1 a 999999 o la forma 99/9999. Si un dato personal llegara a publicarse por error, hay que borrarlo del repositorio y avisar a la persona afectada; el historial de Git conserva las versiones anteriores, así que quitar el archivo no basta.
+
+### Campeonato por equipos
+
+Decisión de Jeel (24/12): el JSON de un campeonato de tipo «equipos» lleva la licencia de cada jugador, en las plantillas, en las mesas y en la clasificación de jugadores. Sale de la hoja `WEB` (versión 2.0) de su Excel; no se lee ninguna otra hoja. Reglas:
+
+- Solo va cifrado a la web, y en claro a `campeonatos-borradores` (privado). Sin la contraseña de la web abierta, la mesa no lo publica.
+- Ninguna pantalla enseña una licencia: ni la web ni la mesa, tampoco en la dirección, el HTML, la consola o los mensajes de error. La web las usa en memoria para saber en qué mesas está cada jugador.
+- Los avisos del Excel (bloque `AVISOS`) se enseñan en la mesa y no se escriben en ningún archivo, ni en los borradores.
+- Sus jugadores no entran en el buscador de la portada, en la ficha del ranking, en la revisión de nombres ni en `datos/personas.json`. Los tipos apartados están en `TIPOS_APARTE` (`assets/web.js`).
+- El identificador no puede llevar el nombre, el apellido ni la licencia de un jugador, porque las carpetas de la web no se cifran (comprobación E03 en `assets/equipos.js`).
 
 ### Qué hojas lee `publicar.html` y adónde va cada dato
 
@@ -38,7 +48,7 @@ Las columnas que no son de ningún papel reconocido (un teléfono, un correo, un
 Adónde va cada dato:
 
 - **Nombres** (nombre y apellidos): a la web y a los borradores, dentro del JSON cifrado de cada campeonato.
-- **Licencias:** solo dentro del JSON cifrado (`j1_licencia` y `j2_licencia`, contrato 1.2; las del ranking, en su JSON cifrado). Nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. Los lectores de tablas y libros aceptan un número de 1 a 999999 o la forma `NN/NNNN` (las de otra provincia o vacías cuentan como no federado); cualquier otra cosa bloquea (V21 y T09).
+- **Licencias:** solo dentro del JSON cifrado (`j1_licencia` y `j2_licencia`, contrato 1.2; las del ranking, en su JSON cifrado; las de equipos, en el suyo, contrato 2.0). Nunca en claro en el repositorio público, ni en índices, ids, nombres de archivo o commits. Los lectores de tablas y libros aceptan un número de 1 a 999999 o la forma `NN/NNNN` (las de otra provincia o vacías cuentan como no federado); cualquier otra cosa bloquea (V21 y T09).
 - **Nombre del torneo, fecha, lugar y organizador:** públicos. Si el archivo no trae el nombre del torneo, se usa el nombre del archivo, salvo que parezca un teléfono, un correo o un número largo: entonces bloquea (D13 en el Excel de Access y T27 en tablas y libros) y hay que escribir el nombre. La validación R09 sigue comprobando que no parezca un teléfono.
 - **Teléfonos, correos, DNI y direcciones:** no se leen de ningún archivo ni se publican. Excepción: la imagen del calendario de España, que la mesa sube entera y cifrada sin leer su texto (ver «Páginas sueltas con contraseña»).
 - **El original (el Excel o el PDF):** nunca va a `campeonatos-domino` ni a `campeonatos-borradores`. Solo se guarda, si la mesa lo deja marcado, una copia en `programas-domino` (`entregables/del_arbitro/<categoría>/`). `pruebas/probar_publicar.cjs` lo comprueba con el Excel de Access con todas las rondas y con la plantilla oficial.
