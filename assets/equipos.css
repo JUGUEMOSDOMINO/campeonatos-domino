@@ -1,0 +1,48 @@
+/* Campeonato por equipos (torneo.html). Los colores y las formas son los de estilo.css. */
+.eq-titulo { font-size: 1.1rem; margin: 20px 0 10px; overflow-wrap: anywhere; }
+.eq-lista { display: grid; gap: 10px; }
+.eq-nombre { display: block; font-weight: 800; overflow-wrap: anywhere; }
+.eq-menor { display: block; font-size: .85rem; color: var(--tinta2); font-weight: 400; }
+.encuentro, .equipo { min-width: 0; background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); overflow-wrap: anywhere; }
+.encuentro > summary, .equipo > summary { cursor: pointer; padding: 12px; min-height: 44px; }
+.encuentro > summary { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.equipo > summary .eq-nombre { display: inline; }
+.encuentro[open] > summary, .equipo[open] > summary { border-bottom: 1px solid var(--linea); }
+.eq-local, .eq-visitante { font-weight: 700; max-width: 100%; }
+.eq-marcador { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.eq-estado { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; font-weight: 700; color: var(--tinta2); }
+.eq-estado.vivo { color: var(--marca); }
+.encuentro > .mesa { margin: 10px 8px; }
+.encuentro > .nota, .equipo > ul, .equipo > h3 { margin: 10px 12px; }
+.equipo > ul { padding-left: 18px; }
+.equipo li, .eq-calendario li { padding: 4px 0; }
+.eq-descansa { margin: 0; padding: 12px; border: 1px dashed var(--linea); border-radius: var(--radio); color: var(--tinta2); overflow-wrap: anywhere; }
+.mesa h4 { margin: 0 0 4px; font-size: .95rem; }
+.eq-nota { margin: 0 0 6px; font-size: .85rem; font-weight: 700; color: var(--tinta2); }
+.mesa .lados { gap: 10px; }
+.mesa .lado { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.eq-quien { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.eq-de { font-size: .75rem; color: var(--tinta2); }
+.lado.gana .eq-jugador { font-weight: 800; }
+.eq-nadie { color: var(--tinta2); font-style: italic; }
+.eq-tantos { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.eq-tantos b { font-size: 1.3rem; }
+.eq-gana { font-size: .65rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
+.eq-cab { display: flex; align-items: center; gap: 10px; }
+.eq-cab .eq-nombre { flex: 1; min-width: 0; }
+.eq-puesto { flex: none; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.eq-puntos { flex: none; text-align: right; font-size: .8rem; }
+.eq-puntos b { display: block; font-size: 1.5rem; }
+.ficha.primero { border-left-color: var(--oro); }
+.eq-criterios ol { margin: 0; padding-left: 22px; color: var(--tinta2); font-size: .9rem; }
+.eq-jugadores { list-style: none; margin: 0; padding: 0; background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); }
+.eq-jugadores li { display: flex; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--linea); }
+.eq-jugadores li:last-child { border-bottom: 0; }
+.eq-jugadores li > div { min-width: 0; overflow-wrap: anywhere; }
+.eq-jugadores .eq-puesto { min-width: 2.6rem; }
+.eq-calendario { margin-bottom: 10px; }
+.eq-calendario h3 { margin: 0 0 4px; font-size: .95rem; }
+.eq-calendario ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+.eq-buscar { display: grid; gap: 6px; margin: 0 0 14px; }
+.eq-buscar label { font-weight: 700; }
+.eq-buscar input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 48px; font: inherit; padding: 8px 12px; border: 1.5px solid var(--tinta); border-radius: var(--radio); background: var(--papel); color: var(--tinta); }

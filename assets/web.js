@@ -290,6 +290,7 @@ lista.after(bannerCal, btnLibro, libro);
         el('span', { class: 'puesto' }, [`Puesto ${f.puesto}`, typeof f.total === 'number' ? `${f.total} puntos` : null].filter(Boolean).join(' · '))))];
   // El índice de personas de todos los campeonatos y del ranking, y su tarjeta: lo usan la portada y, cuando alguien no está en el torneo abierto, torneo.html.
   function crearBuscadorGlobal(torneos, rankings) {
+    torneos = torneos.filter(conJugadores);
     let cargado = null; // promesa con los actual.json
     const cargar = () => cargado || (cargado = Promise.all(torneos.map((t) =>
       leer(`${BASE}/${t.id}/actual.json`, true).catch(() => null))).then((x) => x.filter(Boolean)));
@@ -427,7 +428,9 @@ lista.after(bannerCal, btnLibro, libro);
   const enviosAbiertos = {};
   const hayEnvios = (id) => (enviosAbiertos[id] = enviosAbiertos[id] || (BORRADOR ? Promise.resolve(false) : fetch(`${BASE}/${id}/envios.json`, { method: 'HEAD', cache: 'no-cache' }).then((r) => r.ok, () => false)));   // un borrador no pide nada a la web pública
   // Las pestañas con algo que enseñar. Se calcula antes de pintar porque Bases del campeonato necesita preguntar.
+  const esEquipos = () => E.actual.torneo.tipo === 'equipos' && !!window.EquiposWeb;
   async function pestanasVisibles() {
+    if (esEquipos()) return window.EquiposWeb.pestanas(await hayNormativa());
     if (!soloClasificacion(E.actual)) return PESTANAS;
     const hay = await hayNormativa(), conFecha = !!partesFecha(E.actual.torneo.fecha);
     return PESTANAS.filter(([k]) => k !== 'mesas' && (k !== 'normativa' || hay) && (k !== 'folleto' || conFecha));    // sin pestañas vacías
@@ -437,7 +440,7 @@ lista.after(bannerCal, btnLibro, libro);
     const x = new URLSearchParams(location.search);
     E.id = x.get('t');
     const v = ANTIGUAS[x.get('ver')] || x.get('ver');
-    E.ver = PESTANAS.some((t) => t[0] === v) ? v : 'resumen';
+    E.ver = PESTANAS.concat(window.EquiposWeb ? window.EquiposWeb.PESTANAS : []).some((t) => t[0] === v) ? v : 'resumen';   // las de equipos, en assets/equipos-web.js
     E.j = +x.get('j') || null;
     E.g = ['A', 'B'].includes(x.get('g')) ? x.get('g') : null;   // sin g: el grupo de la persona buscada (?p=), o el A
     E.p = +x.get('p') || null;
@@ -473,7 +476,7 @@ lista.after(bannerCal, btnLibro, libro);
     const partida = !solo ? `${tp.jornada} ${a.jornada.numero} de ${t.n_jornadas}`
       : t.estado === 'en_juego' ? `${tp.jornada} ${vista}`
         : `${t.n_jornadas} ${tp.jornada.toLowerCase()}s` + (lista.length > 1 ? ` · Viendo la ${tp.jornada.toLowerCase()} ${vista}` : '');
-    const datos = [t.tipo === 'sp' ? null : fechaLarga(t.fecha), t.temporada && 'Temporada ' + t.temporada, t.lugar, `${t.n_participantes} ${tp.unidades}`, partida].filter(Boolean);
+    const datos = [t.tipo === 'sp' ? null : fechaLarga(t.fecha), t.temporada && 'Temporada ' + t.temporada, t.lugar, `${t.n_participantes ?? t.n_equipos} ${tp.unidades}`, partida].filter(Boolean);
     $('#cab').replaceChildren(
       el('div', null, el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado), el('span', { class: 'etiqueta' }, tp.nombre)),
       el('h1', null, t.nombre),
@@ -988,7 +991,8 @@ lista.after(bannerCal, btnLibro, libro);
     if (!E.tabs.some(([k]) => k === E.ver)) E.ver = 'clasificacion';
     cabecera(); pestanas();
     const cont = $('#contenido');
-    if (E.ver === 'resumen') await pintarResumen(cont);
+    if (esEquipos() && E.ver !== 'normativa') window.EquiposWeb.pintar(cont, { E, el, poner, url, irA, fechaLarga });
+    else if (E.ver === 'resumen') await pintarResumen(cont);
     else if (E.ver === 'clasificacion') await pintarClasificacion(cont);
     else if (E.ver === 'mesas') await pintarMesas(cont);
     else if (E.ver === 'parejas') pintarParejas(cont);
@@ -1035,10 +1039,12 @@ lista.after(bannerCal, btnLibro, libro);
     try { E.actual = await leer(`${BASE}/${E.id}/actual.json`, true); }
     catch (e) { if (BORRADOR) borradorPrivado(); else $('#contenido').replaceChildren(el('p', { class: 'aviso alerta' }, 'No se ha encontrado este campeonato. Puede que todavía no esté publicado.')); return; }
     if (E.actual.torneo && E.actual.torneo.tipo === 'ranking') { location.replace(url('ranking.html', { r: E.id })); return; }
-    E.ix = BORRADOR ? Promise.resolve(null) : leer(`${BASE}/indice.json`, true).catch(() => null);   // el índice y el ranking, en segundo plano: el buscador los espera solo cuando se busca
-    E.rk = E.ix.then(rankingDe);
-    await cargarPersonas();
-    entrarComoYo();
+    if (!esEquipos()) {                                          // equipos tiene su propio buscador y sus jugadores no llevan código de persona
+      E.ix = BORRADOR ? Promise.resolve(null) : leer(`${BASE}/indice.json`, true).catch(() => null);   // el índice y el ranking, en segundo plano: el buscador los espera solo cuando se busca
+      E.rk = E.ix.then(rankingDe);
+      await cargarPersonas();
+      entrarComoYo();
+    }
     await pintar();
     window.addEventListener('popstate', () => { leerUrl(); pintar(); });
     if (E.actual.torneo.estado === 'en_juego' && !BORRADOR) {
@@ -1128,7 +1134,7 @@ lista.after(bannerCal, btnLibro, libro);
     try {
       await cargarPersonas();
       const idx = await leer(`${BASE}/indice.json`, true);
-      const lista = LISTA_INDICE = (idx.torneos || []).filter((t) => t.tipo !== 'ranking');
+      const lista = LISTA_INDICE = (idx.torneos || []).filter(conJugadores);
       // Qué campeonato del índice es cada torneo del ranking (el Excel no trae su id). Solo las columnas cargadas: una sin resultados no sale en ninguna ficha ni reclama campeonatos.
       // 1.º lo seguro: el id, o el que se llama igual. 2.º quién jugó (códigos de persona): el campeonato que coincide con claridad con quienes puntúan en la columna.
       // 3.º por fecha o por el lugar, solo entre los que ningún otro torneo ha reclamado y solo si encaja uno solo: con varios (otro torneo el mismo día, otra edición con el mismo nombre) no se adivina,
