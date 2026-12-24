@@ -58,7 +58,7 @@ const M3 = '5\t2\t0\t640\t590\t3\n';   // la mesa 3 ya está publicada: sale sie
     assert(!(await tarjeta(pg, 'A', '1').locator('.reclamacion .envio-que').first().isVisible()), 'el detalle no se ve hasta abrir');
     await resumen.click();
     const d = await texto(det);
-    assert(/Ana Inventada \(Inventada-Imaginaria\)/.test(d), 'dice qué jugador, como en los demás envíos: ' + d);
+    assert(/Ana Inventada \(Inventada-Imaginaria \(1\)\)/.test(d), 'dice qué jugador, como en los demás envíos: ' + d);
     assert(/gana 2-0 en partidas \(600-410 en tantos\)/.test(d), 'el resultado reclamado: ' + d);
     assert(/7\/12/.test(d) && /11:05/.test(d), 'la hora de la reclamación: ' + d);
     assert(/Escribir el mío/.test(d) && /no la acepta ni la descarta|solo la muestra/.test(d), 'dice qué se puede hacer: ' + d);

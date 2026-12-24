@@ -396,7 +396,7 @@ const texto = (loc) => loc.evaluate((x) => { const d = x.querySelector(':scope >
     assert.strictEqual(await p9.getByRole('button', { name: /Ver todas|tabla de siempre/ }).count(), 0, 'no hay dos tablas');
     assert.deepStrictEqual(await p9.$$eval('#excel-bloque span', (s) => s.map((x) => x.className)), ['linea-publicada linea-distinta']);
     const notas = await texto(p9.locator('#excel-notas'));
-    assert(/Mesa 1 \(grupo A\): ya publicada y NO coincide/.test(notas) && /Publicado: «Inventada-Imaginaria gana 2-1/.test(notas) && /En los envíos: «Inventada-Imaginaria gana 2-0/.test(notas), notas);
+    assert(/Mesa 1 \(grupo A\): ya publicada y NO coincide/.test(notas) && /Publicado: «Inventada-Imaginaria \(1\) gana 2-1/.test(notas) && /En los envíos: «Inventada-Imaginaria \(1\) gana 2-0/.test(notas), notas);
     assert(/Ya publicadas en la web: mesa 1 \(grupo A\)\./.test(notas), notas);
     const intro = await texto(p9.locator('#excel-intro'));
     assert(/desde la celda B7, encima de lo que haya/.test(intro) && !/primera fila libre\. Cada/.test(intro), intro);
@@ -427,7 +427,7 @@ const texto = (loc) => loc.evaluate((x) => { const d = x.querySelector(':scope >
     assert.deepStrictEqual(JSON.parse(await guardado()), { 'A|2': 'J|2-1|640-590' }, 'solo grupo, mesa y resultado');
     await poner(OTRA, JSON.stringify({ 'A|1': 'J|2-0|600-410' }));
     await recargar();
-    assert(/Escrito a mano: Soto-Mir gana 2-1/.test(await texto(t2())), await texto(t2()));
+    assert(/Escrito a mano: Soto-Mir \(3\) gana 2-1/.test(await texto(t2())), await texto(t2()));
     assert.strictEqual(await bloque(), linea2 + M3, 'al recargar vuelve a las líneas, y lo de otro campeonato no sale');
     assert(!/Escrito a mano/.test(await texto(tarjeta(p10, 'A', '1'))));
     bien('«Escribir el mío» se guarda (solo grupo, mesa y resultado) y al recargar vuelve a su mesa y a las líneas; lo de otro campeonato no se mezcla');
@@ -438,10 +438,10 @@ const texto = (loc) => loc.evaluate((x) => { const d = x.querySelector(':scope >
     bien('dato dañado en el navegador: se ignora sin romper la página; de una mezcla solo vale lo bien formado');
 
     await publicar({ p_izq: 2, p_dcha: 0, t_izq: 600, t_dcha: 410 }); await recargar();
-    assert(/Escrito a mano: Soto-Mir gana 2-1/.test(await texto(t2())) && /Publicado en la web: «Soto-Mir gana 2-0/.test(await texto(t2())), await texto(t2()));
+    assert(/Escrito a mano: Soto-Mir \(3\) gana 2-1/.test(await texto(t2())) && /Publicado en la web: «Soto-Mir \(3\) gana 2-0/.test(await texto(t2())), await texto(t2()));
     assert.strictEqual(await bloque(), '3\t2\t0\t600\t410\t2\n' + M3, 'distinto: en la línea va lo publicado');
     assert.strictEqual(await p10.locator('#excel-bloque span.linea-distinta').count(), 1);
-    assert(/Escrito a mano en esta página: «Soto-Mir gana 2-1/.test(await texto(p10.locator('#excel-notas'))));
+    assert(/Escrito a mano en esta página: «Soto-Mir \(3\) gana 2-1/.test(await texto(p10.locator('#excel-notas'))));
     assert(await guardado(), 'publicado distinto: se conserva');
     await sinCortes320(p10, 'escrito a mano distinto de lo publicado');
     await t2().getByRole('button', { name: 'Quitar lo escrito a mano' }).click(); await p10.click('#confirmar-no'); assert(await guardado(), 'sin confirmar no se quita');
@@ -481,6 +481,41 @@ const texto = (loc) => loc.evaluate((x) => { const d = x.querySelector(':scope >
   }
   bien('almacenamiento bloqueado: se avisa junto al resultado y la línea sigue saliendo');
 
+  // ---- número de pareja en los textos y quien gana siempre primero (también sus tantos); lo guardado y lo de copiar, igual ----
+  {
+    const w = W.crear(), r12 = await abrir(b, { w, ...opciones() }), pg = r12.pg; await elegir(pg); await pg.waitForSelector('#paso-jornada:not([hidden])');
+    await pg.click('#jornada-abrir'); await pg.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');
+    await enviar(w, { mesaN: '1', persona: P(1, 1), res: 'J|1-2|590-640' }); await enviar(w, { mesaN: '1', persona: P(2, 1), res: 'J|1-2|700-650' });
+    await enviar(w, { mesaN: '2', persona: P(3, 1), res: 'J|0-2|400-600' }); await enviar(w, { mesaN: '2', persona: P(4, 1), res: X });
+    await pg.click('#jornada-leer'); await pg.waitForFunction(() => /no están de acuerdo/.test((document.querySelector('.mesa-card[data-mesa="A|2"]') || {}).innerText || ''));
+    const m1 = await texto(tarjeta(pg, 'A', '1')), m2 = await texto(tarjeta(pg, 'A', '2'));
+    assert(m1.includes('Inventada-Imaginaria (1) contra Pérez-Gil (2)'), m1);
+    assert(m1.includes('Pérez-Gil (2) gana 2-1 en partidas (640-590 en tantos)'), 'gana la derecha 1-2: ' + m1);
+    assert(m1.includes('Pérez-Gil (2) gana 2-1 en partidas (650-700 en tantos)'), 'gana la derecha con menos tantos: ' + m1);
+    assert(m2.includes('Ríos-Lara (4) gana 2-0 en partidas (600-400 en tantos)'), 'gana la derecha 0-2: ' + m2);
+    assert(m2.includes('Soto-Mir (3) gana 2-1 en partidas (640-590 en tantos)'), 'gana la izquierda: ' + m2);
+    assert(m1.includes('(Inventada-Imaginaria (1))') && m1.includes('(Pérez-Gil (2))'), 'quién ha enviado: ' + m1);
+    await tarjeta(pg, 'A', '1').locator('button:has-text("Aceptar este envío")').first().click();
+    await pg.waitForFunction(() => /Aceptada/.test(document.querySelector('.mesa-card[data-mesa="A|1"]').innerText));
+    assert((await tarjeta(pg, 'A', '1').locator('.mesa-corto').textContent()).startsWith('aceptada · 1-2, 590-640'), 'la línea corta sigue el orden de las parejas');
+    assert.strictEqual(await pg.$eval('#excel-bloque', (e) => e.textContent), '1\t1\t2\t590\t640\t1\n' + M3, 'las líneas para copiar no cambian');
+    await r12.cerrar();
+    bien('número de pareja en la mesa, en las frases y en quién envía; quien gana va primero con sus tantos; la línea corta y lo de copiar al Excel no cambian');
+  }
+  // ---- nombres largos con número, y pareja sin nombre corto (el número no se repite), a 320 px en claro y en oscuro ----
+  {
+    const w = W.crear(), o = opciones();
+    o.actual.participantes[0].corto = 'Fernández-Villaverde-Inventada-Etxeberriagaray'; o.actual.participantes[1].corto = 'Pareja 2';
+    const r13 = await abrir(b, { w, ...o }), pg = r13.pg; await elegir(pg); await pg.waitForSelector('#paso-jornada:not([hidden])');
+    await pg.click('#jornada-abrir'); await pg.waitForSelector('#jornada-estado:has-text("jornada 3 están abiertos")');
+    await enviar(w, { mesaN: '1', persona: P(1, 1), res: 'J|1-2|590-640' }); await enviar(w, { mesaN: '1', persona: P(2, 1), res: 'J|1-2|590-640' });
+    await pg.click('#jornada-leer'); await pg.waitForFunction(() => /Coinciden/.test((document.querySelector('.mesa-card[data-mesa="A|1"]') || {}).innerText || ''));
+    const m1 = await texto(tarjeta(pg, 'A', '1'));
+    assert(m1.includes('Etxeberriagaray (1) contra Pareja 2 ·') && m1.includes('Pareja 2 gana 2-1') && !m1.includes('Pareja 2 (2)'), m1);
+    for (const colorScheme of ['light', 'dark']) { await pg.emulateMedia({ colorScheme }); await sinCortes320(pg, 'mesas con número, ' + colorScheme); }
+    await r13.cerrar();
+    bien('nombres largos con número a 320 px sin cortes, en claro y en oscuro; «Pareja 2» no repite el número');
+  }
 
   assert(w.peticiones.every((x) => x.cab.authorization === 'Bearer ' + Z.TOKEN && !x.cab.cookie), 'solo con el token, sin cookies');
   await r.cerrar(); await b.close(); console.log(`\n${ok} comprobaciones bien`);

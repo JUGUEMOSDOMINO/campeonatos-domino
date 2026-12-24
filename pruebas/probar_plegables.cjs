@@ -57,7 +57,7 @@ const tocable = async (pg, sel) => assert((await pg.$eval(sel, (s) => s.getBound
     await pg.click('#jornada-leer'); await pg.waitForFunction(() => /coinciden/i.test(document.querySelector('.mesa-card[data-mesa="A|1"]').textContent));
     assert.deepStrictEqual(await pg.$$eval('.mesa-card', (l) => l.map((x) => x.dataset.mesa)), ['A|1', 'A|2', 'A|3'], 'en su orden de mesa');
     assert.deepStrictEqual(await abiertas(pg), [true, true, false]);
-    assert(/mesa 3 .*Gil-Ruiz contra Mora-Pons .*publicada · 2-0, 640-590/.test(await corto(pg, 3)), await corto(pg, 3));
+    assert(/mesa 3 .*Gil-Ruiz \(5\) contra Mora-Pons \(6\) .*publicada · 2-0, 640-590/.test(await corto(pg, 3)), await corto(pg, 3));
     assert(/coinciden, falta aceptar · 2-1, 640-590/.test(await corto(pg, 1)), await corto(pg, 1));
     assert(/por revisar/.test(await corto(pg, 2)), await corto(pg, 2));
     assert.strictEqual(await texto(pg, '#mesas-resumen'), 'Mesas · 3, faltan 2');
