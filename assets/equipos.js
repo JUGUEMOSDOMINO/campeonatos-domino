@@ -127,10 +127,22 @@
     };
   }
 
-  // Los avisos de la hoja, solo para el panel: nunca se publican. Sin licencias, tampoco las escritas dentro del texto:
+  // Todas las licencias de la hoja: las de las plantillas y las de las mesas (quien no está en ninguna plantilla solo sale ahí).
+  const licenciasDe = (r) => [...new Set([...r.PLANTILLAS.map((p) => p.lic), ...r.MESAS.flatMap((f) => ['local1', 'local2', 'visitante1', 'visitante2'].map((k) => f[k + '_lic']))].filter(Boolean))];
+  const literal = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // Los avisos de la hoja, solo para el panel: nunca se publican. Sin licencias, tampoco las escritas dentro del texto: las de la hoja, enteras (nunca un trozo de otro número),
   // lo que venga detrás de «licencia» y todo lo que tenga forma de licencia (4 a 6 cifras, NN/NNNN, NO o F y cifras).
-  const sinLicencias = (t) => t.replace(/(licencias?\s+)(?:\d{2}\/\s?\d{4}|(?:NO|F)?\d+)/gi, '$1…').replace(/(?<![\w\/])(?:\d{2}\/\s?\d{4}|(?:NO|F)\d{1,6}|\d{4,6})(?![\w\/])/g, '…');
-  const avisos = (r) => r.AVISOS.map((a) => ({ ronda: a.ronda, equipo: a.equipo, mesa: a.mesa, texto: sinLicencias(a.lic ? String(a.texto ?? '').split(a.lic).join('…') : String(a.texto ?? '')) }));
+  function sinLicencias(t, licencias) {
+    const una = (l) => literal(l).replace(/^(no|f)(?=\d)/i, '$1[\\s-]?').replace('/', '/\\s?');
+    const suyas = licencias.length ? new RegExp(`(?<![0-9A-Za-z/]|\\d[.,])(?:${[...licencias].sort((x, y) => y.length - x.length).map(una).join('|')})(?![0-9A-Za-z/]|[.,]\\d)`, 'gi') : null;
+    return (suyas ? t.replace(suyas, '…') : t)
+      .replace(/(licencias?\s+)(?:\d{2}\/\s?\d{4}|(?:NO|F)?\d+)/gi, '$1…').replace(/(?<![\w\/])(?:\d{2}\/\s?\d{4}|(?:NO|F)\d{1,6}|\d{4,6})(?![\w\/])/gi, '…');
+  }
+  function avisos(r) {
+    const todas = licenciasDe(r);
+    return r.AVISOS.map((a) => ({ ronda: a.ronda, equipo: a.equipo, mesa: a.mesa, texto: sinLicencias(String(a.texto ?? ''), a.lic ? [...todas, a.lic] : todas) }));
+  }
 
   const decididas = (j) => j.encuentros.reduce((n, x) => n + x.mesas.filter((q) => q.ganador).length, 0);
 
@@ -179,15 +191,22 @@
     // E03 identificador: va sin cifrar en la ruta datos/<id>/
     if (!RE_ID.test(m.id || '')) add('E03', 'bloquea', 'El identificador del campeonato no vale. Usa solo letras minúsculas, números y guiones (de 3 a 60).');
     else {
+      const otro = (pub.indices || []).flatMap((ind) => (ind && ind.torneos) || []).find((t) => t.id === m.id && t.tipo === 'equipos' && t.nombre !== m.nombre);
+      if (otro) add('E03b', 'confirma', `Ya hay un campeonato por equipos con este identificador y otro nombre («${otro.nombre}»). ¿Es el mismo?`);
       if ((pub.indices || []).some((ind) => ((ind && ind.torneos) || []).some((t) => t.id === m.id && t.tipo !== 'equipos'))) add('E03', 'bloquea', 'El identificador del campeonato ya lo usa otro de otro tipo. Cámbialo en el Excel.');
-      const palabras = new Set(), numeros = new Set();
-      for (const p of r.PLANTILLAS) {
-        for (const k of ['nombre', 'apellido1', 'apellido2']) for (const w of sinTilde(p[k]).split(/[^a-zñ]+/)) if (w.length >= 3) palabras.add(w);
-        if (p.lic) for (const w of [p.lic.replace(/\D/g, ''), p.lic.split('/').pop()]) if (/^\d{4,}$/.test(w)) numeros.add(w);
+      const palabras = new Set(), numeros = new Set(), conLetras = [];
+      for (const p of r.PLANTILLAS) for (const k of ['nombre', 'apellido1', 'apellido2']) for (const w of sinTilde(p[k]).split(/[^a-zñ]+/)) if (w.length >= 3) palabras.add(w);
+      for (const lic of licenciasDe(r)) {
+        for (const w of [lic.replace(/\D/g, ''), lic.split('/').pop()]) if (/^\d{4,}$/.test(w)) numeros.add(w);      // de 1 a 3 cifras se confundirían con una edición o una jornada
+        const nof = /^(no|f)(\d+)$/.exec(lic.toLowerCase());
+        if (nof) conLetras.push(new RegExp(`(^|-)${nof[1]}-?${nof[2]}(-|$)`));
       }
       const partes = m.id.split('-');
+      // Un teléfono, junto o partido con guiones. Las fechas (2027-02-13) se quitan antes: no lo son.
+      const sinFechas = m.id.replace(/(?<=^|-)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?=-|$)/g, 'fecha');
       if (partes.some((x) => palabras.has(x))) add('E03', 'bloquea', 'El identificador del campeonato lleva el nombre o el apellido de un jugador, y las carpetas de la web no se cifran. Cámbialo en el Excel.');
-      else if (partes.some((x) => numeros.has(x))) add('E03', 'bloquea', 'El identificador del campeonato lleva una licencia, y las carpetas de la web no se cifran. Cámbialo en el Excel.');
+      else if (RE_TEL.test(sinFechas)) add('E03', 'bloquea', 'El identificador del campeonato parece llevar un teléfono, y las carpetas de la web no se cifran. Cámbialo en el Excel.');
+      else if (partes.some((x) => numeros.has(x)) || conLetras.some((re) => re.test(m.id))) add('E03', 'bloquea', 'El identificador del campeonato lleva una licencia, y las carpetas de la web no se cifran. Cámbialo en el Excel.');
     }
     // E12
     if (r.PLANTILLAS.length > MAX_JUGADORES) add('E12', 'bloquea', `Hay más de ${MAX_JUGADORES} jugadores en las plantillas.`);

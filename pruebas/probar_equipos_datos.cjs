@@ -217,4 +217,42 @@ const IND = { version: '1.0', publicado: 'x', torneos: [{ id: 'otro', nombre: 'O
   for (const n_vueltas of [0, 4, null]) assert(cods(leer(X.hoja(tres(8), { meta: { n_vueltas } })).v, 'bloquea').includes('E02'), String(n_vueltas));
   bien('con 3 vueltas, un calendario mal puesto o unas vueltas que no son 1, 2 ni 3 bloquean');
 }
+/* ---------- revisión de seguridad: el identificador y los avisos ---------- */
+// Cambia la licencia del jugador 15 (no juega ninguna mesa) o apunta en una mesa a alguien que no está en ninguna plantilla.
+const conLic = (J, equipo, lic) => { J.equipos[equipo - 1].jugadores[14].lic = lic; return J; };
+const enMesa = (J, lic) => { J.encuentros[0].mesas[0].local[0] = { lic, nombre: null }; return X.sumar(J); };
+const delId = (J, meta) => { const { v } = leer(X.hoja(J, { meta })); return v.filter((x) => x.cod === 'E03'); };
+const bloqueaId = (id, J, que) => { J.torneo.id = id; const x = delId(J); assert(x.length && x.every((y) => y.gravedad === 'bloquea'), `${que}: «${id}» tiene que bloquear`);
+  for (const trozo of id.match(/\d{2,}|no-?\d+|f\d+/g) || []) assert(!x.some((y) => y.msg.includes(trozo)), 'el mensaje no repite lo que bloquea'); };
+const valeId = (id, J) => { J.torneo.id = id; assert.deepStrictEqual(delId(J), [], `«${id}» tiene que valer`); };
+{
+  for (const id of ['equipos-600111222', 'equipos-600-11-12-22', 'equipos-34-600-111-222', 'liga-912-345-678-2027']) bloqueaId(id, X.campeonato(), 'un teléfono');
+  for (const id of ['equipos-2027', 'equipos-2027-02-13', 'equipos-2026-27', 'equipos-2027-02-13-2', 'equipos-2029-09-28-8', 'equipos-2026-2027']) valeId(id, X.campeonato());
+  bien('E03: un teléfono, junto o partido con guiones, bloquea; las fechas y las temporadas no');
+}
+{
+  bloqueaId('equipos-no1234', conLic(X.campeonato(), 1, 'NO1234'), 'licencia NO');
+  bloqueaId('equipos-no-1234', conLic(X.campeonato(), 1, 'NO1234'), 'licencia NO con guion');
+  bloqueaId('liga-f12-2027', conLic(X.campeonato(), 1, 'F12'), 'licencia F de dos cifras');
+  valeId('equipos-123', conLic(X.campeonato(), 1, '123'));
+  valeId('equipos-no12', conLic(X.campeonato(), 1, 'NO1234'));
+  bloqueaId('equipos-no1234', enMesa(X.campeonato(), 'NO1234'), 'licencia NO solo en una mesa');
+  bloqueaId('equipos-90999', enMesa(X.campeonato(), '90999'), 'licencia solo en una mesa');
+  bien('E03: la licencia entera bloquea, también NO y F y las que solo están en las mesas; las de 1 a 3 cifras sin letras, no');
+}
+{
+  const J = enMesa(conLic(conLic(X.campeonato(), 1, '123'), 2, '45'), 'NO1234');
+  const avisos = [{ codigo: 'x', texto: 'repite 123 y 45; sale no1234, No 1234 y NO1234. Mesa 145, fila 450 y 12,45.' }, { codigo: 'x', lic: '45', texto: 'tantos 450 y 45' }];
+  assert.deepStrictEqual(E.avisos(E.leer(X.hoja(J, { avisos }))).map((a) => a.texto), ['repite … y …; sale …, … y …. Mesa 145, fila 450 y 12,45.', 'tantos 450 y …']);
+  bien('avisos: las licencias de plantillas y mesas se tapan enteras, sin distinguir mayúsculas, y ningún otro número');
+}
+{
+  const J = X.campeonato(), ficha = (nombre) => ({ version: '1.0', torneos: [{ id: J.torneo.id, nombre, tipo: 'equipos' }] });
+  const e03b = (indices) => E.comprobar(E.leer(X.hoja(J)), { indices }).filter((x) => x.cod === 'E03b');
+  assert.deepStrictEqual(e03b([ficha(J.torneo.nombre), null]), []);
+  for (const indices of [[ficha('OTRO CAMPEONATO'), null], [null, ficha('OTRO CAMPEONATO')]]) {
+    const [x] = e03b(indices); assert(x && x.gravedad === 'confirma' && x.msg.includes('OTRO CAMPEONATO'), JSON.stringify(x));
+  }
+  bien('E03b: mismo identificador con otro nombre pide confirmar');
+}
 console.log(`\n${ok} comprobaciones correctas`);
