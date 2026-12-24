@@ -49,11 +49,15 @@
     parejas: { nombre: 'Parejas', jornada: 'Partida', unidad: 'pareja', unidades: 'parejas', gan: 'Partidas ganadas' },
     individual: { nombre: 'Individual', jornada: 'Partida', unidad: 'jugador', unidades: 'jugadores', gan: 'Partidas ganadas' },
     ranking: { nombre: 'Ranking', jornada: 'Torneos', unidad: 'jugador', unidades: 'jugadores', gan: 'Puntos' },
+    equipos: { nombre: 'Equipos', jornada: 'Jornada', unidad: 'equipo', unidades: 'equipos', gan: 'Puntos' },
   };
   const tipoDe = (t) => TIPOS[t] || TIPOS.parejas;
   // Tipos de campeonato cuyos jugadores envían el resultado desde resultado.html. Para añadir otro, una palabra más aquí.
   // «parejas» también es el tipo de torneos que no usan envíos: el botón de la portada solo sale si el campeonato tiene sus envíos abiertos (existe datos/<id>/envios.json, ver hayEnvios). El SP no pasa por ahí.
   const TIPOS_CON_ENVIOS = ['sp', 'parejas'];
+  // Tipos que van aparte: sus jugadores no entran en el buscador de la portada (ni en el de otros campeonatos), en la ficha del ranking ni en la revisión de nombres de la mesa. Se cambia aquí.
+  const TIPOS_APARTE = ['equipos'];
+  const conJugadores = (t) => t.tipo !== 'ranking' && !TIPOS_APARTE.includes(t.tipo);
 
   /* ---------- datos ---------- */
   const qs = new URLSearchParams(location.search);
@@ -1492,7 +1496,7 @@ lista.after(bannerCal, btnLibro, libro);
     document.dispatchEvent(new CustomEvent('extra-listo', { detail: listo }));
   }
 
-  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS, TIPOS_CON_ENVIOS, url };
+  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS, TIPOS_CON_ENVIOS, url, conJugadores };
 
   document.addEventListener('DOMContentLoaded', async () => {
     bandaPrueba();
