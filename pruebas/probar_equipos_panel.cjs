@@ -100,6 +100,18 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-01-01T00:0
     limpio(api, 'borrador'); await sinLicencias(r, 'borrador guardado');
     bien('leer el Excel: resumen y avisos en el panel, confirmar, y guardar como borrador sin los avisos');
 
+    // «Ver» el borrador en la web: la misma página del campeonato, leída del repositorio de borradores.
+    const ver = await r.ctx.newPage();
+    ver.on('pageerror', (e) => r.errores.push(e.message));
+    ver.on('console', (m) => r.consola.push(m.text()));
+    await ver.goto(`${base}/torneo.html?t=${ID}&borrador=1&ver=equipos`);
+    await ver.waitForSelector('details.equipo');
+    await ver.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+    assert(/Borrador privado/.test(await ver.innerText('body')) && (await ver.innerText('#contenido')).includes('Alba Alcor Arce'));
+    await sinLicencias({ pg: ver, consola: r.consola }, 'ver el borrador');
+    await ver.close();
+    bien('ver el borrador en la web, sin licencias');
+
     await abrirListas(pg);
     assert(/Equipos/.test(await pg.textContent('#lista-borr li.torneo')) && !/Parejas/.test(await pg.textContent('#lista-borr li.torneo')));
     await boton(pg, 'borr', 'Publicar');
