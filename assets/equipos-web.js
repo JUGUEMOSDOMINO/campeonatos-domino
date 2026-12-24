@@ -26,6 +26,8 @@
     // La ronda que se está jugando (o la que viene ya puesta); si no, la última con mesas.
     const actual = conMesas.find((r) => deRonda(r).some((x) => !HECHO.includes(x.estado))) || conMesas[conMesas.length - 1] || rondas[0];
     const empezado = a.encuentros.some((x) => x.mesas.some((m) => m.ganador));
+    const jornadaDe = (r) => deRonda(r)[0].jornada;
+    const jornadas = [...new Set(rondas.map(jornadaDe))].sort((x, y) => x - y);
     const encuentroDe = (r, id) => deRonda(r).find((x) => x.local === id || x.visitante === id);
     const enlace = (cambios, texto, clase) => el('a', {
       class: clase, href: url('torneo.html', { t: E.id, ver: cambios.ver, j: cambios.j, p: cambios.p }),
@@ -36,6 +38,7 @@
     const aqui = [E.ver, E.j, E.p].join('|');
     if (aqui !== ruta) {
       ruta = aqui;
+      if (E.ver === 'folleto') abiertos.add('dia:' + jornadaDe(actual));
       if (E.p && equipo.has(E.p)) {
         if (E.ver === 'equipos') abiertos.add('eq:' + E.p);
         const x = E.ver === 'mesas' && encuentroDe(E.j || actual, E.p);
@@ -127,7 +130,8 @@
       }
       if (!jo.completa && t.estado !== 'terminado') {
         const n = jo.mesas_pendientes;
-        return [el('p', { class: 'nota caja' }, `Jornada ${jo.numero}: ${n === 1 ? 'falta 1 mesa' : `faltan ${n} mesas`}.`), buscador(), ronda(actual, 'Ronda ' + actual)];
+        return [el('p', { class: 'nota caja' }, `Jornada ${jo.numero}: ${n === 1 ? 'falta 1 mesa' : `faltan ${n} mesas`}.`), buscador(), ronda(actual, 'Ronda ' + actual),
+          el('h2', { class: 'eq-titulo' }, 'Clasificación'), clasificacion()];
       }
       const primeros = a.clasificacion_equipos.filter((f) => f.puesto === 1).map((f) => nom(f.equipo));
       const jugadas = rondas.filter((r) => deRonda(r).some((x) => x.mesas.some((m) => m.ganador)));
@@ -140,17 +144,21 @@
     function vistaRondas() {
       const r = rondas.includes(E.j) ? E.j : actual;
       const x = deRonda(r)[0];
-      return [el('div', { class: 'jornadas', role: 'group', 'aria-label': 'Ronda' }, el('span', { class: 'rot' }, 'Ronda'),
-        rondas.map((n) => el('button', { type: 'button', 'aria-pressed': String(n === r), onclick: () => irA({ j: n, p: null }, false) }, n))),
+      const fila = (clase, rotulo, numeros, puesto, ronda) => el('div', { class: 'jornadas ' + clase, role: 'group', 'aria-label': rotulo }, el('span', { class: 'rot' }, rotulo),
+        numeros.map((n) => el('button', { type: 'button', 'aria-pressed': String(n === puesto), onclick: () => irA({ j: ronda(n), p: null }, false) }, n)));
+      const suyas = (j) => rondas.filter((n) => jornadaDe(n) === j);
+      return [fila('eq-dias', 'Jornada', jornadas, x.jornada, (j) => (suyas(j).includes(actual) ? actual : suyas(j)[0])),
+      fila('eq-rondas', 'Ronda', suyas(x.jornada), r, (n) => n),
       el('p', { class: 'nota' }, `Jornada ${x.jornada} · ${fechaLarga(x.fecha)}. Toca un encuentro para ver sus mesas.`), ronda(r)];
     }
     function calendario() {
-      return [...new Set(a.encuentros.map((x) => x.jornada))].sort((x, y) => x - y).map((j) => [
-        el('h2', { class: 'eq-titulo' }, `Jornada ${j} · ${fechaLarga(fechaDe(j))}`),
-        rondas.filter((r) => deRonda(r)[0].jornada === j).map((r) => el('div', { class: 'ficha eq-calendario' }, el('h3', null, 'Ronda ' + r),
-          el('ul', null, deRonda(r).map((x) => el('li', null, x.visitante == null ? 'Descansa ' + nom(x.local)
-            : enlace({ ver: 'mesas', j: r, p: x.local }, `${nom(x.local)} ${marcador(x)} ${nom(x.visitante)}`)))))),
-      ]);
+      return el('div', { class: 'eq-lista' }, jornadas.map((j) => {
+        const suyas = rondas.filter((r) => jornadaDe(r) === j);
+        return plegable('dia:' + j, 'eq-dia', [el('span', { class: 'eq-nombre' }, `Jornada ${j} · ${fechaLarga(fechaDe(j))}`), ' ', el('span', { class: 'eq-menor' }, `Rondas ${suyas[0]} a ${suyas[suyas.length - 1]}`)],
+          suyas.map((r) => el('div', { class: 'ficha eq-calendario' }, el('h3', null, 'Ronda ' + r),
+            el('ul', null, deRonda(r).map((x) => el('li', null, x.visitante == null ? 'Descansa ' + nom(x.local)
+              : enlace({ ver: 'mesas', j: r, p: x.local }, `${nom(x.local)} ${marcador(x)} ${nom(x.visitante)}`)))))));
+      }));
     }
     function equipos() {
       return el('div', { class: 'eq-lista' }, a.equipos.map((e) => plegable('eq:' + e.id, 'equipo',

@@ -77,6 +77,7 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     t = await texto(s);
     const faltan = enJuego.jornada.mesas_pendientes;
     assert(t.includes(`Jornada 1: faltan ${faltan} mesas`) && /Busca un jugador o un equipo/.test(t), t);
+    assert(t.indexOf('Ronda 4') > 0 && t.indexOf('Clasificación') > t.indexOf('Ronda 4') && /Entre los empatados/.test(t) && await s.pg.locator('#contenido .primero').count() >= 1, 'la clasificación, debajo de la ronda: ' + t);
     await mirar(s, 'resumen ' + color);
 
     await pestana(s, 'Clasificación');
@@ -86,8 +87,8 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     await mirar(s, 'clasificación ' + color);
 
     await pestana(s, 'Rondas');
-    assert(await s.pg.getAttribute('.jornadas button:text-is("3")', 'aria-pressed') === 'false' && await s.pg.getAttribute('.jornadas button:text-is("4")', 'aria-pressed') === 'true', 'abre la ronda que se está jugando');
-    await s.pg.click('.jornadas button:text-is("1")');
+    assert(await s.pg.getAttribute('.eq-rondas button:text-is("3")', 'aria-pressed') === 'false' && await s.pg.getAttribute('.eq-rondas button:text-is("4")', 'aria-pressed') === 'true', 'abre la ronda que se está jugando');
+    await s.pg.click('.eq-rondas button:text-is("1")');
     const x = enJuego.encuentros[0], nom = (id) => enJuego.equipos[id - 1].nombre;
     assert.strictEqual((await s.pg.innerText('.encuentro >> nth=0 >> summary')).replace(/\s+/g, ' ').includes(`${nom(x.local)} ${x.partidas[0]} - ${x.partidas[1]} ${nom(x.visitante)}`), true, await s.pg.innerText('.encuentro >> nth=0 >> summary'));
     assert.strictEqual(await s.pg.isVisible('.encuentro >> nth=0 >> .mesa >> nth=0'), false);
@@ -98,16 +99,18 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     assert(t.includes(String(x.mesas[0].tantos[0])) && t.includes(String(x.mesas[0].tantos[1])), t);
     assert.strictEqual(await s.pg.locator('.encuentro >> nth=0 >> .mesa >> nth=0 >> .lado.gana').count(), 1);
     await mirar(s, 'rondas ' + color);
-    await s.pg.click('.jornadas button:text-is("4")');   // publicada sin jugar: quién juega en cada mesa
+    await s.pg.click('.eq-rondas button:text-is("4")');   // publicada sin jugar: quién juega en cada mesa
     await abrirTodo(s);
     t = await texto(s);
     const y = enJuego.encuentros.find((e) => e.ronda === 4);
     assert(/sin empezar/i.test(t) && t.includes(y.mesas[6].local[0].nombre) && !/350/.test(t), t.slice(0, 600));
-    await s.pg.click('.jornadas button:text-is("9")'); await abrirTodo(s);
+    await s.pg.click('.eq-dias button:text-is("2")'); await s.pg.click('.eq-rondas button:text-is("9")'); await abrirTodo(s);
     assert(/todavía no están publicadas/i.test(await texto(s)));
     await mirar(s, 'ronda sin mesas ' + color);
 
     await pestana(s, 'Calendario');
+    assert.deepStrictEqual(await s.pg.$$eval('details.eq-dia', (l) => l.map((d) => d.open)), [true, false, false], 'abierta solo la jornada que se juega');
+    await abrirTodo(s);
     t = await texto(s);
     assert(/13 de febrero/.test(t) && /13 de marzo/.test(t) && /10 de abril/.test(t) && /Ronda 14/.test(t), t.slice(0, 500));
     await mirar(s, 'calendario ' + color);
@@ -123,6 +126,31 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     await mirar(s, 'jugadores ' + color);
   }
   bien('durante la jornada: resumen, clasificación con su desempate, rondas con sus 7 mesas, calendario, equipos y jugadores, a 320 px en claro y en oscuro');
+
+  /* 2 bis. 1 y 3 vueltas */
+  for (const [n, vueltas, color] of [[8, 3, 'light'], [7, 3, 'dark'], [8, 1, 'light']]) {
+    const R = n % 2 ? n : n - 1, total = vueltas * R;
+    const s = await abrir(X.campeonato({ n, vueltas, jugadas: 1 }), `torneo.html?t=${ID}&ver=mesas`, { color });
+    const botones = (sel) => s.pg.$$eval(sel + ' button', (l) => l.map((b) => +b.textContent));
+    assert.deepStrictEqual(await botones('.eq-dias'), [1, 2, 3]);
+    assert((await botones('.eq-rondas')).length <= 9, 'de una vez, solo las rondas de una jornada');
+    await s.pg.click('.eq-dias button:text-is("3")');
+    const ultimas = await botones('.eq-rondas');
+    assert.strictEqual(ultimas[ultimas.length - 1], total);
+    await s.pg.click(`.eq-rondas button:text-is("${total}")`);
+    assert.strictEqual(await s.pg.getAttribute('.eq-dias button:text-is("3")', 'aria-pressed'), 'true');
+    assert((await texto(s)).includes('Ronda ' + total));
+    const alto = await s.pg.evaluate(() => document.querySelector('#contenido .encuentro, #contenido .eq-descansa').getBoundingClientRect().top - document.querySelector('.eq-dias').getBoundingClientRect().top);
+    assert(alto < 320, 'los botones no ocupan más de media pantalla: ' + alto);
+    await mirar(s, `rondas ${n}x${vueltas}`);
+    await pestana(s, 'Calendario');
+    assert.strictEqual(await s.pg.locator('details.eq-dia').count(), 3);
+    await mirar(s, `calendario ${n}x${vueltas}`);
+    await abrirTodo(s);
+    assert(new RegExp(`Ronda ${total}(?![0-9])`).test(await texto(s)));
+    await mirar(s, `calendario abierto ${n}x${vueltas}`);
+  }
+  bien('con 1 y 3 vueltas, rondas y calendario van por jornadas y caben a 320 px');
 
   /* 3. Buscar un jugador o un equipo */
   {
@@ -186,7 +214,7 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     t = await texto(s);
     assert(/anulado/i.test(t) && /Peña Ciprés/.test(t) && t.includes(RARO));
     await pestana(s, 'Rondas');
-    await s.pg.click(`.jornadas button:text-is("${x.ronda}")`); await abrirTodo(s);
+    await s.pg.click(`.eq-dias button:text-is("${x.jornada}")`); await s.pg.click(`.eq-rondas button:text-is("${x.ronda}")`); await abrirTodo(s);
     t = await texto(s);
     assert(/Ganada por ausencia/.test(t) && /Ganada por incomparecencia/.test(t) && /Jugador sin identificar/.test(t) && /No cuenta/.test(t) && /Sin pareja/.test(t), t.slice(0, 900));
     assert.strictEqual(await s.pg.locator('main img').count(), 0);

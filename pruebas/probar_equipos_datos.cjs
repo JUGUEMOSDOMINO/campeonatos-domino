@@ -183,4 +183,38 @@ const IND = { version: '1.0', publicado: 'x', torneos: [{ id: 'otro', nombre: 'O
   }
   bien('sp, parejas e individual: el índice sale idéntico byte a byte');
 }
+/* ---------- 1, 2 o 3 vueltas ---------- */
+{
+  for (const n of [7, 8]) for (const vueltas of [1, 2, 3]) {
+    const J = X.campeonato({ n, vueltas, jugadas: 1 }), { v, j } = leer(X.hoja(J));
+    assert.deepStrictEqual(cods(v, 'bloquea'), [], `${n} equipos, ${vueltas} vueltas: ${JSON.stringify(v)}`);
+    assert.strictEqual(j.torneo.n_vueltas, vueltas);
+    assert.strictEqual(j.torneo.n_rondas, vueltas * (n % 2 ? n : n - 1));
+    assert.deepStrictEqual(j, { ...J, publicado: AHORA });
+  }
+  bien('1, 2 y 3 vueltas, con 7 y 8 equipos: rondas y calendario');
+}
+{
+  // La hoja más grande: 10 equipos y 3 vueltas llenan ENCUENTROS hasta la fila 138 y MESAS hasta la 948.
+  const J = X.campeonato({ n: 10, vueltas: 3, jugadas: 1 }), h = X.hoja(J), { v, j } = leer(h);
+  assert(h[X.celdaDe('ENCUENTROS', 'ronda', 138)] && h[X.celdaDe('MESAS', 'ronda', 948)] && !h[X.celdaDe('MESAS', 'ronda', 949)]);
+  assert.deepStrictEqual(cods(v, 'bloquea'), [], JSON.stringify(v));
+  assert.strictEqual(j.encuentros.length, 135);
+  h[X.celdaDe('MESAS', 'ronda', 949)] = { t: 'n', v: 1 };
+  assert(cods(leer(h).v, 'bloquea').includes('E02'));
+  bien('10 equipos y 3 vueltas caben enteros; una fila de más bloquea');
+}
+{
+  const darVuelta = (J, ronda) => { const x = J.encuentros.find((e) => e.ronda === ronda && e.visitante != null); [x.local, x.visitante] = [x.visitante, x.local]; return J; };
+  const tres = (n) => X.campeonato({ n, vueltas: 3, jugadas: 0, sinJugar: 0 });
+  const e07 = (J, que, op) => { const { v } = leer(X.hoja(J, op)); const x = v.find((y) => y.cod === 'E07'); assert(x && x.gravedad === 'bloquea', `${que}: ${JSON.stringify(v)}`); return x.msg; };
+  for (const n of [7, 8, 10]) {
+    const R = n % 2 ? n : n - 1;
+    assert(e07(darVuelta(tres(n), 2 * R + 1), 'la 3.ª vuelta no es como la 1.ª').includes(`ronda ${2 * R + 1}`));
+    assert(e07(darVuelta(tres(n), R + 1), 'la 2.ª vuelta no es la 1.ª cambiada').includes(`ronda ${R + 1}`));
+  }
+  assert(e07(tres(8), 'sobran rondas para 2 vueltas', { meta: { n_vueltas: 2 } }).includes('14 rondas'));
+  for (const n_vueltas of [0, 4, null]) assert(cods(leer(X.hoja(tres(8), { meta: { n_vueltas } })).v, 'bloquea').includes('E02'), String(n_vueltas));
+  bien('con 3 vueltas, un calendario mal puesto o unas vueltas que no son 1, 2 ni 3 bloquean');
+}
 console.log(`\n${ok} comprobaciones correctas`);

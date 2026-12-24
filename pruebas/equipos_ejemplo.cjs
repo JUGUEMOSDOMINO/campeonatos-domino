@@ -17,15 +17,19 @@ const lic = (e, k) => String(90000 + e * 100 + k);
 const persona = (e, k) => { const [nombre, apellido1, apellido2] = NOMBRES[(k - 1) % NOMBRES.length].split(' '); return { lic: lic(e, k), nombre, apellido1, apellido2, cedido_de: null, desde_jornada: null }; };
 const largo = (p) => [p.nombre, p.apellido1, p.apellido2].filter(Boolean).join(' ');
 
-function calendario(n) {
+// Para 10 equipos no hay tabla fijada: método del círculo (el 10 quieto y los demás giran).
+CAL[10] = Array.from({ length: 9 }, (_, r) => [[r + 1, 10], ...[1, 2, 3, 4].map((k) => [((r + k) % 9) + 1, ((r - k + 9) % 9) + 1])].map((x) => x.join('-')).join(' '));
+
+// La 2.ª vuelta, con local y visitante cambiados; la 3.ª, como la 1.ª.
+function calendario(n, vueltas = 2) {
   const ida = CAL[n].map((r) => r.split(' ').map((x) => x.split('-').map(Number)));
-  return [...ida, ...ida.map((r) => r.map(([a, b]) => [b, a]))];
+  return [...ida, ...ida.map((r) => r.map(([a, b]) => [b, a])), ...ida].slice(0, vueltas * ida.length);
 }
 
 // jugadas: rondas enteras ya jugadas; sinJugar: las siguientes, con las parejas apuntadas y sin tantos. anulado: número del equipo anulado.
-function campeonato({ n = 4, jugadas = 1, sinJugar = 1, anulado = 0, id = 'equipos-inventado-2027', estado } = {}) {
+function campeonato({ n = 4, vueltas = 2, jugadas = 1, sinJugar = 1, anulado = 0, id = 'equipos-inventado-2027', estado } = {}) {
   const equipos = Array.from({ length: n }, (_, i) => ({ id: i + 1, nombre: EQUIPOS[i], anulado: anulado === i + 1, jugadores: Array.from({ length: 15 }, (_, k) => persona(i + 1, k + 1)) }));
-  const rondas = calendario(n), porJornada = Math.ceil(rondas.length / 3);
+  const rondas = calendario(n, vueltas), porJornada = Math.ceil(rondas.length / 3);
   const juega = (e, k) => ({ lic: lic(e, k), nombre: largo(equipos[e - 1].jugadores[k - 1]) });
   const encuentros = [];
   rondas.forEach((partidos, i) => {
@@ -53,7 +57,7 @@ function campeonato({ n = 4, jugadas = 1, sinJugar = 1, anulado = 0, id = 'equip
   const J = { version: '2.0', publicado: null,
     torneo: { id, nombre: 'CAMPEONATO POR EQUIPOS INVENTADO', organizador: 'Organizador inventado', tipo: 'equipos', temporada: '2026-27', fecha: FECHAS[0], lugar: 'Sala inventada',
       n_equipos: n, n_jornadas: 3, n_rondas: rondas.length, tantos_meta: 350, puntos_ausencia: 175, criterio: 'diferencia', estado: 'proximo', contacto: 'Jesús Eduardo Elián C.',
-      normativa_url: null, criterios: ['Puntos', 'Diferencia de partidas', 'Diferencia de tantos', 'Tantos a favor', 'Entre los empatados'] },
+      normativa_url: null, criterios: ['Puntos', 'Diferencia de partidas', 'Diferencia de tantos', 'Tantos a favor', 'Entre los empatados'], n_vueltas: vueltas },
     jornada: { numero: 1, completa: false, mesas_pendientes: 0 }, equipos, encuentros, clasificacion_equipos: [], clasificacion_jugadores: [] };
   sumar(J);
   if (estado) J.torneo.estado = estado;
@@ -102,7 +106,7 @@ function sumar(J) {
 
 /* ---------- la hoja WEB, como la escribe el Excel (sección 2 del contrato) ---------- */
 const META = ['id', 'nombre', 'organizador', 'tipo', 'temporada', 'fecha', 'lugar', 'n_equipos', 'n_jornadas', 'n_rondas', 'tantos_meta', 'puntos_ausencia', 'criterio', 'estado', 'jornada',
-  'jornada_completa', 'mesas_pendientes', 'n_avisos', 'contacto', 'normativa_url', 'criterio1', 'criterio2', 'criterio3', 'criterio4', 'criterio5'];
+  'jornada_completa', 'mesas_pendientes', 'n_avisos', 'contacto', 'normativa_url', 'criterio1', 'criterio2', 'criterio3', 'criterio4', 'criterio5', 'n_vueltas'];
 const BLOQUES = {
   EQUIPOS: [3, ['id', 'nombre', 'anulado']],
   PLANTILLAS: [7, ['equipo', 'lic', 'nombre', 'apellido1', 'apellido2', 'cedido_de', 'desde_jornada']],

@@ -3,11 +3,11 @@
 .eq-lista { display: grid; gap: 10px; }
 .eq-nombre { display: block; font-weight: 800; overflow-wrap: anywhere; }
 .eq-menor { display: block; font-size: .85rem; color: var(--tinta2); font-weight: 400; }
-.encuentro, .equipo { min-width: 0; background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); overflow-wrap: anywhere; }
-.encuentro > summary, .equipo > summary { cursor: pointer; padding: 12px; min-height: 44px; }
+.encuentro, .equipo, .eq-dia { min-width: 0; background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); overflow-wrap: anywhere; }
+.encuentro > summary, .equipo > summary, .eq-dia > summary { cursor: pointer; padding: 12px; min-height: 44px; }
 .encuentro > summary { display: grid; justify-items: center; gap: 4px; text-align: center; }
 .equipo > summary .eq-nombre { display: inline; }
-.encuentro[open] > summary, .equipo[open] > summary { border-bottom: 1px solid var(--linea); }
+.encuentro[open] > summary, .equipo[open] > summary, .eq-dia[open] > summary { border-bottom: 1px solid var(--linea); }
 .eq-local, .eq-visitante { font-weight: 700; max-width: 100%; }
 .eq-marcador { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 .eq-estado { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; font-weight: 700; color: var(--tinta2); }
@@ -40,7 +40,9 @@
 .eq-jugadores li:last-child { border-bottom: 0; }
 .eq-jugadores li > div { min-width: 0; overflow-wrap: anywhere; }
 .eq-jugadores .eq-puesto { min-width: 2.6rem; }
-.eq-calendario { margin-bottom: 10px; }
+.eq-dia > summary .eq-nombre { display: inline; }
+.eq-dia > summary .eq-menor { margin-left: 1.1em; }
+.eq-calendario { margin: 10px 8px; }
 .eq-calendario h3 { margin: 0 0 4px; font-size: .95rem; }
 .eq-calendario ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
 .eq-buscar { display: grid; gap: 6px; margin: 0 0 14px; }

@@ -7,15 +7,15 @@
   const contrato = () => raiz.Contrato || require('./contrato.js');
 
   const META = ['id', 'nombre', 'organizador', 'tipo', 'temporada', 'fecha', 'lugar', 'n_equipos', 'n_jornadas', 'n_rondas', 'tantos_meta', 'puntos_ausencia', 'criterio', 'estado', 'jornada',
-    'jornada_completa', 'mesas_pendientes', 'n_avisos', 'contacto', 'normativa_url', 'criterio1', 'criterio2', 'criterio3', 'criterio4', 'criterio5'];
-  const META_ENTEROS = ['n_equipos', 'n_jornadas', 'n_rondas', 'tantos_meta', 'puntos_ausencia', 'jornada', 'mesas_pendientes', 'n_avisos'];
+    'jornada_completa', 'mesas_pendientes', 'n_avisos', 'contacto', 'normativa_url', 'criterio1', 'criterio2', 'criterio3', 'criterio4', 'criterio5', 'n_vueltas'];
+  const META_ENTEROS = ['n_equipos', 'n_jornadas', 'n_rondas', 'tantos_meta', 'puntos_ausencia', 'jornada', 'mesas_pendientes', 'n_avisos', 'n_vueltas'];
   // bloques: columna inicial (A = 0), última fila, cabeceras (fila 3) y tipo de cada columna: i entero, t texto, l licencia, b 1/0
   const bloque = (col, hasta, cab, tipo) => ({ col, hasta, cab: cab.split(' '), tipo });
   const B = {
     EQUIPOS: bloque(3, 13, 'id nombre anulado', 'itb'),
     PLANTILLAS: bloque(7, 403, 'equipo lic nombre apellido1 apellido2 cedido_de desde_jornada', 'iltttii'),
-    ENCUENTROS: bloque(15, 93, 'ronda jornada fecha local visitante estado partidas_local partidas_visitante tantos_local tantos_visitante puntos_local puntos_visitante', 'iitiitiiiiii'),
-    MESAS: bloque(28, 633, 'ronda local mesa estado ganador tantos_local tantos_visitante local1_lic local1_nombre local2_lic local2_nombre visitante1_lic visitante1_nombre visitante2_lic visitante2_nombre', 'iiittiiltltltlt'),
+    ENCUENTROS: bloque(15, 138, 'ronda jornada fecha local visitante estado partidas_local partidas_visitante tantos_local tantos_visitante puntos_local puntos_visitante', 'iitiitiiiiii'),
+    MESAS: bloque(28, 948, 'ronda local mesa estado ganador tantos_local tantos_visitante local1_lic local1_nombre local2_lic local2_nombre visitante1_lic visitante1_nombre visitante2_lic visitante2_nombre', 'iiittiiltltltlt'),
     CLASIFICACION_EQUIPOS: bloque(44, 13, 'puesto equipo pj puntos pg pp dp tf tc dt', 'iiiiiiiiii'),
     CLASIFICACION_JUGADORES: bloque(55, 403, 'puesto lic nombre equipo pj gan per tf tc dt', 'iltiiiiiii'),
     AVISOS: bloque(66, 103, 'codigo ronda equipo mesa lic texto', 'tiiilt'),
@@ -112,6 +112,7 @@
     const m = r.meta, mesas = porEncuentro(r);
     const torneo = solo(m, 'id nombre organizador tipo temporada fecha lugar n_equipos n_jornadas n_rondas tantos_meta puntos_ausencia criterio estado contacto normativa_url');
     torneo.criterios = [1, 2, 3, 4, 5].map((i) => m['criterio' + i]).filter((x) => x != null);
+    torneo.n_vueltas = m.n_vueltas;                                       // la última, como en la hoja
     return {
       version: r.a1, publicado, torneo,
       jornada: { numero: m.jornada, completa: m.jornada_completa === 1, mesas_pendientes: m.mesas_pendientes },
@@ -154,6 +155,7 @@
     if (!fechaValida(m.fecha)) formato.push(`la celda ${r.ref.fecha} (fecha) no es una fecha`);
     for (const k of META_ENTEROS) if (m[k] == null || m[k] < 0) formato.push(`falta un número en la celda ${r.ref[k]}`);
     if (!(m.jornada >= 1 && m.jornada <= m.n_jornadas)) formato.push('el número de jornada no está entre las del campeonato');
+    if (m.n_vueltas != null && ![1, 2, 3].includes(m.n_vueltas)) formato.push(`la celda ${r.ref.n_vueltas} (vueltas) tiene que ser 1, 2 o 3`);
     if (m.normativa_url && !/^https:\/\/[^\s/]/i.test(m.normativa_url)) formato.push('el enlace de la normativa tiene que empezar por https://');
     for (const f of r.ENCUENTROS) if (!ESTADOS_ENCUENTRO.includes(f.estado)) formato.push(`el estado del encuentro de la fila ${f._f} no vale`);
     for (const f of r.MESAS) if (!ESTADOS_MESA.includes(f.estado) || ![null, 'l', 'v'].includes(f.ganador)) formato.push(`el estado o el ganador de la mesa de la fila ${f._f} no vale`);
@@ -289,10 +291,11 @@
     return v;
   }
 
-  // E07 → null si el calendario está bien, o qué falla. Cada equipo juega o descansa una vez en cada ronda, y cada pareja de equipos se cruza dos veces, una en casa de cada uno.
+  // E07 → null si el calendario está bien, o qué falla. Cada equipo juega o descansa una vez en cada ronda. En la 1.ª vuelta cada pareja de equipos se cruza una vez
+  // (con 7 y 8, como en las tablas de las reglas); la 2.ª repite sus rondas con local y visitante cambiados, y la 3.ª es igual que la 1.ª.
   function calendarioMal(r, n) {
-    const total = n % 2 ? 2 * n : 2 * (n - 1), rondas = new Map(), cruces = new Set(), vale = (id) => id >= 1 && id <= n;
-    if (r.meta.n_rondas !== total) return `con ${n} equipos son ${total} rondas`;
+    const vueltas = r.meta.n_vueltas, ida = n % 2 ? n : n - 1, total = vueltas * ida, rondas = new Map(), vale = (id) => id >= 1 && id <= n;
+    if (r.meta.n_rondas !== total) return `con ${n} equipos y ${cuantos(vueltas, 'vuelta', 'vueltas')} son ${total} rondas`;
     for (const x of r.ENCUENTROS) {
       if (!(x.ronda >= 1 && x.ronda <= total)) return `hay una ronda que no es de la 1 a la ${total}`;
       const descansa = x.estado === 'descanso';
@@ -300,20 +303,23 @@
       if (!fechaValida(x.fecha) || !(x.jornada >= 1 && x.jornada <= r.meta.n_jornadas)) return `la ronda ${x.ronda} no tiene jornada o fecha`;
       if (!rondas.has(x.ronda)) rondas.set(x.ronda, []);
       rondas.get(x.ronda).push(x);
-      if (descansa) continue;
-      if (cruces.has(x.local + '-' + x.visitante)) return `un encuentro está dos veces con el mismo local (ronda ${x.ronda})`;
-      cruces.add(x.local + '-' + x.visitante);
     }
+    const primera = [], cruces = new Set();                                   // primera[i]: los [local, visitante] de la ronda i+1
+    const junto = (l) => l.map((x) => x.join('-')).sort().join();
     for (let k = 1; k <= total; k++) {
       const l = rondas.get(k) || [], juegan = l.flatMap((x) => (x.visitante == null ? [x.local] : [x.local, x.visitante]));
       if (juegan.length !== n || new Set(juegan).size !== n || l.filter((x) => x.visitante == null).length !== n % 2) return `en la ronda ${k} no juega (o descansa) cada equipo una vez`;
       if (l.some((x) => x.jornada !== l[0].jornada || x.fecha !== l[0].fecha)) return `la ronda ${k} tiene dos jornadas o dos fechas`;
-      if (!FIJADOS[n]) continue;
-      const ida = FIJADOS[n][(k - 1) % (total / 2)].split(' ').map((s) => s.split('-'));
-      const debe = ida.map(([a, b]) => (k > total / 2 ? b + '-' + a : a + '-' + b)).sort().join();
-      if (l.filter((x) => x.visitante != null).map((x) => x.local + '-' + x.visitante).sort().join() !== debe) return `la ronda ${k} no es la del calendario de las reglas para ${n} equipos`;
+      const puestos = l.filter((x) => x.visitante != null).map((x) => [x.local, x.visitante]), vuelta = Math.ceil(k / ida), i = (k - 1) % ida;
+      if (vuelta === 1) {
+        primera[i] = puestos;
+        for (const [a, b] of puestos) cruces.add(a < b ? a + '-' + b : b + '-' + a);
+        if (FIJADOS[n] && junto(puestos) !== junto(FIJADOS[n][i].split(' ').map((s) => s.split('-')))) return `la ronda ${k} no es la del calendario de las reglas para ${n} equipos`;
+      } else if (junto(puestos) !== junto(vuelta === 2 ? primera[i].map(([a, b]) => [b, a]) : primera[i])) {
+        return vuelta === 2 ? `la ronda ${k} no es la ronda ${i + 1} con local y visitante cambiados` : `la ronda ${k} no es igual que la ronda ${i + 1}`;
+      }
     }
-    if (cruces.size !== n * (n - 1)) return 'faltan encuentros';
+    if (cruces.size !== (n * (n - 1)) / 2) return 'en la primera vuelta falta algún encuentro o está repetido';
     return null;
   }
 
