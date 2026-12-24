@@ -45,6 +45,12 @@ bien('una hoja buena no bloquea ni pide confirmar, y el JSON sale exacto (8, 7 c
   assert.deepStrictEqual(E.avisos(E.leer(X.hoja(J, { avisos: AVISOS }))), [{ ronda: 1, equipo: 1, mesa: 2, texto: 'TEXTO DE AVISO QUE NO SE PUBLICA' }], 'para el panel, sin licencia');
   bien('E13: los avisos piden confirmar, se enseñan sin licencia y no entran en el JSON');
 }
+{
+  // Las licencias tampoco pueden salir escritas dentro del texto de un aviso (la de su columna, la de otro jugador o una que no está en ninguna plantilla).
+  const texto = 'En la ronda 2 la mesa 7 repite 90101 y 90205; 99999 no está; licencia 7 mal; 46/ 9001 y NO12 tampoco';
+  assert.deepStrictEqual(E.avisos(E.leer(X.hoja(X.campeonato(), { avisos: [{ codigo: 'x', texto }] }))).map((a) => a.texto), ['En la ronda 2 la mesa 7 repite … y …; … no está; licencia … mal; … y … tampoco']);
+  bien('avisos: ninguna licencia escrita en su texto llega a la mesa');
+}
 
 /* ---------- 2. lo que bloquea ---------- */
 const BASE = X.campeonato({ n: 8, jugadas: 2 });

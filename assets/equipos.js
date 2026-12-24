@@ -126,8 +126,10 @@
     };
   }
 
-  // Los avisos de la hoja, solo para el panel: nunca se publican. Sin licencia.
-  const avisos = (r) => r.AVISOS.map((a) => ({ ronda: a.ronda, equipo: a.equipo, mesa: a.mesa, texto: a.lic ? String(a.texto ?? '').split(a.lic).join('…') : String(a.texto ?? '') }));
+  // Los avisos de la hoja, solo para el panel: nunca se publican. Sin licencias, tampoco las escritas dentro del texto:
+  // lo que venga detrás de «licencia» y todo lo que tenga forma de licencia (4 a 6 cifras, NN/NNNN, NO o F y cifras).
+  const sinLicencias = (t) => t.replace(/(licencias?\s+)(?:\d{2}\/\s?\d{4}|(?:NO|F)?\d+)/gi, '$1…').replace(/(?<![\w\/])(?:\d{2}\/\s?\d{4}|(?:NO|F)\d{1,6}|\d{4,6})(?![\w\/])/g, '…');
+  const avisos = (r) => r.AVISOS.map((a) => ({ ronda: a.ronda, equipo: a.equipo, mesa: a.mesa, texto: sinLicencias(a.lic ? String(a.texto ?? '').split(a.lic).join('…') : String(a.texto ?? '')) }));
 
   const decididas = (j) => j.encuentros.reduce((n, x) => n + x.mesas.filter((q) => q.ganador).length, 0);
 
