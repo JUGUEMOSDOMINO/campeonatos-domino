@@ -49,8 +49,8 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
   await enviar(w, { j: 5, grupo: 'A', mesaN: '2', persona: pers(3, 1), res: X });
   await enviar(w, { j: 5, grupo: 'B', mesaN: '4', persona: pers(7, 1), res: 'P|240-200' });   // por tiempo y la ganadora por debajo de 250: aviso suave
   await pg.click('#jornada-leer'); await pg.waitForFunction(() => /Coinciden/.test((document.querySelector('.mesa-card[data-mesa="B|3"]') || {}).innerText || ''));
-  assert(/Coinciden: Par5-Inv gana 278-260 · por tiempo/.test(await texto(tarjeta(pg, 'B', '3'))), await texto(tarjeta(pg, 'B', '3')));
-  assert(/Coinciden: Par1-Inv gana 300-287\./.test(await texto(tarjeta(pg, 'A', '1'))) && !/por tiempo/.test(await texto(tarjeta(pg, 'A', '1'))));
+  assert(/Coinciden: Par5-Inv \(5\) gana 278-260 · por tiempo/.test(await texto(tarjeta(pg, 'B', '3'))), await texto(tarjeta(pg, 'B', '3')));
+  assert(/Coinciden: Par1-Inv \(1\) gana 300-287\./.test(await texto(tarjeta(pg, 'A', '1'))) && !/por tiempo/.test(await texto(tarjeta(pg, 'A', '1'))));
   assert(/Solo una pareja ha enviado/.test(await texto(tarjeta(pg, 'A', '2'))));
   // aviso suave por tiempo con la ganadora por debajo de 250: solo avisa (la mesa sigue con sus botones, nunca se bloquea); 278 y 300 no lo llevan
   const baja = tarjeta(pg, 'B', '4');
@@ -111,7 +111,7 @@ const sinCortes320 = async (pg, donde) => { await pg.setViewportSize({ width: 32
     assert.strictEqual(await p2.locator('#excel-bloque').textContent(), '1\t300\t100\n4\t278\t260\n', 'por mesa: la publicada con lo publicado y la aceptada');
     assert.strictEqual(await p2.locator('#excel-bloque span.linea-distinta').count(), 1);
     const notas = await texto(p2.locator('#excel-notas'));
-    assert(/Mesa 1 \(grupo A\): ya publicada y NO coincide/.test(notas) && /En los envíos: «Par1-Inv gana 300-287»/.test(notas), notas);
+    assert(/Mesa 1 \(grupo A\): ya publicada y NO coincide/.test(notas) && /En los envíos: «Par1-Inv \(1\) gana 300-287»/.test(notas), notas);
     assert(/Mesa 3 \(grupo B\): publicada como no disputada/.test(notas) && /Sin resultado: mesa 2 \(grupo A\)\./.test(notas), notas);
     assert(/todavía no están en la web/.test(await texto(p2.locator('#excel-aviso'))) && !/columna H/.test(await texto(p2.locator('#paso-excel'))));
     await p2.click('#excel-copiar'); assert.strictEqual(await p2.evaluate(() => navigator.clipboard.readText()), '1\t300\t100\n4\t278\t260\n');

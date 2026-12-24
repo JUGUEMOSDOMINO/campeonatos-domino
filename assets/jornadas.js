@@ -81,7 +81,10 @@
   const mensaje = (txt, malo) => { const e = $('#jornada-mensaje'); e.textContent = u(txt || ''); e.classList.toggle('malo', !!malo); };
 
   const jugadorDe = (sello) => (ctx.modelo().jugadores || []).find((x) => x.sello === sello);
-  const quienEs = (sello) => { const jg = jugadorDe(sello); return jg ? `${jg.nombre || 'Jugador ' + jg.puesto} (${jg.corto})` : 'Un jugador'; };   // lo mismo que se enseña de cada envío
+  // La pareja en pantalla: «Gil-Ruiz (5)»; sin nombre corto, «Pareja 5» (sin repetir el número).
+  const nombrePareja = (id) => { const c = (((ctx.modelo().parejas || []).find((p) => p.id === id) || {}).corto) || 'Pareja ' + id; return /^Pareja \d+$/.test(c) ? c : `${c} (${id})`; };
+  const nombreLado = (ids) => ids.map(nombrePareja).join(' / ');
+  const quienEs = (sello) => { const jg = jugadorDe(sello); return jg ? `${jg.nombre || 'Jugador ' + jg.puesto} (${nombrePareja(jg.pareja)})` : 'Un jugador'; };   // lo mismo que se enseña de cada envío
   const horaDe = (ms) => (Number.isFinite(ms) ? 'el ' + new Date(ms).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'sin hora');
   // 'parejas' si el campeonato es de parejas (cada encuentro es una sola partida, resultado «P|izq-dcha»); undefined en el SP.
   const tipoP = () => (ctx && ctx.actual && ctx.actual.torneo && ctx.actual.torneo.tipo === 'parejas' ? 'parejas' : undefined);
@@ -89,10 +92,9 @@
     const lec = res ? raiz.Envios.leerResultado(res, tipoP()) : null;
     if (!lec) return 'ilegible';
     if (lec.noJugada) return 'No se ha jugado';
-    const corto = (ids) => ids.map((i) => (((ctx.modelo().parejas || []).find((p) => p.id === i) || {}).corto) || 'Pareja ' + i).join(' / ');
-    if (lec.tantos && lec.gana !== undefined) return `${corto(lec.gana === 0 ? mesa.izq : mesa.dcha)} gana ${Math.max(...lec.tantos)}-${Math.min(...lec.tantos)}${lec.porTiempo ? ' · por tiempo' : ''}`;
-    const gana = lec.partidas[0] === 2 ? mesa.izq : mesa.dcha;
-    return `${corto(gana)} gana ${lec.partidas[0]}-${lec.partidas[1]} en partidas (${lec.tantos[0]}-${lec.tantos[1]} en tantos)`;
+    if (lec.tantos && lec.gana !== undefined) return `${nombreLado(lec.gana === 0 ? mesa.izq : mesa.dcha)} gana ${Math.max(...lec.tantos)}-${Math.min(...lec.tantos)}${lec.porTiempo ? ' · por tiempo' : ''}`;
+    const g = lec.partidas[0] === 2 ? 0 : 1;   // quien gana va primero, con sus partidas y sus tantos (aunque sean menos)
+    return `${nombreLado(g ? mesa.dcha : mesa.izq)} gana ${lec.partidas[g]}-${lec.partidas[1 - g]} en partidas (${lec.tantos[g]}-${lec.tantos[1 - g]} en tantos)`;
   }
 
   /* ---------- cargar: la lista de mesas de la web y lo que hay en el intermediario ---------- */
@@ -215,7 +217,7 @@
     return bajo(mio()[clave(f)] || f.resultado) || !!(f.juicio && f.juicio.envios.some((e) => bajo(e.resultado)));
   };
   function tarjeta(f, distinta) {
-    const manual = mio()[clave(f)], pareja = (ids) => ids.map((i) => (((ctx.modelo().parejas || []).find((p) => p.id === i) || {}).corto) || 'Pareja ' + i).join(' / ');
+    const manual = mio()[clave(f)];
     const acciones = [], cambio = !manual && raiz.Revision.cambiada(f, vistosDe(j));
     const boton = (txt, fn, clase) => el('button', { type: 'button', class: 'boton ' + (clase || 'sec') + ' chico', onclick: fn }, txt);
     let estado;
@@ -257,7 +259,7 @@
     else if (!manual && f.estado !== 'aceptada' && rechazosDe(j)[clave(f)] !== undefined) avisos.push(el('p', { class: 'nota malo aviso-cambio' }, avisoRechazo(f)));
     const marcas = [reclamadas ? 'con reclamación' : null, avisos.length ? 'con aviso' : null, distinta ? 'no coincide con la web' : null];
     const det = el('details', null,
-      el('summary', null, el('h3', null, `Grupo ${f.mesa.grupo} · mesa ${f.mesa.numero}`), ' · ', el('span', { class: 'mesa-parejas' }, `${pareja(f.mesa.izq)} contra ${pareja(f.mesa.dcha)}`), ' · ',
+      el('summary', null, el('h3', null, `Grupo ${f.mesa.grupo} · mesa ${f.mesa.numero}`), ' · ', el('span', { class: 'mesa-parejas' }, `${nombreLado(f.mesa.izq)} contra ${nombreLado(f.mesa.dcha)}`), ' · ',
         el('span', { class: 'mesa-corto' }, [...lineaDe(f, pub), ...marcas].filter(Boolean).join(' · '))),
       el('p', { class: 'mesa-estado' }, estado), avisos, reclamadas, lineas, acciones.length ? el('div', { class: 'acciones' }, acciones) : null, el('div', { class: 'mio-hueco' }));
     const card = el('article', { class: 'mesa-card estado-' + f.estado, 'data-mesa': clave(f) }, det);
