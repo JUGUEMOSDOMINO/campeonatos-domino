@@ -346,6 +346,7 @@
     return indiceDe(ts, publicado);
   }
   function indiceNuevo(ind, j) {
+    if (j.torneo.tipo === 'equipos') return (raiz.Equipos || require('./equipos.js')).indiceNuevo(ind, j);
     const t = j.torneo;
     const primero = j.clasificacion.find((x) => x.grupo === 'A' && x.puesto === 1);
     const p = primero && j.participantes.find((x) => x.id === primero.id);
