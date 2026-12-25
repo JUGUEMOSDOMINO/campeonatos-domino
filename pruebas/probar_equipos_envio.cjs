@@ -1,0 +1,181 @@
+// resultado.html en un campeonato por equipos: entrar, enviar mesa a mesa, corregir, sin conexión y con el móvil de cada jugador. Contra el intermediario de verdad (equipos_worker.cjs).
+// Uso: node pruebas/probar_equipos_envio.cjs [url-base, por defecto http://localhost:8765]
+'use strict';
+const assert = require('assert');
+const { chromium } = require('playwright');
+const { T, crear, abrir, A, X } = require('./equipos_worker.cjs');
+let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
+const igual = assert.deepStrictEqual, URL_ = `resultado.html?t=${T}`;
+const cifras = (equipo, n = 1) => X.campeonato({ n: 8 }).equipos[equipo - 1].jugadores[n - 1].lic.slice(-4);
+async function entrar(pg, equipo, n = 1) { await pg.fill('#licencia', cifras(equipo, n)); await pg.click('#form-licencia button'); await pg.waitForSelector('.eq-yo'); }
+const texto = (pg, s = '#app') => pg.innerText(s);
+async function poner(pg, n, { g, p, t, c, d }) {
+  await pg.click('#abrir-' + n);
+  await rellenar(pg, n, { g, p, t, c, d });
+  await pg.click('#form-mesa button[type=submit]');
+}
+async function rellenar(pg, n, { g, p, t, c, d }) {
+  if (d) { await pg.check('#f' + n); return pg.check(`#d${n}${d}`); }
+  await pg.check(`#g${n}${g}`); await pg.fill('#p' + n, String(p));
+  if (t) { await pg.check('#t' + n); await pg.fill('#c' + n, String(c)); }
+}
+
+(async () => {
+  const b = await chromium.launch();
+  // Cada apartado lleva su intermediario y su ventana: van a la vez.
+  const apartados = [
+    /* ---- entrar ---- */
+    async () => {
+      const w = await crear({ forma: 'mesas' }); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_), { pg } = s;
+      await pg.waitForSelector('#licencia'); await s.mirar('entrar');
+      await pg.fill('#licencia', '12'); await pg.click('#form-licencia button');
+      assert.match(await texto(pg, '#licencia-msg'), /4 últimas cifras/);
+      await pg.fill('#licencia', '7777'); await pg.click('#form-licencia button');
+      assert.match(await texto(pg, '#licencia-msg'), /en las plantillas/);
+      igual(w.peticiones.length, 0);
+      bien('unas cifras mal escritas o que no son de nadie se dicen sin preguntar al intermediario: no gastan intentos');
+      await entrar(pg, 1);
+      const t = await texto(pg);
+      assert.match(t, /Alba Alcor Arce · Peña Alerce/); assert.match(t, /Ronda 1: contra Peña Boj/); igual((t.match(/Sin enviar\./g) || []).length, 7);
+      await s.mirar('por mesas a 320 px');
+      await pg.reload(); await pg.waitForSelector('.eq-mesas');
+      bien('el capitán entra con 4 cifras y ve su encuentro y sus 7 mesas; al volver no las teclea otra vez');
+      await pg.click('text=No soy yo'); await pg.waitForSelector('#licencia');
+      igual(await pg.evaluate(() => Object.keys(localStorage).filter((k) => /licencia|borrador/.test(k))), []);
+      await entrar(pg, 1, 3);
+      assert.match(await texto(pg), /envía los resultados otra persona/); igual(w.db.crudo.prepare('SELECT COUNT(*) n FROM fallos').get().n, 0);
+      await s.mirar('quien no envía');
+      bien('«No soy yo» lo borra todo; un jugador que no envía ve quién tiene que hacerlo y no cuenta como fallo');
+      await s.ctx.close();
+    },
+    /* ---- mesa a mesa ---- */
+    async () => {
+      const w = await crear({ forma: 'mesas' }); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_), { pg } = s;
+      await pg.waitForSelector('#licencia'); await entrar(pg, 2);                 // equipo 2: visitante del 1
+      await pg.click('#abrir-3');
+      await pg.click('#form-mesa button[type=submit]'); assert.match(await texto(pg, '#msg-3'), /quién ha ganado/);
+      await pg.check('#g3n'); assert.match(await texto(pg, '#form-mesa'), /Tantos de ellos/); await s.mirar('formulario de una mesa');
+      await pg.fill('#p3', '350'); await pg.click('#form-mesa button[type=submit]'); assert.match(await texto(pg, '#msg-3'), /empate/);
+      await pg.fill('#p3', '210'); igual(await texto(pg, '#form-mesa button[type=submit]'), 'Enviar: ganamos 350 a 210');
+      await pg.click('#form-mesa button[type=submit]'); await pg.waitForSelector('#eq-nota');
+      assert.match(await texto(pg), /Ganamos 350 a 210\s+Enviada\. Falta el otro equipo/);
+      igual((await A.abrirMesa(w.k, { t: T, ronda: 1, grupo: 'E1', mesa: 3, sello: await A.selloAsiento(w.k, T, 2, 3), sobre: JSON.parse(w.db.crudo.prepare('SELECT sobre FROM envios').get().sobre) })).tantos, [210, 350]);
+      bien('se toca quién gana, se escriben solo los tantos del que pierde y el botón repite lo que se va a enviar; viaja como local-visitante');
+      await poner(pg, 1, { g: 'e', p: 180, t: true, c: 240 }); await pg.waitForSelector('text=Perdimos 180 a 240, por tiempo');
+      await poner(pg, 2, { d: 'e' }); await pg.waitForSelector('text=175 a 0: faltó su pareja');
+      bien('«por tiempo» y «faltaba una pareja»');
+      await w.enviar(1, { 3: [210, 350], 1: [240, 170] });
+      await poner(pg, 4, { g: 'n', p: 5 }); await pg.waitForSelector('text=Coincide con el otro equipo.');
+      const t = await texto(pg); assert.match(t, /Perdimos 180 a 240, por tiempo\s+No coincide/); assert(!/170/.test(t));
+      igual([await pg.locator('#abrir-3').count(), await texto(pg, '#abrir-1')], [0, 'Corregir']);
+      await pg.click('#abrir-1'); igual([await pg.inputValue('#p1'), await pg.inputValue('#c1'), await pg.isChecked('#t1')], ['180', '240', true]);
+      await pg.fill('#p1', '170'); await pg.click('#form-mesa button[type=submit]'); await pg.waitForFunction(() => document.querySelectorAll('.eq-mesas .bien').length === 2);
+      await s.mirar('mesas en todos los estados');
+      bien('la que no coincide se corrige con lo enviado ya puesto, sin decir qué envió el otro; la que coincide ya no se toca');
+      await poner(pg, 5, { g: 'n', p: 10 }); await pg.waitForSelector('#eq-nota'); await w.enviar(1, { 5: [20, 350] });
+      await pg.reload(); await pg.waitForSelector('#abrir-5'); await poner(pg, 5, { g: 'n', p: 11 });
+      await pg.waitForSelector('#eq-nota.alerta'); assert.match(await texto(pg, '#eq-nota'), /La mesa 5 no coincide con lo que ha enviado el otro equipo\. Habla con su capitán/);
+      bien('el segundo en enviar sabe al momento que no coincide');
+      await w.admin('POST', '/j/1/cierre', { cerrada: true });
+      await poner(pg, 6, { g: 'n', p: 1 }); await pg.waitForSelector('#eq-nota.alerta'); assert.match(await texto(pg), /ronda está cerrada/); igual(await pg.locator('[id^=abrir-]').count(), 0);
+      bien('con la ronda cerrada no entra nada y lo dice');
+      await s.ctx.close();
+    },
+    /* ---- sin conexión ---- */
+    async () => {
+      const w = await crear({ forma: 'mesas' }); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_, { reloj: true }), { pg } = s;
+      await pg.waitForSelector('#licencia'); await entrar(pg, 1);
+      w.falla = (r) => (/acta$/.test(r) ? 429 : null);
+      await poner(pg, 1, { g: 'n', p: 100 }); await pg.waitForSelector('.eq-espera');
+      assert.match(await texto(pg, '#eq-cola'), /guardado en el móvil y se vuelve a enviar solo/); await s.mirar('en cola');
+      w.falla = () => 'corte'; await pg.clock.runFor(6000); await pg.waitForSelector('.eq-espera');
+      igual(w.db.crudo.prepare('SELECT COUNT(*) n FROM envios').get().n, 0);
+      w.falla = null; await pg.clock.runFor(70000); await pg.waitForSelector('text=Enviada. Falta el otro equipo.');
+      bien('con 429 o sin conexión reintenta solo, y entra en cuanto se puede');
+      w.falla = (r) => (/acta$/.test(r) ? 'pierde' : null);
+      await poner(pg, 2, { g: 'n', p: 50 }); await pg.waitForSelector('.eq-espera'); w.falla = null; await pg.clock.runFor(8000);
+      await pg.waitForFunction(() => /Ganamos 350 a 50/.test(document.querySelector('#app').innerText) && !document.querySelector('.eq-espera'));
+      igual(w.db.crudo.prepare("SELECT version FROM envios WHERE mesa = '2'").get().version, 1);
+      bien('si llegó y lo que se perdió fue la respuesta, no lo manda dos veces');
+      w.falla = () => 'corte'; await poner(pg, 3, { g: 'e', p: 77 }); await pg.waitForSelector('.eq-espera'); await pg.waitForTimeout(100);
+      igual(/77|"g"/.test(await pg.evaluate(() => localStorage['tumesa.borrador.equipos-inventado-2027'])), false);
+      await pg.close(); w.falla = null;
+      const s2 = await abrir(b, w, URL_, { ctx: s.ctx }); await s2.pg.waitForSelector('text=Perdimos 77 a 350');
+      bien('si se cierra la página con algo en cola, al volver a abrirla lo envía; el borrador está cifrado');
+      await s2.pg.click('#abrir-4'); await rellenar(s2.pg, 4, { g: 'n', p: 33 }); await s2.pg.waitForTimeout(100); await s2.pg.reload(); await s2.pg.waitForSelector('#abrir-4'); await s2.pg.click('#abrir-4');
+      igual(await s2.pg.inputValue('#p4'), '33');
+      await s2.pg.waitForTimeout(100);
+      await s2.pg.evaluate(() => { const k = 'tumesa.borrador.equipos-inventado-2027', o = JSON.parse(localStorage[k]); o.f -= 24 * 3600 * 1000 + 1000; localStorage[k] = JSON.stringify(o); });
+      await s2.pg.reload(); await s2.pg.waitForSelector('#abrir-4');
+      igual(await s2.pg.evaluate(() => localStorage['tumesa.borrador.equipos-inventado-2027'] || null), null);
+      bien('lo que se estaba escribiendo sigue ahí al volver, y se borra a las 24 horas');
+      await s.ctx.close();
+    },
+    /* ---- la pantalla se pone al día sola ---- */
+    async () => {
+      const w = await crear({ forma: 'mesas' });
+      const s = await abrir(b, w, URL_, { reloj: true }), { pg } = s;
+      await pg.waitForSelector('#licencia'); await entrar(pg, 1); assert.match(await texto(pg), /ninguna ronda/);
+      await w.abrirRonda(1); await pg.clock.runFor(34000); await pg.waitForSelector('#abrir-1');
+      await pg.click('#abrir-1'); await pg.check('#g1n'); await pg.fill('#p1', '12'); await pg.focus('#p1');
+      await w.enviar(2, { 2: [350, 9] }); await w.abrirRonda(2); await pg.clock.runFor(34000); await pg.waitForSelector('text=Ir a la ronda 2');
+      igual([await pg.inputValue('#p1'), await pg.evaluate(() => document.activeElement.id), await pg.inputValue('#ronda')], ['12', 'p1', '1']);
+      await s.mirar('ronda nueva');
+      await pg.click('text=Ir a la ronda 2'); await pg.waitForSelector('text=Ronda 2: contra'); 
+      const n = w.peticiones.length; for (let i = 0; i < 12; i++) { await pg.clock.runFor(10000); await pg.waitForTimeout(40); } assert(w.peticiones.length - n >= 3 && w.peticiones.length - n <= 4, 'lecturas en 2 min: ' + (w.peticiones.length - n));
+      bien('mira cada 30 s: aparece la ronda, no quita lo que se está escribiendo ni el cursor, y no salta de ronda con mesas sin acabar');
+      await s.ctx.close();
+    },
+    /* ---- envían los jugadores ---- */
+    async () => {
+      const w = await crear({ forma: 'mesas' }); await w.registrar({ 1: 'todos' }); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_), { pg } = s;
+      await pg.waitForSelector('#licencia'); await entrar(pg, 1, 9);
+      assert.match(await texto(pg), /¿En qué mesa juegas\?/); await s.mirar('en qué mesa');
+      await pg.click('#mi-mesa-5'); await rellenar(pg, 5, { g: 'n', p: 60 }); await pg.click('#form-mesa button[type=submit]'); await pg.waitForSelector('text=Ganamos 350 a 60');
+      igual(await pg.locator('.eq-mesas > li').count(), 1);
+      bien('si envían los jugadores, cada uno dice en qué mesa juega y ve solo la suya');
+      await s.ctx.close();
+    },
+    /* ---- dos personas con las mismas cifras, y un cedido ---- */
+    async () => {
+      const J = X.campeonato({ n: 8 });
+      J.equipos[1].jugadores[0].lic = '91101';                                    // mismas 4 últimas que otra inventada
+      J.equipos[2].jugadores[4].lic = '81101';
+      const ced = J.equipos[0].jugadores.splice(4, 1)[0]; J.equipos[3].jugadores.push({ ...ced, cedido_de: 1, desde_jornada: 2 });
+      const w = await crear({ J, forma: 'mesas' }); await w.registrar({ 1: 'todos', 2: [1], 3: [5], 4: 'todos' }, 1); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_), { pg } = s;
+      await pg.waitForSelector('#licencia'); await pg.fill('#licencia', '1101'); await pg.click('#form-licencia button'); await pg.waitForSelector('#t-quien');
+      igual(await pg.locator('.quien').allInnerTexts(), ['Alba Alcor Arce · Peña Boj', 'Elsa Encina Era · Peña Ciprés']); await s.mirar('quién eres');
+      await pg.click('text=Peña Ciprés'); await pg.waitForSelector('text=Ronda 1: contra Peña Drago');
+      bien('con las mismas cuatro cifras: «¿Quién eres?» con nombre y equipo');
+      await pg.click('text=No soy yo'); await pg.fill('#licencia', ced.lic.slice(-4)); await pg.click('#form-licencia button'); await pg.waitForSelector('text=Ronda 1: contra Peña Boj');
+      await w.registrar({ 1: 'todos', 4: 'todos' }, 2);
+      await pg.reload(); await pg.waitForSelector('text=Ronda 1: contra Peña Ciprés'); assert.match(await texto(pg), /Peña Drago/);
+      bien('un cedido entra con su equipo de siempre y, desde la jornada de la cesión, con el nuevo');
+      await s.ctx.close();
+    },
+    /* ---- cómo se llega ---- */
+    async () => {
+      const w = await crear({ forma: 'mesas' });
+      const s = await abrir(b, w, 'index.html'), { pg } = s;
+      igual(await (await pg.waitForSelector('a.boton-enviar')).getAttribute('href'), `resultado.html?t=${T}&d=datos%2F_prueba`);
+      await pg.goto(`${new URL(pg.url()).origin}/torneo.html?t=${T}&d=datos/_prueba`); await pg.click('.enlace-envios-torneo a'); await pg.waitForSelector('#licencia');
+      const sin = await crear({ forma: null }); sin.conEnvios = false;
+      const s2 = await abrir(b, sin, `torneo.html?t=${T}`); await s2.pg.waitForSelector('#contenido > *:not(.vacio)'); igual(await s2.pg.locator('.enlace-envios-torneo').count(), 0);
+      bien('el botón sale en la portada y en la página del campeonato solo si los envíos están abiertos');
+      await s.ctx.close(); await s2.ctx.close();
+    },
+    /* ---- sin envíos abiertos ---- */
+    async () => {
+      const w = await crear({ forma: null }); w.conEnvios = false;
+      const s = await abrir(b, w, URL_); await s.pg.waitForSelector('.aviso'); assert.match(await texto(s.pg), /todavía no ha abierto los envíos/); await s.ctx.close();
+      bien('sin los envíos abiertos lo dice');
+    },
+  ];
+  try { await Promise.all(apartados.map((f) => f())); } finally { await b.close(); }
+  console.log(`\n${ok} comprobaciones bien`);
+})().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 24).join('\n'), (e.stack || '').split('\n').find((l) => /probar_equipos_envio/.test(l))); process.exit(1); });

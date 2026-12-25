@@ -132,7 +132,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     if (f !== 'mesa.js') {
       assert(!/api\.github\.com|tumesa\.token\b(?!env)/.test(s), f + ': toca el token o la API de GitHub fuera de mesa.js');
       assert(f === 'buzon.js' || !/Authorization/.test(s), f + ': pone una cabecera Authorization fuera de mesa.js (GitHub) y buzon.js (el Worker)');
-      if (f !== 'cifra.js' && f !== 'envios.js' && f !== 'huella.js' && f !== 'mano.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token), cifra.js (clave), envios.js (las 4 cifras de la licencia, comprobado aparte) huella.js (huella SHA-256) y mano.js (lo escrito a mano, comprobado aparte)');
+      if (f !== 'cifra.js' && f !== 'envios.js' && f !== 'huella.js' && f !== 'mano.js' && f !== 'borrador.js') assert(!/localStorage|sessionStorage/.test(s), f + ': guarda algo en el navegador fuera de mesa.js (token), cifra.js (clave), envios.js (las 4 cifras de la licencia, comprobado aparte) huella.js (huella SHA-256) mano.js (lo escrito a mano, comprobado aparte) y borrador.js (el borrador cifrado de equipos, comprobado aparte)');
       if (!['web.js', 'envios.js', 'buzon.js'].includes(f)) assert(!/\bfetch\(/.test(s), f + ': usa fetch');
     }
   }
@@ -175,6 +175,13 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   M.guardar('sp-prueba', 3, { 'A|1': 'J|2-1|640-590', 'A|2': 'Ana Inventada', 'nombre': 'NO-JUGADA' });
   assert.deepStrictEqual([...caja], [['tumesa.mano.sp-prueba.3', '{"A|1":"J|2-1|640-590"}']], 'mano.js: solo grupo, mesa y resultado');
   delete globalThis.localStorage;
+  // borrador.js (envíos por equipos): solo «tumesa.licencia.<campeonato>» (4 cifras y sello, como envios.js) y «tumesa.borrador.<campeonato>», que va cifrado con AES-GCM; las dos caducan a las 24 h; sin red.
+  const borrador = fs.readFileSync(path.join(raiz, 'assets/borrador.js'), 'utf8'), codigoBorrador = borrador.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.deepStrictEqual((codigoBorrador.match(/localStorage(\.\w+)?/g) || []).sort(), ['localStorage.getItem', 'localStorage.removeItem', 'localStorage.setItem'], 'borrador.js: solo getItem, setItem y removeItem');
+  assert.deepStrictEqual(codigoBorrador.match(/'tumesa\.[^']*'/g), ["'tumesa.licencia.'", "'tumesa.borrador.'"], 'borrador.js: guarda con otra clave');
+  assert.deepStrictEqual(codigoBorrador.match(/caja\.poner\([^;]*/g).map((x) => x.replace(/\s+/g, ' ')), ['caja.poner(LS, p ? { c, p, f } : { c, f })', "caja.poner(LS, { f, iv: aB64(iv), ct: aB64(new Uint8Array(await sutil.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, k.aes, enc.encode(texto)))) })"], 'borrador.js: guarda otra cosa, o sin cifrar');
+  assert(/VALE_MS = 24 \* 3600 \* 1000/.test(borrador) && /Date\.now\(\) - o\.f <= VALE_MS/.test(borrador) && !/fetch|XMLHttpRequest|sendBeacon|sessionStorage|indexedDB|document\.cookie/.test(codigoBorrador), 'borrador.js: no caduca a las 24 h, o usa red u otro almacén');
+  bien('borrador.js: solo guarda las 4 cifras con el sello y un borrador cifrado, los dos 24 horas, y no habla con la red');
   bien('mano.js: solo guarda «grupo|mesa → resultado» en «tumesa.mano.<campeonato>.<jornada>», lo valida y no habla con la red');
   assert(/!\/\^\\d\{4\}\$\/\.test\(o\.c\)/.test(envios) && /SELLO = \/\^\[A-Za-z0-9_-\]\{22\}\$\//.test(envios), 'envios.js: no valida lo guardado al leerlo');
   bien('envios.js: un solo fetch, al intermediario de la <meta>, sin credenciales ni caché, sin direcciones escritas en el código; solo guarda en localStorage («tumesa.licencia.<campeonato>»: 4 cifras y sello) y lo valida al leerlo');

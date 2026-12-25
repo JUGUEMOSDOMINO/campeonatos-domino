@@ -155,6 +155,18 @@
   let vigila = null;
   const ESPERA_MS = () => 20000 + Math.floor(Math.random() * 10000);   // de 20 a 30 s, con azar: ni cien móviles a la vez ni un tope por red
 
+  // La única petición al intermediario de todo el lado del jugador. Sin conexión o sin respuesta en 15 s: status 0.
+  async function pedir(t, ruta, cuerpo) {
+    const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const base = raiz.document.querySelector('meta[name=intermediario]').content;
+      const r = await fetch(`${base}/v1/t/${t}/${ruta}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal });
+      let json = null; try { json = await r.json(); } catch (e) { /* sin cuerpo */ }
+      return { status: r.status, json };
+    } catch (e) { return { status: 0, json: null }; } finally { clearTimeout(reloj); }
+  }
+  Envios.pedir = pedir;
+
   async function pantalla(det) {
     const { el, poner, instante } = raiz.TuMesa, $ = (s) => raiz.document.querySelector(s);
     raiz.clearTimeout(vigila);
@@ -168,6 +180,7 @@
       return aviso(/ 404$/.test(e.message) ? 'Este campeonato no está en la web.' : 'No se ha podido abrir el campeonato. Comprueba la conexión y prueba otra vez dentro de un minuto.');
     }
     if (!a.torneo || !raiz.TuMesa.TIPOS_CON_ENVIOS.includes(a.torneo.tipo)) return aviso('Este campeonato todavía no recibe resultados desde aquí. Dale el resultado a la Mesa de Control Informático.');
+    if (a.torneo.tipo === 'equipos') return raiz.EquiposEnvio.pantalla({ det, a, t });   // siete mesas por encuentro: tiene su propia pantalla
     const j = a.jornada && a.jornada.numero;   // va a la ruta del intermediario: solo un entero de 1 a 99
     if (!Number.isInteger(j) || j < 1 || j > 99) return aviso(T.jornada);
     const parejas = a.torneo.tipo === 'parejas', tipo = parejas ? 'parejas' : undefined, X = parejas ? TP : TS;   // parejas: una sola partida por encuentro; si no, el SP de siempre
@@ -227,15 +240,7 @@
     function olvidar() { try { raiz.localStorage.removeItem(LS); } catch (e) { /* nada que borrar */ } }
 
     /* ---- red ---- */
-    async function llamar(ruta, cuerpo) {
-      const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), 15000);
-      try {
-        const base = raiz.document.querySelector('meta[name=intermediario]').content;
-        const r = await fetch(`${base}/v1/t/${t}/j/${j}/${ruta}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal });
-        let json = null; try { json = await r.json(); } catch (e) { /* sin cuerpo */ }
-        return { status: r.status, json };
-      } catch (e) { return { status: 0, json: null }; } finally { clearTimeout(reloj); }
-    }
+    const llamar = (ruta, cuerpo) => pedir(t, `j/${j}/${ruta}`, cuerpo);
     // El texto de un fallo que no es del envío en sí. Todos los fallos de la licencia dicen lo mismo.
     function textoFallo(r) {
       const e = r.json && r.json.error;

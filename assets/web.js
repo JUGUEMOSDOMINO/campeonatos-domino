@@ -54,7 +54,7 @@
   const tipoDe = (t) => TIPOS[t] || TIPOS.parejas;
   // Tipos de campeonato cuyos jugadores envían el resultado desde resultado.html. Para añadir otro, una palabra más aquí.
   // «parejas» también es el tipo de torneos que no usan envíos: el botón de la portada solo sale si el campeonato tiene sus envíos abiertos (existe datos/<id>/envios.json, ver hayEnvios). El SP no pasa por ahí.
-  const TIPOS_CON_ENVIOS = ['sp', 'parejas'];
+  const TIPOS_CON_ENVIOS = ['sp', 'parejas', 'equipos'];
   // Tipos que van aparte: sus jugadores no entran en el buscador de la portada (ni en el de otros campeonatos), en la ficha del ranking ni en la revisión de nombres de la mesa. Se cambia aquí.
   const TIPOS_APARTE = ['equipos'];
   const conJugadores = (t) => t.tipo !== 'ranking' && !TIPOS_APARTE.includes(t.tipo);
@@ -991,7 +991,12 @@ lista.after(bannerCal, btnLibro, libro);
     if (!E.tabs.some(([k]) => k === E.ver)) E.ver = 'clasificacion';
     cabecera(); pestanas();
     const cont = $('#contenido');
-    if (esEquipos() && E.ver !== 'normativa') window.EquiposWeb.pintar(cont, { E, el, poner, url, irA, fechaLarga });
+    if (esEquipos() && E.ver !== 'normativa') {
+      const envios = E.ver === 'resumen' && await hayEnvios(E.id);
+      if (marca !== pintando) return;
+      window.EquiposWeb.pintar(cont, { E, el, poner, url, irA, fechaLarga });
+      if (envios) cont.append(el('p', { class: 'enlace-envios-torneo' }, el('a', { class: 'boton sec', href: url('resultado.html', { t: E.id }) }, 'Enviar resultados de mi equipo')));
+    }
     else if (E.ver === 'resumen') await pintarResumen(cont);
     else if (E.ver === 'clasificacion') await pintarClasificacion(cont);
     else if (E.ver === 'mesas') await pintarMesas(cont);
