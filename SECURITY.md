@@ -294,6 +294,14 @@ Mismo mecanismo que el del Súper Prestigio (licencia con sello, sobre y marca c
 - **El acta que se guarda o se imprime** se hace en el móvil, lleva nombres y no licencias, y no se sube a ningún sitio. No se admiten fotos.
 - **Borrado.** Las alineaciones y los envíos se borran a los 60 días de cerrar el campeonato, con todo lo demás del intermediario.
 
+## Archivos nuevos
+
+- `pruebas/aprobados.json` es la lista cerrada de los archivos que git sigue. Uno que no esté en ella hace fallar `probar_seguridad.cjs`, que dice cuál es. Cambiar uno que ya está no hace fallar nada.
+- Quedan fuera las rutas de `datos/` que escribe el panel (`RUTA_OK`, en `assets/mesa.js`), porque las vigila `vigilar-datos.yml`. La prueba también falla si `RUTA_OK` deja de coincidir con la copia que lleva.
+- Toda página `.html` de la raíz tiene que estar en uno de los grupos de `probar_seguridad.cjs`, cada uno con su CSP exacta.
+- Para aprobar un archivo nuevo se consulta a Jeel: qué es y para qué hace falta. Si lo aprueba, su ruta se añade a la lista en la misma petición a `main`, que también revisa Jeel.
+- El contenido que va tras la contraseña se sube cifrado desde el panel (`publicar.html`, «Subir archivo»), nunca en claro.
+
 ## Revisar cuando cambie algo
 
 Si se añade una página, tiene que llevar las cuatro etiquetas `<meta>` (CSP, referrer, robots y googlebot) y ningún script ni estilo en línea. `pruebas/probar_seguridad.cjs` lo comprueba, y también que el token y la dirección de la API de GitHub solo aparecen en `assets/mesa.js` y que solo `mesa.js` (token) y `cifra.js` (clave) guardan algo en el navegador. `pruebas/probar_contrasena.cjs` falla si, existiendo `datos/clave.json`, queda en `datos/` algún archivo sin cifrar.

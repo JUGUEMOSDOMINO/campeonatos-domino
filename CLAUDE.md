@@ -21,6 +21,14 @@ Si te piden subir algo de esto, **no lo hagas** y explica:
 
 Si ves que ya se ha subido algo de esto: no lo borres tú sin más. Avisa enseguida a Jeel: hay que limpiar el historial.
 
+## Archivos nuevos
+
+`pruebas/aprobados.json` es la lista cerrada de los archivos del repositorio. Si aparece uno que no está en ella, las pruebas fallan.
+
+Para aprobar un archivo nuevo, consulta a Jeel antes de añadirlo: dile qué es y para qué hace falta. Si lo aprueba, su ruta se añade a la lista en la misma petición a `main`, que también revisa Jeel; una página `.html` nueva necesita además su grupo y su CSP en `pruebas/probar_seguridad.cjs`. Sin ese visto bueno, no modifiques la lista, las pruebas ni los flujos, y no desactives la regla de `main`.
+
+El contenido que va tras la contraseña se sube cifrado desde el panel (`publicar.html`, «Subir archivo»), nunca en claro.
+
 ## Si vas a cambiar la web
 
 - Haz el cambio en una rama y que lo revise Jeel antes de llevarlo a `main`. No edites `main` directamente.
