@@ -116,7 +116,14 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       await s2.pg.evaluate(() => { const k = 'tumesa.borrador.equipos-inventado-2027', o = JSON.parse(localStorage[k]); o.f -= 24 * 3600 * 1000 + 1000; localStorage[k] = JSON.stringify(o); });
       await s2.pg.reload(); await s2.pg.waitForSelector('#abrir-4');
       igual(await s2.pg.evaluate(() => localStorage['tumesa.borrador.equipos-inventado-2027'] || null), null);
-      bien('lo que se estaba escribiendo sigue ahí al volver, y se borra a las 24 horas');
+      // Caducados los dos: se borran al abrir la página, sin entrar, y también si los envíos ya no están abiertos. Lo que no ha caducado se queda.
+      const claves = ['tumesa.borrador.equipos-inventado-2027', 'tumesa.licencia.equipos-inventado-2027'], quedan = () => s2.pg.evaluate((l) => l.filter((k) => localStorage[k]), claves);
+      const envejecer = () => s2.pg.evaluate((l) => { for (const k of l) { const o = JSON.parse(localStorage[k]); o.f -= 24 * 3600 * 1000 + 1000; localStorage[k] = JSON.stringify(o); } }, claves);
+      const escribir = async () => { await s2.pg.click('#abrir-4'); await s2.pg.check('#g4n'); await s2.pg.fill('#p4', '34'); await s2.pg.waitForTimeout(100); igual(await quedan(), claves); };
+      await escribir(); await envejecer(); await s2.pg.reload(); await s2.pg.waitForSelector('#licencia'); igual(await quedan(), []);
+      await entrar(s2.pg, 1); await escribir(); w.conEnvios = false; await s2.pg.reload(); await s2.pg.waitForSelector('text=todavía no ha abierto los envíos'); igual(await quedan(), claves);
+      await envejecer(); await s2.pg.reload(); await s2.pg.waitForSelector('text=todavía no ha abierto los envíos'); igual(await quedan(), []);
+      bien('lo que se estaba escribiendo sigue ahí al volver; pasadas 24 horas, al abrir la página se borran el borrador y las cifras antes de pedirlas');
       await s.ctx.close();
     },
     /* ---- la pantalla se pone al día sola ---- */

@@ -1,7 +1,7 @@
 /* Lo único que la pantalla de equipos (equipos-envio.js) guarda en el móvil, y solo 24 horas. Dos claves de localStorage por campeonato:
      tumesa.licencia.<campeonato>  { c: 4 cifras, p?: sello elegido, f: fecha }   la misma que la pantalla de siempre (envios.js)
      tumesa.borrador.<campeonato>  { f: fecha, iv, ct }                           lo que se está escribiendo, cifrado con la clave de envíos del campeonato
-   Se comprueban al leer; si no valen o han caducado, se borran. Sin red. */
+   Se comprueban al leer y, las dos, al abrir la página (caducar): si no valen o han caducado, se borran. Sin red. */
 (function (raiz) {
   'use strict';
   const VALE_MS = 24 * 3600 * 1000, SELLO = /^[A-Za-z0-9_-]{22}$/, enc = new TextEncoder();
@@ -13,8 +13,12 @@
   const deB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)), aB64 = (u) => { let s = ''; for (const b of u) s += String.fromCharCode(b); return btoa(s); };
   const vigente = (o) => !!o && Number.isInteger(o.f) && o.f <= Date.now() + 60000 && Date.now() - o.f <= VALE_MS;
 
+  const LICENCIA = 'tumesa.licencia.', BORRADOR = 'tumesa.borrador.';
+  // Al abrir la página, antes de pedir las cifras: lo caducado se borra aunque luego no entre nadie.
+  const caducar = (t) => { for (const k of [LICENCIA + t, BORRADOR + t]) if (!vigente(caja.leer(k))) caja.quitar(k); };
+
   function acceso(t) {
-    const LS = 'tumesa.licencia.' + t;
+    const LS = LICENCIA + t;
     const quitar = () => caja.quitar(LS);
     return {
       leer() {
@@ -29,7 +33,7 @@
   }
   // k: lo que da Envios.claves. El texto va atado al campeonato: el borrador de uno no se abre en otro.
   function borrador(k, t) {
-    const LS = 'tumesa.borrador.' + t, aad = enc.encode('borrador|' + t), sutil = raiz.crypto.subtle;
+    const LS = BORRADOR + t, aad = enc.encode('borrador|' + t), sutil = raiz.crypto.subtle;
     let cola = Promise.resolve();
     const quitar = () => { cola = cola.then(() => caja.quitar(LS)); return cola; };
     return {
@@ -50,5 +54,5 @@
       quitar,
     };
   }
-  raiz.Borrador = { acceso, borrador };
+  raiz.Borrador = { caducar, acceso, borrador };
 })(window);

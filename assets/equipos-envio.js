@@ -29,6 +29,7 @@
 
   async function pantalla({ det, a, t }) {
     const { el, poner } = raiz.TuMesa, E = raiz.Envios, A = raiz.Acta, $ = (s) => raiz.document.querySelector(s), app = $('#app');
+    raiz.Borrador.caducar(t);
     $('.cab h1').textContent = 'Enviar resultados de mi equipo';
     poner($('#cab-resultado'), el('p', { class: 'linea' }, a.torneo.nombre), el('p', { class: 'linea' }, el('a', { href: raiz.TuMesa.url('torneo.html', { t }) }, 'Ver el campeonato')));
     const aviso = (txt) => poner(app, el('p', { class: 'aviso alerta', role: 'status' }, txt));

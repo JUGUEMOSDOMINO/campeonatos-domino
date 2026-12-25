@@ -75,7 +75,7 @@ async function panel(b, w, op = {}) {
       const w = await crear({ forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1));
       const s = await panel(b, w), { pg } = s, n1 = (i) => A.largo(w.J.equipos[0].jugadores[i]), n2 = (i) => A.largo(w.J.equipos[1].jugadores[i]);
       assert.match(await texto(pg, '#alin-1'), /entregada/); assert.match(await texto(pg, '#alin-2'), /falta/);
-      await pg.click('#ver-alin-1'); igual(await pg.$$eval('.eqm-ver li', (l) => l.map((x) => x.textContent)).then((l) => [l[0], l.length]), [`${n1(0)} y ${n1(1)}`, 7]); await s.mirar('ver alineación');
+      await pg.click('#ver-alin-1'); igual(await pg.$$eval('.eqm-ver li', (l) => l.map((x) => x.textContent)).then((l) => [l[0], l.length]), [`${n1(0)} y ${n1(1)}`, 7]); assert.match(await texto(pg, '#alin-1'), /no se anula: escribe la buena/); await s.mirar('ver alineación');
       await pg.click('#alinear-2'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/al menos una pareja/);
       await pg.selectOption('#al-1-0', { label: n2(4) }); await pg.selectOption('#al-1-1', { label: n2(5) }); await pg.selectOption('#al-3-0', { label: n2(5) }); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/mesa 3 falta un jugador.*está en la mesa 1 y en la 3/);
       await pg.selectOption('#al-3-0', { label: n2(0) }); await pg.selectOption('#al-3-1', { label: n2(1) }); await s.mirar('escribir alineación'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/Alineación guardada/); assert.match(await texto(pg, '#alin-2'), /escrita por la Mesa/);
