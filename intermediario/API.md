@@ -72,6 +72,27 @@ Token incorrecto o ausente: `401 token_no_valido`, y cuenta como fallo del panel
 - `POST /cierre` sale de dos sitios: del botón «Cerrar el campeonato» (doble confirmación, la segunda escribiendo `CERRAR`) y, desde la fase de cierre, de la pregunta que sale al cerrar la **última** jornada (la actual es la que dice `torneo.n_jornadas` en `actual.json`; sin ese dato no se pregunta). Esa pregunta es una sola («¿Cierro también el campeonato?», con qué se cierra y que lo enviado se borra a los 60 días). Son dos peticiones, `POST /j/{j}/cierre` y después `POST /cierre`, y las dos se pueden repetir: cerrar una jornada ya cerrada y cerrar un campeonato ya cerrado no hacen nada más (solo `cerrado_en` pasa a la hora de la última llamada, así que el plazo de 60 días cuenta desde el último cierre). Si la segunda se corta, la jornada queda cerrada y el panel deja un botón «Cerrar también el campeonato». No hay ruta nueva ni cambio en el Worker.
 - `PUT /licencias` lleva solo la clave de entrada ya mezclada con K_env (nunca la licencia ni sus 4 cifras) y sustituye la lista entera; si la respuesta se pierde, se repite la llamada. Los datos salen de la hoja WEB ya publicada (`j1_licencia`, `j2_licencia`), no se escribe nada a mano.
 
+## Campeonato por equipos (`src/equipos.js`, migración `0003_equipos.sql`)
+
+En `{j}` va el número de **ronda**. Cada encuentro es un grupo (`E1`, `E2`…) con las mesas `1` a `7`. En `mesas` y `envios` el sello es el del **asiento** (equipo y mesa), y la persona que envía va en `quien`. En `entradas`, `pareja` es el número de equipo y `puesto` dice si envía (1) o no (2). Lo que coincide lo decide `estados.js`, como siempre: dos lados distintos con la misma marca.
+
+| Ruta del jugador | Cuerpo | Respuesta |
+|---|---|---|
+| `POST /v1/t/{t}/equipo` | `{ clave, sello?, ronda? }` | `{ forma, sello, equipo, puede, todos, rondas, detalle }`; `{ eleccion: [ { sello, equipo, puede } ] }` si varias personas comparten las cifras; `{ sello, equipo, puede: false }` si en su equipo envía otra persona (no es un fallo) |
+| `POST /v1/t/{t}/j/{j}/acta` | `{ clave, sello?, grupo, filas: [ { mesa, version, sobre, marca } ] }`, de 1 a 7, todas o ninguna | lo mismo que `/equipo`. Errores: `acta_incompleta` 422, `mesa_decidida`, `version_vieja`, `demasiados_cambios`, `jornada_cerrada` 409, `no_envia`, `mesa_ajena` 403, `limite_diario` 429 |
+| `POST /v1/t/{t}/j/{j}/alineacion` | `{ clave, sello?, version, sobre }` | lo mismo que `/equipo`. Errores: `alineacion_cerrada`, `sin_alineaciones`, `version_vieja` 409 |
+
+**Lo que sale del rival**, y nada más: `rival_alineada` (si ya la ha entregado), `rival_alineacion` solo si el equipo que pregunta ya ha entregado la suya, `rival_acta` (la mesa 7, con las incidencias) solo si las 7 marcas coinciden, y `oficial` en cada mesa cuando la Mesa la ha aceptado. Que una mesa no coincide lo dice el `motivo` del envío propio; lo que puso el rival no sale. `GET …/publico` devuelve `mesas: []` en estos campeonatos.
+
+| Ruta del panel | Cuerpo | Qué hace |
+|---|---|---|
+| `GET /equipos` · `PUT /equipos` | `{ forma: "mesas"\|"actas" }` | Lee la forma y las entradas, o cambia la forma (409 `forma_en_uso` si hay una ronda abierta con algo enviado) |
+| `GET /j/{j}/encuentros` · `PUT /j/{j}/encuentros` | `{ encuentros: [ { grupo, local, visitante, i: [7 sellos], d: [7 sellos] } ] }` | Lee la ronda entera (`encuentros`, `envios` con `quien`, `alineaciones`), o la abre |
+| `PUT /j/{j}/acta` | `{ grupo, filas: [ { mesa, sello, version, sobre, marca } ] }` | La Mesa escribe de 1 a 7 mesas: quedan aceptadas en filas propias y lo que enviaron los equipos se conserva sin aceptar |
+| `PUT /j/{j}/alineacion` | `{ equipo, version, sobre }` | La Mesa pone o corrige la alineación de un equipo, también con la ronda cerrada |
+
+Aceptar, descartar, cerrar y reabrir son las rutas de siempre. Topes propios: 100 escrituras al día por persona (un acta entera es una; **leer no cuenta**) y 10 cambios por mesa.
+
 ## Límites
 
 Dos capas. **La garantía son los contadores de D1**: se aplican dentro del mismo lote de D1 que mira el código o el token, así que con muchas peticiones a la vez no se miran más códigos que el tope. El límite por minuto de Cloudflare es de **mejor esfuerzo** (cuenta por ubicación y no es exacto: puede cortar o dejar pasar algo de más); sirve para frenar ráfagas y nada se apoya en él.

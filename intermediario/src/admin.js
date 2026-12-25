@@ -11,8 +11,8 @@ const invalida = (extra) => rechazar(422, 'peticion_invalida', extra);
 
 // El panel lleva sus propios contadores (clase 'a'): los fallos de los jugadores no lo bloquean, ni al revés.
 export async function entrar(c) { await huellaDeRed(c, 'a'); await autenticarAdmin(c); }
-const cuerpo = (c, o, p) => leerJson(c.request, LIMITES.cuerpoAdminMax).then((v) => objeto(v, o, p));
-const asegurarTorneo = (c, t) => c.db.prepare('INSERT OR IGNORE INTO torneos (id, creado) VALUES (?1, ?2)').bind(t, c.ahora);
+export const cuerpo = (c, o, p) => leerJson(c.request, LIMITES.cuerpoAdminMax).then((v) => objeto(v, o, p));
+export const asegurarTorneo = (c, t) => c.db.prepare('INSERT OR IGNORE INTO torneos (id, creado) VALUES (?1, ?2)').bind(t, c.ahora);
 const ok = (c, extra = {}) => respuesta(c, 200, { ok: true, ...extra });
 
 // ---------- lista de mesas ----------
@@ -38,7 +38,10 @@ function mesasDe(v) {
 }
 
 export async function subirMesas(c, torneo, jornada) {
-  const filas = mesasDe(await cuerpo(c, ['grupos']));
+  return ponerMesas(c, torneo, jornada, mesasDe(await cuerpo(c, ['grupos'])));
+}
+// filas: [{ g, m, l, s, e }] (e = número de equipo, solo en el campeonato por equipos: ver equipos.js).
+export async function ponerMesas(c, torneo, jornada, filas) {
   const j = await c.db.prepare('SELECT cerrada FROM jornadas WHERE torneo = ?1 AND jornada = ?2').bind(torneo, jornada).first();
   if (j?.cerrada) rechazar(409, 'jornada_cerrada');
   const db = c.db, k = [torneo, jornada];
@@ -47,8 +50,8 @@ export async function subirMesas(c, torneo, jornada) {
     asegurarTorneo(c, torneo),
     db.prepare('INSERT INTO jornadas (torneo, jornada, cerrada, actualizada) VALUES (?1, ?2, 0, ?3) ON CONFLICT (torneo, jornada) DO UPDATE SET actualizada = ?3').bind(...k, c.ahora),
     db.prepare('DELETE FROM mesas WHERE torneo = ?1 AND jornada = ?2').bind(...k),
-    db.prepare(`INSERT INTO mesas (torneo, jornada, grupo, mesa, lado, sello)
-      SELECT ?1, ?2, json_extract(value, '$.g'), json_extract(value, '$.m'), json_extract(value, '$.l'), json_extract(value, '$.s') FROM json_each(?3)`).bind(...k, JSON.stringify(filas)),
+    db.prepare(`INSERT INTO mesas (torneo, jornada, grupo, mesa, lado, sello, equipo)
+      SELECT ?1, ?2, json_extract(value, '$.g'), json_extract(value, '$.m'), json_extract(value, '$.l'), json_extract(value, '$.s'), json_extract(value, '$.e') FROM json_each(?3)`).bind(...k, JSON.stringify(filas)),
     // Lo enviado desde una mesa que ya no existe se conserva, pero descartado. Lo ACEPTADO no se toca nunca (ni estado, ni lado): sigue siendo oficial,
     // y cualquier envío nuevo sobre ello va a reclamaciones, esté o no la lista restaurada.
     db.prepare(`UPDATE envios SET estado = 'descartado', motivo = 'lista_cambiada', version = version + 1 WHERE torneo = ?1 AND jornada = ?2 AND estado NOT IN ('descartado', 'aceptado') AND ${SIN_LISTA.replaceAll('{t}', 'envios')}`).bind(...k),

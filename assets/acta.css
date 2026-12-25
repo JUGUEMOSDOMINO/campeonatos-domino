@@ -1,0 +1,135 @@
+/* Campeonato por equipos: envío desde el móvil (resultado.html). Desde 320 px no se corta nada: una columna y los textos parten. */
+#app .eq-envio { max-width: 560px; }
+.eq-envio h2 { overflow-wrap: anywhere; }
+.eq-yo { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin: 0 0 10px; overflow-wrap: anywhere; }
+.eq-yo p { margin: 0; }
+.eq-ronda { margin: 0 0 12px; }
+.eq-ronda label { display: block; font-weight: 700; margin: 0 0 4px; }
+.eq-ronda select { width: 100%; min-height: 48px; padding: 10px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); color: var(--tinta); font: inherit; }
+/* Las siete mesas, como los renglones de un acta: el número en su casilla y lo que se ha jugado al lado. */
+.eq-mesas { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--tinta); }
+.eq-mesas > li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 0 10px; padding: 12px 0; border-bottom: 1px solid var(--linea); }
+.eq-num { font-size: 1.5rem; font-weight: 800; line-height: 1.1; text-align: center; border-right: 1px solid var(--linea); }
+.eq-mesas .eq-que { margin: 0; font-weight: 700; }
+.eq-mesas .eq-como { margin: 2px 0 0; color: var(--tinta2); font-size: .95rem; overflow-wrap: anywhere; }
+.eq-mesas .mal .eq-como { color: var(--marca); font-weight: 700; }
+.eq-mesas .bien .eq-como { color: var(--ok); font-weight: 700; }
+.eq-mesas .boton { margin-top: 8px; min-height: 44px; }
+.eq-elige { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.eq-elige .boton { width: 100%; min-height: 64px; font-size: 1.4rem; padding: 8px; }
+/* Una mesa por rellenar */
+.eq-form { border: 0; margin: 0; padding: 0; min-width: 0; }
+.eq-form legend { font-weight: 700; padding: 0; margin: 0 0 6px; }
+.eq-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.eq-dos label { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; min-height: 52px; padding: 6px; border: 2px solid var(--tinta); border-radius: 8px; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; min-width: 0; }
+.eq-dos input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.eq-dos label:has(input:checked) { background: var(--tinta); color: var(--papel); }
+.eq-dos label:has(input:focus-visible) { outline: 3px solid var(--marca); outline-offset: 2px; }
+.eq-tantos { margin: 10px 0 0; }
+.eq-tantos label { display: block; font-weight: 700; margin: 0 0 4px; }
+.eq-tantos input { max-width: 9rem; }
+.eq-form [hidden] { display: none; }
+.eq-form .opcion-chica { margin: 8px 0 0; align-items: center; }
+.eq-form .opcion-chica label { min-width: 0; overflow-wrap: anywhere; margin: 0; padding: 8px 0; font-weight: 400; }
+.eq-form .opcion-chica input { margin: 0; }
+.eq-falta { margin-top: 8px; }
+#app .eq-espera { border-left: 4px solid var(--marca); }
+
+/* La alineación */
+.eq-par { margin: 0 0 4px; overflow-wrap: anywhere; min-width: 0; }
+.eq-par b { font-size: .85rem; color: var(--tinta2); }
+.eq-par b, .eq-par span { display: block; }
+.eq-parejas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 10px; min-width: 0; }
+.eq-paso { font-weight: 700; font-size: 1.1rem; margin: 0 0 4px; }
+.eq-mesas > .ahora > .eq-num { background: var(--tinta); color: var(--papel); align-self: start; padding: 8px 0; border-radius: 6px; border: 0; }
+.eq-plantilla { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
+.eq-mesas .eq-plantilla .boton { width: 100%; margin: 0; min-height: 48px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 10px; text-align: left; padding: 8px 12px; overflow-wrap: anywhere; }
+.eq-plantilla .boton small { font-weight: 400; }
+.eq-plantilla .puesto { background: var(--fondo); border-style: dashed; }
+.eq-plantilla .boton[aria-pressed="true"] { background: var(--tinta); color: var(--papel); border-style: solid; }
+#igual-que { width: 100%; margin: 0 0 12px; }
+.eq-elegir p { margin: 0 0 6px; font-weight: 700; }
+
+/* El acta: rellenarla */
+.eq-mesas > li > div { min-width: 0; }
+.eq-acta .eq-parejas { margin: 0 0 8px; font-size: .95rem; }
+.eq-inc { margin: 16px 0 0; }
+.eq-inc label { font-weight: 700; }
+.eq-inc textarea { width: 100%; font: inherit; }
+.eq-texto { overflow-wrap: anywhere; }
+/* El acta para guardar: como la de papel */
+.eq-papel-botones { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 14px; }
+.eq-papel-botones p { margin: 0; flex-basis: 100%; }
+.eq-papel-botones p:empty { display: none; }
+.acta-papel { max-width: 820px; background: #fff; color: #111; border: 1px solid #111; padding: 12px 8px; overflow-wrap: anywhere; font-size: .8rem; }
+.acta-papel p { margin: 0 0 6px; }
+.acta-papel h2 { font-size: 1.05rem; text-align: center; margin: 0 0 4px; }
+.acta-papel .ap-camp { font-size: 1.05rem; font-weight: 700; }
+.acta-papel .ap-camp, .acta-papel .ap-linea, .acta-papel .ap-sello { text-align: center; }
+.acta-papel .ap-sello { font-weight: 700; margin-bottom: 10px; }
+.acta-papel .ap-sello.si { color: var(--ok); }
+.acta-papel table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0 0 12px; }
+.acta-papel th, .acta-papel td { border: 1px solid #111; padding: 4px 3px; text-align: center; vertical-align: middle; color: #111; background: none; font-size: inherit; overflow-wrap: anywhere; }
+.acta-papel thead th { background: #e6e9eb; font-size: .72rem; }
+.acta-papel thead small { display: block; font-weight: 400; }
+.acta-papel .ap-mesas th:first-child { width: 2.4rem; }
+.acta-papel .ap-mesas th[colspan] { width: 5.4rem; }
+.acta-papel .ap-gente { text-align: left; }
+.acta-papel .ap-gente span { display: block; }
+.acta-papel .ap-tantos { font-size: .95rem; font-variant-numeric: tabular-nums; }
+.acta-papel .gana { font-weight: 800; background: #e6e9eb; }
+.acta-papel .ap-gana { display: none; }
+.acta-papel .ap-totales { hyphens: auto; }
+.acta-papel .ap-totales th:first-child { width: 26%; }
+.acta-papel .ap-totales thead th { font-size: .66rem; }
+.acta-papel .ap-totales td { font-size: .8rem; white-space: nowrap; font-variant-numeric: tabular-nums; padding: 4px 1px; }
+.acta-papel .ap-ganador { font-size: 1rem; }
+.ap-firmas { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; margin: 14px 0 0; }
+@media (min-width: 640px) {
+  .acta-papel { padding: 24px; font-size: 1rem; }
+  .acta-papel .ap-totales td { font-size: 1rem; }
+  .acta-papel .ap-gana { display: table-cell; width: 3.6rem; font-weight: 700; }
+  .acta-papel .ap-mesas th:first-child { width: 3.6rem; }
+  .acta-papel .ap-mesas th[colspan] { width: 8rem; }
+}
+@page acta { size: A4 portrait; margin: 12mm; }
+@media print {
+  body:has(#acta-papel) > :not(main), body:has(#acta-papel) main > :not(#app), body:has(#acta-papel) #app > :not(.eq-papel), .eq-papel-botones { display: none !important; }
+  body:has(#acta-papel), body:has(#acta-papel) main { margin: 0; padding: 0; background: #fff; }
+  .acta-papel { page: acta; max-width: none; border: 0; padding: 0; font-size: 11pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .acta-papel .ap-gana { display: table-cell; width: 3.2rem; font-weight: 700; }
+  .acta-papel .ap-mesas th:first-child { width: 3.2rem; }
+  .acta-papel .ap-mesas th[colspan] { width: 8rem; }
+}
+
+/* El panel de la Mesa (envios.html) */
+.eqm-opciones { display: grid; gap: 8px; margin: 0 0 12px; border: 0; padding: 0; }
+.paso .eqm-opciones label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; margin: 0; padding: 10px; border: 2px solid var(--linea); border-radius: 8px; font-weight: 400; cursor: pointer; }
+.eqm-opciones label:has(input:checked) { border-color: var(--tinta); }
+.eqm-opciones input { width: 1.25rem; height: 1.25rem; margin: 2px 0 0; grid-row: span 2; }
+.eqm-equipos { list-style: none; margin: 0; padding: 0; }
+.eqm-equipos > li { padding: 10px 0; border-top: 1px solid var(--linea); }
+.paso .eqm-equipos label { margin-top: 0; }
+.eqm-enc { border: 1px solid var(--linea); border-radius: var(--radio); background: var(--fondo); padding: 12px; margin: 0 0 12px; min-width: 0; }
+.eqm-enc h3 { margin: 0 0 8px; font-size: 1.1rem; overflow-wrap: anywhere; }
+.eqm-enc .nota { margin: 0 0 6px; }
+.eqm-mesas { list-style: none; margin: 0 0 8px; padding: 0; border-top: 2px solid var(--tinta); }
+.eqm-mesas > li { display: grid; grid-template-columns: 1.8rem 5.6rem minmax(0, 1fr); gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--linea); }
+.eqm-num { font-weight: 800; text-align: center; }
+.eqm-tantos { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.eqm-como { min-width: 0; overflow-wrap: anywhere; font-size: .95rem; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.eqm-como .enlace-chico { font-size: .95rem; min-height: 40px; padding: 4px 0; }
+.enlace-chico { background: none; border: 0; padding: .5rem .25rem; font: inherit; font-size: .85rem; color: inherit; text-decoration: underline; cursor: pointer; }
+.eqm-mesas .bien .eqm-como { color: var(--ok); }
+.eqm-mesas .mal .eqm-como { color: var(--marca); font-weight: 700; }
+.eqm-decidir { grid-column: 1 / -1; padding: 8px 0; }
+.eqm-dos { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 6px 0; }
+.eqm-dos .campo-panel { padding: 8px; min-width: 0; }
+.eqm-dos .eqm-cab { font-size: .85rem; font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+.eqm-excel { list-style: none; margin: 0; padding: 0; }
+.eqm-excel > li { padding: 10px 0; border-top: 1px solid var(--linea); overflow-wrap: anywhere; }
+.eqm-excel p { margin: 0 0 4px; }
+.eqm-celda { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; }
+.eqm-alin { overflow-wrap: anywhere; }
+.eqm-ver { margin: 0 0 8px; padding: 0 0 0 1.6rem; }
+@media print { #equipos-panel { display: none !important; } }

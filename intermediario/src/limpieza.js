@@ -1,7 +1,7 @@
 // Borrados: todo un campeonato (a mano, a los 60 días de cerrarlo o a los 365 días sin actividad) y la limpieza diaria de contadores.
 import { LIMITES } from './limites.js';
 
-const TABLAS_POR_TORNEO = ['envios', 'reclamaciones', 'mesas', 'jornadas', 'codigos', 'entradas', 'usos', 'redes', 'avisos', 'fallos'];
+const TABLAS_POR_TORNEO = ['envios', 'reclamaciones', 'mesas', 'alineaciones', 'jornadas', 'codigos', 'entradas', 'usos', 'redes', 'avisos', 'fallos'];
 
 export const borrarTorneo = (db, torneo) => db.batch([
   ...TABLAS_POR_TORNEO.map((t) => db.prepare(`DELETE FROM ${t} WHERE torneo = ?1`).bind(torneo)),
@@ -13,6 +13,7 @@ export const borrarTorneo = (db, torneo) => db.batch([
 const ULTIMA_ACTIVIDAD = `MAX(t.creado, t.reanudado_en,
   COALESCE((SELECT MAX(actualizada) FROM jornadas WHERE torneo = t.id), 0),
   COALESCE((SELECT MAX(hora) FROM envios WHERE torneo = t.id), 0),
+  COALESCE((SELECT MAX(hora) FROM alineaciones WHERE torneo = t.id), 0),
   COALESCE((SELECT MAX(hora) FROM reclamaciones WHERE torneo = t.id), 0),
   COALESCE((SELECT MAX(creado) FROM codigos WHERE torneo = t.id), 0),
   COALESCE((SELECT MAX(creado) FROM entradas WHERE torneo = t.id), 0))`;

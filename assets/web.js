@@ -54,7 +54,7 @@
   const tipoDe = (t) => TIPOS[t] || TIPOS.parejas;
   // Tipos de campeonato cuyos jugadores envían el resultado desde resultado.html. Para añadir otro, una palabra más aquí.
   // «parejas» también es el tipo de torneos que no usan envíos: el botón de la portada solo sale si el campeonato tiene sus envíos abiertos (existe datos/<id>/envios.json, ver hayEnvios). El SP no pasa por ahí.
-  const TIPOS_CON_ENVIOS = ['sp', 'parejas'];
+  const TIPOS_CON_ENVIOS = ['sp', 'parejas', 'equipos'];
   // Tipos que van aparte: sus jugadores no entran en el buscador de la portada (ni en el de otros campeonatos), en la ficha del ranking ni en la revisión de nombres de la mesa. Se cambia aquí.
   const TIPOS_APARTE = ['equipos'];
   const conJugadores = (t) => t.tipo !== 'ranking' && !TIPOS_APARTE.includes(t.tipo);
@@ -192,7 +192,7 @@
     const sinTotal = t.estado === 'en_juego' && t.tipo === 'parejas' && t.jornada_actual === t.n_jornadas;
     const partes = [sinTotal ? `${tp.jornada} ${t.jornada_actual}` : `${tp.jornada} ${t.jornada_actual} de ${t.n_jornadas}`, `${t.n_participantes} ${tp.unidades}`];
     if (t.estado === 'terminado' && t.ganador) partes.push(`ganó ${t.ganador.corto}`);
-    const enviar = t.estado === 'en_juego' && TIPOS_CON_ENVIOS.includes(t.tipo);   // el botón va junto a la tarjeta, no dentro: un enlace dentro de otro no vale
+    const enviar = (t.estado === 'en_juego' || (t.tipo === 'equipos' && t.estado === 'proximo')) && TIPOS_CON_ENVIOS.includes(t.tipo);   // el botón va junto a la tarjeta, no dentro: un enlace dentro de otro no vale
     const boton = () => el('a', { class: 'boton sec boton-enviar', href: url('resultado.html', { t: t.id }) }, 'Enviar resultado');
     const li = el('li', null, el('a', { class: 'tarjeta', href: url('torneo.html', { t: t.id }) },
       el('div', null,
@@ -201,7 +201,7 @@
           el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado),
           tp.nombre + (t.temporada ? ' ' + t.temporada : '') + ' · ' + partes.join(' · ')))),
       enviar && t.tipo === 'sp' ? boton() : null);
-    if (enviar && t.tipo !== 'sp') hayEnvios(t.id).then((si) => { if (si) li.append(boton()); });   // parejas: el botón sale cuando la mesa abre los envíos de ese campeonato
+    if (enviar && t.tipo !== 'sp') hayEnvios(t.id).then((si) => { if (si) li.append(boton()); });   // parejas y equipos: el botón sale cuando la mesa abre los envíos de ese campeonato
     return li;
   }
   function tarjetaRanking(t) {
@@ -991,7 +991,12 @@ lista.after(bannerCal, btnLibro, libro);
     if (!E.tabs.some(([k]) => k === E.ver)) E.ver = 'clasificacion';
     cabecera(); pestanas();
     const cont = $('#contenido');
-    if (esEquipos() && E.ver !== 'normativa') window.EquiposWeb.pintar(cont, { E, el, poner, url, irA, fechaLarga });
+    if (esEquipos() && E.ver !== 'normativa') {
+      const envios = E.ver === 'resumen' && await hayEnvios(E.id);
+      if (marca !== pintando) return;
+      window.EquiposWeb.pintar(cont, { E, el, poner, url, irA, fechaLarga });
+      if (envios) cont.append(el('p', { class: 'enlace-envios-torneo' }, el('a', { class: 'boton sec', href: url('resultado.html', { t: E.id }) }, 'Enviar resultados de mi equipo')));
+    }
     else if (E.ver === 'resumen') await pintarResumen(cont);
     else if (E.ver === 'clasificacion') await pintarClasificacion(cont);
     else if (E.ver === 'mesas') await pintarMesas(cont);
@@ -1502,7 +1507,7 @@ lista.after(bannerCal, btnLibro, libro);
     document.dispatchEvent(new CustomEvent('extra-listo', { detail: listo }));
   }
 
-  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS, TIPOS_CON_ENVIOS, url, conJugadores };
+  window.TuMesa = { el, poner, instante, fechaLarga, TIPOS, ESTADOS, TIPOS_CON_ENVIOS, url, conJugadores };
 
   document.addEventListener('DOMContentLoaded', async () => {
     bandaPrueba();
