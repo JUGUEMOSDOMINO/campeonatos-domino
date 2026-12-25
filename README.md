@@ -166,3 +166,7 @@ Se hace una sola vez, desde la mesa de control, y el código ya está listo. Has
 7. Cuánto tarda la contraseña (600 000 iteraciones) en un móvil modesto. En esta máquina, menos de un segundo.
 
 Al cambiar `assets/`, sube el `?v=` de los `<link>` y `<script>` de los tres HTML, para que los navegadores no sigan usando la versión guardada (GitHub Pages la cachea 10 minutos).
+
+## Derechos
+
+© 2026 Jesús Eduardo Elián Campos · Juguemos Dominó. Todos los derechos reservados. Ver [LICENSE](LICENSE).
