@@ -9,7 +9,7 @@ import { recalcular } from './estados.js';
 const GRUPO = /^[A-Z0-9]{1,4}$/, MESA = /^\d{1,3}$/;
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
-function validarSobre(s) {
+export function validarSobre(s) {
   if (!s || typeof s !== 'object' || Array.isArray(s)) rechazar(422, 'sobre_mal_formado');
   const ks = Object.keys(s);
   if (ks.length !== 3 || !['v', 'iv', 'ct'].every((k) => ks.includes(k)) || s.v !== 1 || typeof s.iv !== 'string' || typeof s.ct !== 'string') rechazar(422, 'sobre_mal_formado');

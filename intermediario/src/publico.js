@@ -32,14 +32,15 @@ export async function publico(c, torneo, jornada) {
 
   await huellaDeRed(c, 'p'); await limitarRed(c, 'LIMITE_PUBLICO');
   const [t, j, filas] = await c.db.batch([
-    c.db.prepare('SELECT 1 AS hay FROM torneos WHERE id = ?1').bind(torneo),
+    c.db.prepare('SELECT forma FROM torneos WHERE id = ?1').bind(torneo),
     c.db.prepare('SELECT cerrada FROM jornadas WHERE torneo = ?1 AND jornada = ?2').bind(torneo, jornada),
     c.db.prepare(`SELECT grupo, mesa, lado, sello, sobre, marca, estado FROM envios
       WHERE torneo = ?1 AND jornada = ?2 AND estado IN ('provisional', 'aceptado') ORDER BY grupo, CAST(mesa AS INTEGER), lado, sello`).bind(torneo, jornada),
   ]);
   if (!t.results.length) rechazar(404, 'no_encontrado');
   const mesas = new Map();
-  for (const f of filas.results) {
+  // Por equipos no se enseña nada antes de que lo publique la Mesa: el rival no puede enterarse por aquí.
+  for (const f of t.results[0].forma ? [] : filas.results) {
     const k = f.grupo + '|' + f.mesa;
     if (!mesas.has(k)) mesas.set(k, { grupo: f.grupo, mesa: f.mesa, estado: 'provisional', envios: [] });
     const m = mesas.get(k);

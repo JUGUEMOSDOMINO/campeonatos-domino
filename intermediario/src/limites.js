@@ -16,6 +16,9 @@ export const LIMITES = Object.freeze({
   // Envíos aceptados al día por persona. Cada jugador envía UNA vez por ronda y no puede corregir; los campeonatos de parejas de los sábados juegan 7 u 8 rondas
   // en un día, así que 10 deja margen sin abrir la puerta a un abuso (un solo sitio: aquí).
   enviosDia: 10,
+  // Por equipos escribe una sola persona por su equipo: 7 rondas × 7 mesas = 49, más las alineaciones y las correcciones. Solo cuenta lo que se escribe; leer (cada 30 s) no gasta.
+  equipoEnviosDia: 100,
+  equipoVersionesMax: 10,               // cambios de una misma mesa: con más se podría ir probando hasta dar con lo que ha puesto el rival
   redesPorCodigo: 3,                    // más de 3 redes en 24 h con la misma licencia → aviso (no bloquea)
   horaMs: 3600000,
   ventanaMs: 86400000,

@@ -11,7 +11,7 @@ export const azarTexto = (n = 12) => aB64url(azar(n));
 const hex = (u) => [...u].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const sha256hex = async (t) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t))));
 
-const TABLAS = ['torneos', 'jornadas', 'mesas', 'entradas', 'envios', 'reclamaciones', 'fallos', 'usos', 'redes', 'avisos'];
+const TABLAS = ['torneos', 'jornadas', 'mesas', 'entradas', 'envios', 'reclamaciones', 'fallos', 'usos', 'redes', 'avisos', 'alineaciones'];
 export async function vaciar() { await env.DB.batch(TABLAS.map((t) => env.DB.prepare('DELETE FROM ' + t))); }
 
 // Límite por minuto simulado con el reloj de la prueba (el real, de Cloudflare, se prueba aparte).

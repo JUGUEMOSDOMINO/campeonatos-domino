@@ -4,6 +4,7 @@ import { LIMITES } from './limites.js';
 import { Rechazo, enError, previa, respuesta } from './http.js';
 import * as jugador from './jugador.js';
 import * as admin from './admin.js';
+import * as equipos from './equipos.js';
 import { publico } from './publico.js';
 import { limpiezaDiaria } from './limpieza.js';
 
@@ -16,6 +17,15 @@ const RUTAS = [
   ruta('/v1/t/' + T + '/j/' + J + '/envio', 'POST', (c, t, j) => jugador.enviar(c, t, +j)),
   ruta('/v1/t/' + T + '/j/' + J + '/yo', 'POST', (c, t, j) => jugador.yo(c, t, +j)),
   ruta('/v1/t/' + T + '/j/' + J + '/publico', 'GET', (c, t, j) => publico(c, t, +j)),
+  ruta('/v1/t/' + T + '/equipo', 'POST', equipos.leer),
+  ruta('/v1/t/' + T + '/j/' + J + '/acta', 'POST', num(equipos.enviar)),
+  ruta('/v1/t/' + T + '/j/' + J + '/alineacion', 'POST', num(equipos.alinear)),
+  ADMIN('GET', '/equipos', equipos.verForma),
+  ADMIN('PUT', '/equipos', equipos.ponerForma),
+  ADMIN('GET', '/j/' + J + '/encuentros', num(equipos.verRonda)),
+  ADMIN('PUT', '/j/' + J + '/encuentros', num(equipos.subirEncuentros)),
+  ADMIN('PUT', '/j/' + J + '/acta', num(equipos.escribir)),
+  ADMIN('PUT', '/j/' + J + '/alineacion', num(equipos.escribirAlineacion)),
   ADMIN('PUT', '/j/' + J + '/mesas', num(admin.subirMesas)),
   ADMIN('GET', '/j/' + J + '/envios', num(admin.listarEnvios)),
   ADMIN('POST', '/j/' + J + '/estado', num(admin.cambiarEstado)),
