@@ -104,7 +104,9 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       igual(w.db.crudo.prepare("SELECT version FROM envios WHERE mesa = '2'").get().version, 1);
       bien('si llegó y lo que se perdió fue la respuesta, no lo manda dos veces');
       w.falla = () => 'corte'; await poner(pg, 3, { g: 'e', p: 77 }); await pg.waitForSelector('.eq-espera'); await pg.waitForTimeout(100);
-      igual(/77|"g"/.test(await pg.evaluate(() => localStorage['tumesa.borrador.equipos-inventado-2027'])), false);
+      // Fecha, iv y texto cifrado, y nada más. No se busca «77»: en un cifrado al azar puede salir.
+      const guardado = JSON.parse(await pg.evaluate(() => localStorage['tumesa.borrador.equipos-inventado-2027'])); igual([Object.keys(guardado).sort(), typeof guardado.f], [['ct', 'f', 'iv'], 'number']);
+      assert.throws(() => JSON.parse(Buffer.from(guardado.ct, 'base64').toString()), 'el borrador no está cifrado');
       await pg.close(); w.falla = null;
       const s2 = await abrir(b, w, URL_, { ctx: s.ctx }); await s2.pg.waitForSelector('text=Perdimos 77 a 350');
       bien('si se cierra la página con algo en cola, al volver a abrirla lo envía; el borrador está cifrado');
