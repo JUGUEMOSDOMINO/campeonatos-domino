@@ -282,6 +282,14 @@ Mismo mecanismo que el del Súper Prestigio (licencia con sello, sobre y marca c
 - **Límites.** 10 envíos aceptados por persona y día (`enviosDia`): alcanza para 8 partidas con un envío cada una; nadie corrige. Por red (`LIMITE_RED`, 300 por minuto desde el 15/12, antes 60; de mejor esfuerzo): con los 100 jugadores en la misma wifi y unas 3 peticiones por jugador y partida (consultar su mesa, enviar, volver a consultar) salen unas 300 por partida, que con 60 iban justas. Cambiar el tope es una línea de `intermediario/wrangler.toml` (y la misma en el `wrangler.local.toml` de quien despliega) y volver a desplegar el Worker.
 - Lo cubren `probar_partida.cjs` (formato, juicio y bloque), `probar_resultado_partida.cjs` (pantalla del jugador), `probar_partidas_panel.cjs` (panel, A y B, cierre, apertura sola) y `probar_simulacro_partidas.cjs` (7 y 8 partidas con 50 parejas, 25 mesas y 100 jugadores contra el Worker simulado).
 
+## Archivos nuevos
+
+- `pruebas/aprobados.json` es la lista cerrada de los archivos que git sigue. Uno que no esté en ella hace fallar `probar_seguridad.cjs`, que dice cuál es. Cambiar uno que ya está no hace fallar nada.
+- Quedan fuera las rutas de `datos/` que escribe el panel (`RUTA_OK`, en `assets/mesa.js`), porque las vigila `vigilar-datos.yml`. La prueba también falla si `RUTA_OK` deja de coincidir con la copia que lleva.
+- Toda página `.html` de la raíz tiene que estar en uno de los grupos de `probar_seguridad.cjs`, cada uno con su CSP exacta.
+- Para aprobar un archivo nuevo se consulta a Jeel: qué es y para qué hace falta. Si lo aprueba, su ruta se añade a la lista en la misma petición a `main`, que también revisa Jeel.
+- El contenido que va tras la contraseña se sube cifrado desde el panel (`publicar.html`, «Subir archivo»), nunca en claro.
+
 ## Revisar cuando cambie algo
 
 Si se añade una página, tiene que llevar las cuatro etiquetas `<meta>` (CSP, referrer, robots y googlebot) y ningún script ni estilo en línea. `pruebas/probar_seguridad.cjs` lo comprueba, y también que el token y la dirección de la API de GitHub solo aparecen en `assets/mesa.js` y que solo `mesa.js` (token) y `cifra.js` (clave) guardan algo en el navegador. `pruebas/probar_contrasena.cjs` falla si, existiendo `datos/clave.json`, queda en `datos/` algún archivo sin cifrar.
