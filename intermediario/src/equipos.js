@@ -121,7 +121,7 @@ function filasDe(v, claves) {
 // Lo que la Mesa descarta se puede volver a enviar solo si fue por suplantación.
 const CAMBIABLE = (e, marca) => `(${e}.estado = 'revision' OR (${e}.estado = 'provisional' AND ${e}.marca = ${marca}) OR (${e}.estado = 'descartado' AND ${e}.motivo IN ('suplantado', 'lista_cambiada')))`;
 
-// De 1 a 7 mesas de una vez, todas o ninguna. En «actas» el equipo tiene que quedar con las 7 enviadas.
+// De 1 a 7 mesas de una vez, todas o ninguna. En «actas» el equipo tiene que quedar con las 7 enviadas, salvo las que ya haya decidido la Mesa.
 export async function enviar(c, torneo, ronda) {
   await huellaDeRed(c); await limitarRed(c);
   const v = objeto(await leerJson(c.request, LIMITES.cuerpoMax), ['clave', 'grupo', 'filas'], ['sello']);
@@ -135,7 +135,7 @@ export async function enviar(c, torneo, ronda) {
     db.prepare("SELECT mesa FROM envios WHERE torneo = ?1 AND jornada = ?2 AND grupo = ?3 AND estado = 'aceptado'").bind(torneo, ronda, v.grupo),
   ])).map((x) => x.results);
   if (!asientos.length || asientos[0].grupo !== v.grupo) rechazar(403, 'mesa_ajena');
-  if (t[0].forma === 'actas' && new Set([...filas, ...previas].map((x) => x.mesa)).size < N) rechazar(422, 'acta_incompleta');
+  if (t[0].forma === 'actas' && new Set([...filas, ...previas, ...decididas].map((x) => x.mesa)).size < N) rechazar(422, 'acta_incompleta');
   for (const f of filas) {
     const e = previas.find((x) => x.mesa === f.mesa);
     if (decididas.some((x) => x.mesa === f.mesa) || (e && !(e.estado === 'revision' || (e.estado === 'provisional' && e.marca === f.marca) || (e.estado === 'descartado' && ['suplantado', 'lista_cambiada'].includes(e.motivo))))) rechazar(409, 'mesa_decidida', { mesa: f.mesa });

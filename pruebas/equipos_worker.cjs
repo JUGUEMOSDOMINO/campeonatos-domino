@@ -88,7 +88,8 @@ async function abrir(b, w, pagina, { ancho = 320, alto = 800, movil = false, rel
     await ctx.route(`**/datos/_prueba/${T}/envios.json*`, (r) => (w.conEnvios ? r.fulfill(cif({ version: 1, k_env: w.kEnv.toString('base64url') })) : r.fulfill({ status: 404, body: 'no' })));
     await ctx.route(`${SERVIDOR}/**`, (r) => w.atender(r));
   }
-  const pg = await ctx.newPage(), s = { ctx, pg, malos: [], consola: [] };
+  const pg = await ctx.newPage(); pg.setDefaultTimeout(12000);
+  const s = { ctx, pg, malos: [], consola: [] };
   if (reloj) await pg.clock.install();
   pg.on('console', (m) => { s.consola.push(m.text()); if (/Content Security Policy|Refused to/i.test(m.text())) s.malos.push(m.text()); });
   pg.on('pageerror', (e) => s.malos.push(e.message));

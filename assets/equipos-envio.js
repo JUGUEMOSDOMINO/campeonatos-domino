@@ -20,6 +20,7 @@
     cola: 'No hay conexión. Lo que has escrito está guardado en el móvil y se vuelve a enviar solo. No cierres esta página.',
     cambio: 'Lo que había enviado tu equipo ha cambiado desde otro móvil. Mira cómo está ahora.',
     cerrada: `La ronda está cerrada y no ha entrado. Habla con ${LA_MESA}.`,
+    alineacionCerrada: `Las dos alineaciones están entregadas y ya no se pueden cambiar desde aquí. Si hay un error, díselo a ${LA_MESA}.`,
     demasiados: `Esta mesa se ha cambiado demasiadas veces. Avisa a ${LA_MESA}.`,
   };
   const errorDe = (r) => (r.json && r.json.error) || '';
@@ -40,6 +41,7 @@
     let R = null;                 // lo último que ha dicho el intermediario
     let D = null;                 // el borrador: { de: sello, rondas: { 3: { mesas: { 1: {…} } } }, cola: { ronda, mesas: [1] } }
     let abierta = null;           // la mesa que se está rellenando
+    let vista = null;             // «por actas»: lo que se ha pedido ver; null, lo que toque
     let miMesa = null;            // cuando envían los jugadores: la mesa en la que juega este
     let nota = null;              // { txt, mal }
     let enviando = false, fallos = 0, relojLeer = null, relojCola = null, leido = 0;
@@ -67,6 +69,8 @@
         m.mio = m.envio && await A.abrirMesa(K, { ...base, mesa: m.mesa, sello: m.sello, sobre: m.envio.sobre, marca: m.envio.marca });
         m.dado = m.oficial && await A.abrirMesa(K, { ...base, mesa: m.mesa, sello: m.oficial.sello, sobre: m.oficial.sobre });
       }
+      d.nuestra = d.alineacion && await A.abrirAlineacion(K, { t, ronda: d.ronda, equipo: R.equipo }, d.alineacion.sobre);
+      d.suya = d.rival_alineacion && await A.abrirAlineacion(K, { t, ronda: d.ronda, equipo: d.rival }, d.rival_alineacion.sobre);
     }
 
     /* ---------- entrar ---------- */
@@ -117,7 +121,7 @@
         el('ul', { class: 'lista-quien' }, filas.map(([x, n]) => el('li', null, el('button', { type: 'button', class: 'boton sec quien', onclick: async () => { const mal = await entrar(cuatro, x.sello); if (mal) pedirLicencia(mal); } }, `${n || 'Jugador'} · ${nombreEquipo(x.equipo)}`)))),
         el('button', { type: 'button', class: 'enlace-chico', onclick: () => pedirLicencia() }, 'No soy ninguno')));
     }
-    function salir() { D = null; caja.quitar(); nota = null; abierta = null; miMesa = null; fallos = 0; pedirLicencia(); }
+    function salir() { D = null; caja.quitar(); nota = null; abierta = null; vista = null; miMesa = null; fallos = 0; pedirLicencia(); }
 
     /* ---------- volver a mirar cada 30 s, solo con la página a la vista ---------- */
     function esperar() {
@@ -151,6 +155,12 @@
       return Promise.all(q.mesas.map((n) => { const m = d.mesas[n - 1]; return A.fila(K, { t, ronda: d.ronda, grupo: d.grupo, mesa: n, sello: m.sello, version: m.envio ? m.envio.version : 0, tantos: aTantos(b.mesas[n]).tantos }); }));
     }
     async function repartir(q) {
+      const d = R.detalle;
+      if (q.alineacion) {
+        const mia = deRonda(q.ronda).alin;
+        if (fallos && d.nuestra && JSON.stringify(d.nuestra) === JSON.stringify(mia)) return { status: 200, yaEstaba: true };
+        return pedir(`j/${q.ronda}/alineacion`, { version: d.alineacion ? d.alineacion.version : 0, sobre: await A.sobreAlineacion(K, { t, ronda: q.ronda, equipo: R.equipo }, mia) });
+      }
       const fs = await filas(q), igual = (f) => { const e = R.detalle.mesas[f.mesa - 1].envio; return !!e && e.marca === f.marca && e.estado !== 'descartado'; };
       if (fallos && fs.every(igual)) return { status: 200, yaEstaba: true };                    // entró la otra vez y lo que se perdió fue la respuesta
       return pedir(`j/${q.ronda}/acta`, { grupo: R.detalle.grupo, filas: fs });
@@ -178,12 +188,15 @@
       if (r.status === 200) { hecho(q); guardar(); return pintar(); }
       guardar();                                                             // lo escrito se queda en el borrador
       if (r.status === 401) return pedirLicencia(T.noRegistrada);
-      const e = errorDe(r), txt = { limite_diario: T.limite, jornada_cerrada: T.cerrada, jornada_no_abierta: T.cerrada, demasiados_cambios: T.demasiados, no_envia: `En tu equipo envía otra persona. Si tienes que enviar tú, díselo a ${LA_MESA}.` }[e] || T.cambio;
+      const e = errorDe(r), txt = { limite_diario: T.limite, jornada_cerrada: T.cerrada, jornada_no_abierta: T.cerrada, demasiados_cambios: T.demasiados, alineacion_cerrada: T.alineacionCerrada, no_envia: `En tu equipo envía otra persona. Si tienes que enviar tú, díselo a ${LA_MESA}.` }[e] || T.cambio;
       await leer(q.ronda); R.nombre = nombre;
       nota = { txt, mal: true }; pintar();
     }
     function hecho(q) {
-      const b = deRonda(q.ronda), malas = q.mesas.filter((n) => { const e = R.detalle.mesas[n - 1].envio; return e && e.motivo === 'discrepancia'; });
+      const b = deRonda(q.ronda);
+      vista = null;
+      if (q.alineacion) { delete b.alin; nota = { txt: 'Alineación entregada.' }; return; }
+      const malas = q.mesas.filter((n) => { const e = R.detalle.mesas[n - 1].envio; return e && e.motivo === 'discrepancia'; });
       for (const n of q.mesas) delete b.mesas[n];
       abierta = null;
       nota = malas.length ? { txt: noCoinciden(malas), mal: true } : { txt: 'Enviado.' };
@@ -230,7 +243,7 @@
       return [
         nueva ? el('p', { class: 'aviso' }, `Ya está abierta la ronda ${nueva.ronda}. `, el('button', { type: 'button', class: 'enlace-chico', onclick: () => irARonda(nueva.ronda) }, `Ir a la ronda ${nueva.ronda}`)) : null,
         R.rondas.length > 1 ? el('p', { class: 'eq-ronda' }, el('label', { for: 'ronda' }, 'Ronda'), selector(d.ronda)) : null,
-        R.forma === 'mesas' ? porMesas(d) : null];
+        R.forma === 'mesas' ? porMesas(d) : porActas(d)];
     }
     function selector(actual) {
       const s = el('select', { id: 'ronda', onchange: (ev) => irARonda(+ev.target.value) }, R.rondas.map((x) => el('option', { value: String(x.ronda), selected: x.ronda === actual }, `Ronda ${x.ronda}${x.estado === 'abierta' ? '' : ' (cerrada)'}`)));
@@ -238,7 +251,7 @@
     }
     async function irARonda(n) {
       const nombre = R.nombre, r = await leer(n);
-      R.nombre = nombre; abierta = null; miMesa = null; nota = buena(r) ? null : { txt: T.red, mal: true };
+      R.nombre = nombre; abierta = null; miMesa = null; vista = null; mesaAlin = null; nota = buena(r) ? null : { txt: T.red, mal: true };
       pintar();
     }
     const titulo = (d) => el('h2', { id: 't-ronda' }, `Ronda ${d.ronda}: contra ${nombreEquipo(d.rival)}`);
@@ -289,6 +302,71 @@
       const f = el('fieldset', { class: 'eq-form' }, el('legend', { class: 'solo-lector' }, 'Mesa ' + n), quien, cajaPierde, cajaGana, tiempo, falta, casilla('f', 'No se jugó: faltaba una pareja'));
       ver(true);
       return f;
+    }
+
+    /* ---------- «por actas»: la alineación ---------- */
+    const plantillas = new Map();                            // de cada jornada; un cedido sale solo en el equipo con el que juega ese día
+    function plantilla(d, equipo) {
+      const j = a.encuentros.find((x) => x.ronda === d.ronda).jornada;
+      if (!plantillas.has(j)) plantillas.set(j, A.plantillas(a, j));
+      return plantillas.get(j).get(equipo) || [];
+    }
+    const nombres = (d, equipo, par) => (par ? par.map((l) => { const p = plantilla(d, equipo).find((x) => x.lic === l); return p ? A.largo(p) : '(no está en la plantilla)'; }) : null);
+    const sePuedeAlinear = (d) => d.estado === 'abierta' && !(d.alineacion && (d.rival_alineada || d.alineacion.de_la_mesa));
+    function porActas(d) {
+      const b = deRonda(d.ronda), v = vista || (d.estado === 'abierta' && !d.alineacion ? 'alineacion' : 'acta');
+      return v === 'alineacion' && sePuedeAlinear(d) ? alineacion(d, b) : entregada(d);
+    }
+    function entregada(d) {
+      return el('section', { class: 'envio-bloque eq-envio', 'aria-labelledby': 't-ronda' }, titulo(d), parejas(d),
+        d.alineacion && sePuedeAlinear(d) ? el('button', { type: 'button', class: 'boton sec', id: 'cambiar-alineacion', disabled: !!D.cola, onclick: () => { vista = 'alineacion'; nota = null; pintar(); } }, 'Cambiar la alineación') : null);
+    }
+    // Quién juega en cada mesa. Lo del rival llega cuando los dos la han entregado: antes no sale del intermediario.
+    function parejas(d) {
+      return [d.suya ? null : el('p', { class: 'nota' }, d.rival_alineada ? 'El otro equipo ya ha entregado su alineación. La verás cuando entregues la tuya.' : 'El otro equipo todavía no ha entregado su alineación.'),
+        el('ul', { class: 'eq-mesas' }, MESAS.map((n) => el('li', null, el('span', { class: 'eq-num' }, el('span', { class: 'solo-lector' }, 'Mesa '), String(n)), juegan(d, n))))];
+    }
+    function juegan(d, n) {
+      const una = (al, equipo) => (al ? el('p', { class: 'eq-par' }, el('b', null, nombreEquipo(equipo)), (nombres(d, equipo, al[n - 1]) || ['Sin pareja']).map((x) => el('span', null, x))) : null);
+      return el('div', { class: 'eq-parejas' }, una(d.nuestra, R.equipo), una(d.suya, d.rival));
+    }
+    // alin: 7 huecos; [] sin poner, [licencia, licencia] o null si no hay pareja. Las licencias no salen de aquí: en la pantalla solo van nombres.
+    let mesaAlin = null;                                      // la mesa que se está llenando; 0, ninguna; null, por mirar (al abrir o al cambiar de ronda)
+    const libre = (al) => { const i = al.findIndex((x) => x && x.length < 2); return i < 0 ? 0 : i + 1; };
+    function alineacion(d, b) {
+      const js = plantilla(d, R.equipo);
+      if (!b.alin) { b.alin = d.nuestra ? d.nuestra.map((x) => x && [...x]) : MESAS.map(() => []); mesaAlin = null; }
+      if (mesaAlin === null) mesaAlin = libre(b.alin);
+      const al = b.alin, sigue = () => { nota = null; guardar(); pintar(); }, para = !!D.cola, anterior = R.rondas.filter((x) => x.ronda < d.ronda).pop();
+      if (mesaAlin && !al[mesaAlin - 1]) mesaAlin = libre(al);
+      const donde = (l) => al.findIndex((x) => x && x.includes(l)) + 1;
+      const tocar = (l) => {
+        const era = donde(l), aqui = al[mesaAlin - 1];
+        if (era) al[era - 1] = al[era - 1].filter((x) => x !== l);
+        if (era !== mesaAlin) { if (aqui.length === 2) aqui.pop(); aqui.push(l); if (aqui.length === 2) mesaAlin = libre(al); }
+        sigue();
+      };
+      async function repetir() {
+        const r = await pedir('equipo', { ronda: anterior.ronda }), x = r.json && r.json.detalle, vieja = r.status === 200 && x && x.alineacion && await A.abrirAlineacion(K, { t, ronda: anterior.ronda, equipo: R.equipo }, x.alineacion.sobre);
+        if (!vieja) { nota = { txt: r.status === 200 ? `En la ronda ${anterior.ronda} no entregaste la alineación.` : T.red, mal: true }; return pintar(); }
+        b.alin = vieja.map((p) => p && p.filter((l) => js.some((q) => q.lic === l)));                  // quien ya no está en la plantilla deja su hueco
+        mesaAlin = libre(b.alin); sigue();
+      }
+      const elegir = (n) => el('div', { class: 'eq-elegir' }, el('p', null, `Toca a los dos que juegan en la mesa ${n}.`),
+        el('ul', { class: 'eq-plantilla' }, js.map((p, i) => { const en = donde(p.lic); return el('li', null, el('button', { type: 'button', id: 'jug-' + i, class: 'boton sec' + (en ? ' puesto' : ''), 'aria-pressed': String(en === n), disabled: para, onclick: () => tocar(p.lic) }, A.largo(p), en ? el('small', null, en === n ? 'Puesto aquí' : 'Mesa ' + en) : null)); })),
+        el('button', { type: 'button', class: 'enlace-chico', id: 'sin-pareja', disabled: para, onclick: () => { al[n - 1] = null; mesaAlin = libre(al); sigue(); } }, `No tenemos pareja en la mesa ${n}`));
+      return el('section', { class: 'envio-bloque eq-envio', 'aria-labelledby': 't-ronda' }, titulo(d), el('p', { class: 'eq-paso' }, '¿Quién juega en cada mesa?'),
+        el('p', { class: 'nota' }, 'El otro equipo no ve tu alineación hasta que entrega la suya. Cuando estén las dos, ya no se pueden cambiar.'),
+        anterior ? el('button', { type: 'button', class: 'boton sec', id: 'igual-que', disabled: para, onclick: repetir }, 'Igual que en la ronda anterior') : null,
+        el('ul', { class: 'eq-mesas' }, MESAS.map((n) => { const p = al[n - 1], ahora = n === mesaAlin; return el('li', { class: ahora ? 'ahora' : '' }, el('span', { class: 'eq-num' }, el('span', { class: 'solo-lector' }, 'Mesa '), String(n)), el('div', null,
+          p === null ? el('p', { class: 'eq-que' }, 'Sin pareja') : p.length ? el('p', { class: 'eq-par' }, nombres(d, R.equipo, p).map((x) => el('span', null, x))) : ahora ? null : el('p', { class: 'eq-como' }, 'Sin poner.'),
+          ahora ? elegir(n) : el('button', { type: 'button', class: 'enlace-chico', id: 'mesa-' + n, disabled: para, onclick: () => { if (al[n - 1] === null) al[n - 1] = []; mesaAlin = n; sigue(); } }, p && p.length < 2 ? 'Poner' : 'Cambiar'))); })),
+        el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'entregar', disabled: para, onclick: () => {
+          const mal = A.fallosAlineacion(al, js);
+          if (mal.length) { nota = { txt: mal[0], mal: true }; pintar(); return raiz.document.querySelector('#eq-nota').scrollIntoView({ block: 'center' }); }
+          encolar({ ronda: d.ronda, alineacion: true });
+        } }, 'Entregar la alineación'),
+        d.alineacion ? el('button', { type: 'button', class: 'enlace-chico', disabled: para, onclick: () => { delete b.alin; vista = null; sigue(); } }, 'Dejarla como estaba') : null));
     }
 
     const g = guardado.leer();

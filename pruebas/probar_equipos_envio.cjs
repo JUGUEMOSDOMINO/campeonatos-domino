@@ -20,6 +20,9 @@ async function rellenar(pg, n, { g, p, t, c, d }) {
   if (t) { await pg.check('#t' + n); await pg.fill('#c' + n, String(c)); }
 }
 
+// Pasan esos segundos. A trozos y con una pausa de verdad en cada uno: las peticiones van fuera del reloj simulado y, de golpe, caducarían.
+const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(Math.min(s, 5) * 1000); await pg.waitForTimeout(40); } };
+
 (async () => {
   const b = await chromium.launch();
   // Cada apartado lleva su intermediario y su ventana: van a la vez.
@@ -91,12 +94,12 @@ async function rellenar(pg, n, { g, p, t, c, d }) {
       w.falla = (r) => (/acta$/.test(r) ? 429 : null);
       await poner(pg, 1, { g: 'n', p: 100 }); await pg.waitForSelector('.eq-espera');
       assert.match(await texto(pg, '#eq-cola'), /guardado en el móvil y se vuelve a enviar solo/); await s.mirar('en cola');
-      w.falla = () => 'corte'; await pg.clock.runFor(6000); await pg.waitForSelector('.eq-espera');
+      w.falla = () => 'corte'; await pasan(pg, 6); await pg.waitForSelector('.eq-espera');
       igual(w.db.crudo.prepare('SELECT COUNT(*) n FROM envios').get().n, 0);
-      w.falla = null; await pg.clock.runFor(70000); await pg.waitForSelector('text=Enviada. Falta el otro equipo.');
+      w.falla = null; await pasan(pg, 70); await pg.waitForSelector('text=Enviada. Falta el otro equipo.');
       bien('con 429 o sin conexión reintenta solo, y entra en cuanto se puede');
       w.falla = (r) => (/acta$/.test(r) ? 'pierde' : null);
-      await poner(pg, 2, { g: 'n', p: 50 }); await pg.waitForSelector('.eq-espera'); w.falla = null; await pg.clock.runFor(8000);
+      await poner(pg, 2, { g: 'n', p: 50 }); await pg.waitForSelector('.eq-espera'); w.falla = null; await pasan(pg, 8);
       await pg.waitForFunction(() => /Ganamos 350 a 50/.test(document.querySelector('#app').innerText) && !document.querySelector('.eq-espera'));
       igual(w.db.crudo.prepare("SELECT version FROM envios WHERE mesa = '2'").get().version, 1);
       bien('si llegó y lo que se perdió fue la respuesta, no lo manda dos veces');
@@ -119,13 +122,13 @@ async function rellenar(pg, n, { g, p, t, c, d }) {
       const w = await crear({ forma: 'mesas' });
       const s = await abrir(b, w, URL_, { reloj: true }), { pg } = s;
       await pg.waitForSelector('#licencia'); await entrar(pg, 1); assert.match(await texto(pg), /ninguna ronda/);
-      await w.abrirRonda(1); await pg.clock.runFor(34000); await pg.waitForSelector('#abrir-1');
+      await w.abrirRonda(1); await pasan(pg, 34); await pg.waitForSelector('#abrir-1');
       await pg.click('#abrir-1'); await pg.check('#g1n'); await pg.fill('#p1', '12'); await pg.focus('#p1');
-      await w.enviar(2, { 2: [350, 9] }); await w.abrirRonda(2); await pg.clock.runFor(34000); await pg.waitForSelector('text=Ir a la ronda 2');
+      await w.enviar(2, { 2: [350, 9] }); await w.abrirRonda(2); await pasan(pg, 34); await pg.waitForSelector('text=Ir a la ronda 2');
       igual([await pg.inputValue('#p1'), await pg.evaluate(() => document.activeElement.id), await pg.inputValue('#ronda')], ['12', 'p1', '1']);
       await s.mirar('ronda nueva');
       await pg.click('text=Ir a la ronda 2'); await pg.waitForSelector('text=Ronda 2: contra'); 
-      const n = w.peticiones.length; for (let i = 0; i < 12; i++) { await pg.clock.runFor(10000); await pg.waitForTimeout(40); } assert(w.peticiones.length - n >= 3 && w.peticiones.length - n <= 4, 'lecturas en 2 min: ' + (w.peticiones.length - n));
+      const n = w.peticiones.length; await pasan(pg, 120); assert(w.peticiones.length - n >= 3 && w.peticiones.length - n <= 4, 'lecturas en 2 min: ' + (w.peticiones.length - n));
       bien('mira cada 30 s: aparece la ronda, no quita lo que se está escribiendo ni el cursor, y no salta de ronda con mesas sin acabar');
       await s.ctx.close();
     },
@@ -156,6 +159,43 @@ async function rellenar(pg, n, { g, p, t, c, d }) {
       await w.registrar({ 1: 'todos', 4: 'todos' }, 2);
       await pg.reload(); await pg.waitForSelector('text=Ronda 1: contra Peña Ciprés'); assert.match(await texto(pg), /Peña Drago/);
       bien('un cedido entra con su equipo de siempre y, desde la jornada de la cesión, con el nuevo');
+      await s.ctx.close();
+    },
+    /* ---- «por actas»: la alineación ---- */
+    async () => {
+      const w = await crear({ forma: 'actas' }); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_, { reloj: true }), { pg } = s, js = w.J.equipos[0].jugadores, nom = (i) => A.largo(js[i]), tabla = () => w.db.crudo.prepare('SELECT * FROM alineaciones WHERE equipo = 1 ORDER BY jornada DESC').get();
+      const abierta = async (r) => A.abrirAlineacion(w.k, { t: T, ronda: r, equipo: 1 }, JSON.parse(tabla().sobre));
+      await pg.waitForSelector('#licencia'); await entrar(pg, 1);
+      await pg.waitForSelector('text=Toca a los dos que juegan en la mesa 1.'); await s.mirar('alineación vacía');
+      for (const i of [0, 1, 2, 3]) await pg.click('#jug-' + i);
+      assert.match(await texto(pg), /Toca a los dos que juegan en la mesa 3/);
+      await pg.click('#jug-0'); await pg.click('#entregar'); assert.match(await texto(pg, '#eq-nota'), /mesa 1 falta un jugador/);
+      await pg.click('#mesa-1'); await pg.click('#jug-4'); await pg.waitForTimeout(60); await pg.reload(); await pg.waitForSelector('#entregar');
+      assert.match(await texto(pg), new RegExp(`${nom(1)}\\s+${nom(4)}`));
+      for (const i of [5, 6, 7, 8, 9, 10]) await pg.click('#jug-' + i);
+      await pg.click('#jug-11'); await pg.click('#jug-12'); await pg.click('#sin-pareja'); await s.mirar('alineación llena');
+      igual(await pg.locator('.eq-elegir').count(), 0);
+      await pg.click('#entregar'); await pg.waitForSelector('text=Alineación entregada.');
+      igual(await abierta(1), [[1, 4], [2, 3], [0, 5], [6, 7], [8, 9], [10, 11], null].map((x) => x && x.map((i) => js[i].lic)));
+      bien('se toca quién juega en cada mesa y pasa sola a la siguiente; se puede cambiar, dejar una mesa sin pareja, y lo tocado sigue ahí al recargar');
+      await s.ctx.close();
+    },
+    async () => {
+      const w = await crear({ forma: 'actas' }); await w.abrirRonda(1); await w.alinear(2, w.parejas(2));
+      const s = await abrir(b, w, URL_, { reloj: true }), { pg } = s;
+      await pg.waitForSelector('#licencia'); await entrar(pg, 1); await pg.waitForSelector('#jug-0');
+      const visto = w.peticiones.filter((x) => /equipo$/.test(x.ruta)).pop(); igual([JSON.parse(visto.respuesta).detalle.rival_alineacion, JSON.parse(visto.respuesta).detalle.rival_alineada], [null, true]);
+      for (let i = 0; i < 14; i++) await pg.click('#jug-' + i);
+      w.falla = (r) => (/alineacion$/.test(r) ? 'pierde' : null); await pg.click('#entregar'); await pg.waitForSelector('.eq-espera'); w.falla = null; await pasan(pg, 8); await pg.waitForSelector('text=Alineación entregada.');
+      igual(w.db.crudo.prepare('SELECT version FROM alineaciones WHERE equipo = 1').get().version, 1);
+      assert.match(await texto(pg), /Peña Boj/); igual(await pg.locator('#cambiar-alineacion').count(), 0);
+      bien('la del rival no llega al móvil hasta entregar la propia; con las dos ya no se cambia; si se pierde la respuesta no se manda dos veces');
+      await w.abrirRonda(2); await pg.reload(); await pg.waitForSelector('#igual-que'); await pg.click('#igual-que'); await pg.waitForFunction(() => !document.querySelector('.eq-elegir'));
+      await pg.click('#mesa-7'); await pg.click('#jug-13'); await pg.click('#jug-14'); await pg.click('#entregar'); await pg.waitForSelector('text=Alineación entregada.');
+      const una = await A.abrirAlineacion(w.k, { t: T, ronda: 2, equipo: 1 }, JSON.parse(w.db.crudo.prepare('SELECT sobre FROM alineaciones WHERE equipo = 1 AND jornada = 2').get().sobre)); igual([una[0], una[6]], [w.parejas(1)[0], [12, 14].map((i) => w.J.equipos[0].jugadores[i].lic)]);
+      await pg.click('#cambiar-alineacion'); await pg.click('#mesa-1'); await pg.click('#sin-pareja'); await pg.click('#entregar'); await pg.waitForSelector('text=Alineación entregada.'); igual(w.db.crudo.prepare('SELECT version FROM alineaciones WHERE equipo = 1 AND jornada = 2').get().version, 2);
+      bien('desde la segunda ronda, «Igual que en la ronda anterior» y los cambios; se corrige mientras falte la del otro equipo');
       await s.ctx.close();
     },
     /* ---- cómo se llega ---- */

@@ -35,6 +35,21 @@
 .eq-falta { margin-top: 8px; }
 #app .eq-espera { border-left: 4px solid var(--marca); }
 
+/* La alineación */
+.eq-par { margin: 0 0 4px; overflow-wrap: anywhere; min-width: 0; }
+.eq-par b { font-size: .85rem; color: var(--tinta2); }
+.eq-par b, .eq-par span { display: block; }
+.eq-parejas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 10px; min-width: 0; }
+.eq-paso { font-weight: 700; font-size: 1.1rem; margin: 0 0 4px; }
+.eq-mesas > .ahora > .eq-num { background: var(--tinta); color: var(--papel); align-self: start; padding: 8px 0; border-radius: 6px; border: 0; }
+.eq-plantilla { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
+.eq-mesas .eq-plantilla .boton { width: 100%; margin: 0; min-height: 48px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 10px; text-align: left; padding: 8px 12px; overflow-wrap: anywhere; }
+.eq-plantilla .boton small { font-weight: 400; }
+.eq-plantilla .puesto { background: var(--fondo); border-style: dashed; }
+.eq-plantilla .boton[aria-pressed="true"] { background: var(--tinta); color: var(--papel); border-style: solid; }
+#igual-que { width: 100%; margin: 0 0 12px; }
+.eq-elegir p { margin: 0 0 6px; font-weight: 700; }
+
 /* El panel de la Mesa (envios.html) */
 .eqm-opciones { display: grid; gap: 8px; margin: 0 0 12px; border: 0; padding: 0; }
 .paso .eqm-opciones label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; margin: 0; padding: 10px; border: 2px solid var(--linea); border-radius: 8px; font-weight: 400; cursor: pointer; }
@@ -63,4 +78,6 @@
 .eqm-excel > li { padding: 10px 0; border-top: 1px solid var(--linea); overflow-wrap: anywhere; }
 .eqm-excel p { margin: 0 0 4px; }
 .eqm-celda { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; }
+.eqm-alin { overflow-wrap: anywhere; }
+.eqm-ver { margin: 0 0 8px; padding: 0 0 0 1.6rem; }
 @media print { #equipos-panel { display: none !important; } }

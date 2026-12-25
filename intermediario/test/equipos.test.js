@@ -86,6 +86,15 @@ describe('por actas', () => {
     expect((await w.acta('C1', { 1: '350-100', 2: '350-100' })).json.error).toBe('acta_incompleta');
   });
 
+  it('si la Mesa ya ha escrito una mesa, el acta entra con las otras seis', async () => {
+    const w = await liga(), sello = opaco();
+    const f = { mesa: '3', sello, version: 0, sobre: await w.sobre(1, 'E1', '3', sello, '350-1'), marca: await w.marca(1, 'E1', '3', '350-1') };
+    expect((await w.admin('PUT', '/j/1/acta', { grupo: 'E1', filas: [f] })).status).toBe(200);
+    const r = Object.fromEntries([1, 2, 4, 5, 6, 7].map((m) => [m, '350-100']));
+    expect((await w.acta('C1', { ...r, 3: '350-100' })).json.error).toBe('mesa_decidida');
+    expect((await w.acta('C1', r)).status).toBe(200);
+  });
+
   it('las incidencias (misma marca) se cambian aunque ya coincida, y el rival las ve solo con las 7 iguales', async () => {
     const w = await liga();
     await w.acta('C1', siete());

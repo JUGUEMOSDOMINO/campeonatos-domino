@@ -47,10 +47,14 @@
           filas.push({ ...f, asiento: suyo, tantos: c && c.tantos, incidencias: c ? c.incidencias : '' });
         }
         const web = MESAS.map((m) => { const y = x.mesas.find((z) => z.mesa === m); return y && y.ganador && A.resultado(y.tantos) ? y.tantos : null; });
-        lista.push({ ...x, filas, mesas: A.cruzar(filas), web });
+        const publicados = { local: x.mesas.some((y) => (y.local || []).length), visitante: x.mesas.some((y) => (y.visitante || []).length) };
+        lista.push({ ...x, publicados, filas, mesas: A.cruzar(filas), web });
       }
+      // Las alineaciones de la ronda, abiertas: equipo → { parejas (null si el sobre no vale), version, hora, quien }
+      const alin = new Map(), js = A.plantillas(a, jornadaDe(pedida));
+      for (const y of r.alineaciones) { const p = await A.abrirAlineacion(k, { t, ronda: pedida, equipo: y.equipo }, y.sobre); alin.set(y.equipo, { parejas: p, version: y.version, hora: y.hora, quien: y.quien, fallos: p ? A.fallosAlineacion(p, js.get(y.equipo) || []) : ['No se puede leer.'] }); }
       if (P !== yo || pedida !== n) return;
-      ronda = { estado: r.estado, encuentros: lista };
+      ronda = { estado: r.estado, encuentros: lista, alineaciones: [...alin] };
     }
     const leerSituacion = async () => { try { situacion = await cliente.estadoCampeonato(); } catch (e) { situacion = null; } };
 
@@ -132,6 +136,14 @@
       if (!filas.length) throw new Error('No has escrito ninguna mesa.');
       await cliente.escribirActa(n, x.grupo, filas); abierto = null; await leerRonda();
     }
+    // La alineación de un equipo, escrita aquí (el capitán la ha mandado en papel o por foto). valores: 7 × [jugador, jugador], por su número en la plantilla
+    async function alinear(equipo, valores) {
+      const js = delEquipo(equipo), parejas = valores.map((p) => { const l = p.filter((i) => i !== '').map((i) => js[+i].lic); return l.length ? l : null; }), mal = A.fallosAlineacion(parejas, js);
+      if (mal.length) throw new Error(mal.join(' '));
+      const previa = alineacionDe(equipo);
+      await cliente.escribirAlineacion(n, equipo, previa ? previa.version : 0, await A.sobreAlineacion(k, { t, ronda: n, equipo }, parejas));
+      abierto = null; await leerRonda();
+    }
     async function anular(x, lado) {
       const equipo = nombre.get(lado === 'i' ? x.local : x.visitante), suyas = x.filas.filter((f) => f.asiento && f.lado === lado && f.estado !== 'descartado');
       if (!(await ctx.confirmar(`Vas a anular lo que ha enviado ${equipo} (${suyas.length === 1 ? '1 mesa' : suyas.length + ' mesas'}), porque lo mandó otra persona en su nombre. ${equipo} podrá volver a enviarlo.`, '', 'Sí, anular'))) return false;
@@ -184,6 +196,24 @@
         e === 'sin_abrir' ? null : ronda.encuentros.map(encuentro));
     }
 
+    const delEquipo = (id) => A.plantillas(a, jornadaDe(n)).get(id) || [];
+    const alineacionDe = (id) => (ronda.alineaciones.find(([e]) => e === id) || [])[1] || null;
+    function alineaciones(x, mio) {
+      if (forma() !== 'actas') return null;
+      return [x.local, x.visitante].map((id) => {
+        const al = alineacionDe(id), abierta = mio && mio.equipo === id ? mio.que : null, js = delEquipo(id);
+        const nombreDe = (l) => { const p = js.find((y) => y.lic === l); return p ? A.largo(p) : '(no está en la plantilla)'; };
+        const abre = (que) => () => { abierto = { que, grupo: x.grupo, equipo: id, valores: MESAS.map((m) => [0, 1].map((i) => { const l = al && al.parejas && al.parejas[m - 1] && al.parejas[m - 1][i], s = l ? js.findIndex((y) => y.lic === l) : -1; return s < 0 ? '' : String(s); })) }; nota = null; pintar(); };
+        return el('div', { class: 'eqm-alin', id: `alin-${id}` }, el('p', { class: 'nota' }, `Alineación de ${nombre.get(id)}: `, !al ? 'falta. ' : `${al.quien ? 'entregada' : 'escrita por la Mesa'}, ${instante(new Date(al.hora).toISOString())}. `,
+          al && !abierta ? enlace('Ver', abre('ver'), 'ver-alin-' + id) : null, ' ', abierta === 'alinear' ? null : enlace(al ? 'Corregir' : 'Escribir', abre('alinear'), 'alinear-' + id)),
+          al && al.fallos.length ? el('p', { class: 'malo' }, al.fallos.join(' ')) : null,
+          abierta === 'ver' && al && al.parejas ? el('ol', { class: 'eqm-ver' }, al.parejas.map((p) => el('li', null, p ? p.map(nombreDe).join(' y ') : 'Sin pareja'))) : null,
+          abierta === 'alinear' ? el('form', { id: 'eqm-alinear', novalidate: true, onsubmit: (ev) => { ev.preventDefault(); const v = abierto.valores; hacer(() => alinear(id, v), 'Alineación guardada.'); } },
+            MESAS.map((m) => el('div', { class: 'eqm-dos' }, el('span', { class: 'eqm-num' }, String(m)), [0, 1].map((i) => el('select', { class: 'campo-panel', id: `al-${m}-${i}`, 'aria-label': `Mesa ${m}, jugador ${i + 1}`, disabled: ocupado, onchange: (ev) => { mio.valores[m - 1][i] = ev.target.value; } }, el('option', { value: '' }, '—'), js.map((p, j) => el('option', { value: String(j), selected: mio.valores[m - 1][i] === String(j) }, A.largo(p))))))),
+            el('p', { class: 'nota' }, 'Si no hay pareja, deja la mesa en blanco. Lo que guardes aquí ya no lo cambia el capitán.'),
+            el('div', { class: 'acciones' }, el('button', { type: 'submit', class: 'boton', disabled: ocupado }, 'Guardar la alineación'), boton('Dejarlo', () => { abierto = null; nota = null; pintar(); }))) : null);
+      });
+    }
     const guion = (tt) => (tt ? tt.join(' – ') : '');
     function encuentro(x) {
       const L = nombre.get(x.local), V = nombre.get(x.visitante), r = A.resumen(x.mesas.map((m) => m.tantos)), coinciden = x.mesas.filter((m) => m.como === 'coincide').length;
@@ -191,7 +221,7 @@
       const envio = (lado, eq) => { const f = de(lado); return f ? el('p', { class: 'nota' }, `${eq}: ha enviado ${personas.get(f.quien) || 'alguien que ya no está en la plantilla'}, ${instante(new Date(f.hora).toISOString())}. `, enlace('Anular', () => hacer(() => anular(x, lado), 'Anulado.'), `anular-${x.grupo}-${lado}`)) : el('p', { class: 'nota' }, `${eq}: no ha enviado nada.`); };
       const inc = [['i', L], ['d', V]].map(([lado, eq]) => { const f = x.filas.find((y) => y.asiento && y.lado === lado && y.mesa === '7' && y.estado !== 'descartado'); return f && f.incidencias ? el('p', { class: 'nota caja' }, el('b', null, `Incidencias de ${eq}: `), f.incidencias) : null; });
       const mio = abierto && abierto.grupo === x.grupo ? abierto : null;
-      return el('article', { class: 'eqm-enc', id: 'enc-' + x.grupo }, el('h3', null, `${L} ${r.mesas ? r.partidas[0] + ' – ' + r.partidas[1] : '–'} ${V}`), envio('i', L), envio('d', V), inc,
+      return el('article', { class: 'eqm-enc', id: 'enc-' + x.grupo }, el('h3', null, `${L} ${r.mesas ? r.partidas[0] + ' – ' + r.partidas[1] : '–'} ${V}`), alineaciones(x, mio), envio('i', L), envio('d', V), inc,
         el('ol', { class: 'eqm-mesas' }, x.mesas.map((m) => fila(x, m, L, V, mio))),
         el('div', { class: 'acciones' }, coinciden ? boton(coinciden === 7 ? 'Aceptar las 7' : `Aceptar las ${coinciden} que coinciden`, () => hacer(() => aceptar([x]), 'Aceptadas.'), { id: 'aceptar-' + x.grupo }) : null,
           mio && mio.que === 'acta' ? null : boton('Escribir el acta', () => { abierto = { que: 'acta', grupo: x.grupo, valores: Object.fromEntries(x.mesas.map((m) => [m.mesa, m.tantos ? m.tantos.map(String) : ['', '']])) }; nota = null; pintar(); }, { id: 'escribir-' + x.grupo })),
@@ -232,16 +262,20 @@
         // Lo que ya está en la web salió del Excel: manda, para no pisar una corrección hecha allí.
         const pega = suyos.map((s, i) => x.web[i] || s), choca = MESAS.filter((m) => suyos[m - 1] && x.web[m - 1] && String(suyos[m - 1]) !== String(x.web[m - 1]));
         const nuevas = suyos.filter((s, i) => s && !x.web[i]).length, trozos = nuevas ? A.pegarTantos(x.grupo, pega) : [];
-        if (!suyos.some(Boolean)) return null;
+        // Los jugadores: solo si la web no los tiene ya, y solo alineaciones sin fallos. Las licencias van al portapapeles; en la pantalla no salen.
+        const deLado = (id, lado) => { const al = alineacionDe(id); return al && !al.fallos.length && !x.publicados[lado] ? al.parejas : null; };
+        const quienes = [['local', x.local], ['visitante', x.visitante]].filter(([lado, id]) => deLado(id, lado)), licencias = quienes.length ? A.pegarLicencias(x.grupo, deLado(x.local, 'local'), deLado(x.visitante, 'visitante')) : null;
+        if (!suyos.some(Boolean) && !licencias) return null;
         return el('li', { id: 'excel-' + x.grupo }, el('p', null, el('b', null, `${L} – ${V}`)),
           choca.length ? el('p', { class: 'malo' }, `La web tiene otro resultado en ${choca.length === 1 ? 'la mesa ' + choca[0] : 'las mesas ' + choca.join(', ')}. Se copia el de la web. Si está mal, corrígelo en el Excel.`) : null,
           trozos.map((z) => { const que = z.desde === z.hasta ? `la mesa ${z.desde}` : `las mesas ${z.desde} a ${z.hasta}`; return el('div', null, el('p', null, `Tantos de ${que}, en la celda `, el('span', { class: 'eqm-celda' }, z.celda)), el('div', { class: 'acciones' }, boton('Copiar los tantos', () => copiar(z.texto, `pégalo en la hoja R.${n}, celda ${z.celda}.`), { id: 'copiar-' + z.celda }))); }),
           [[0, V], [1, L]].map(([g, eq]) => (suyos.every((y) => y && y[g] === A.AUSENCIA && y[1 - g] === 0) ? el('p', { class: 'nota caja' }, `7 a 0 sin jugar. Si ${eq} no llegaba a 4 parejas, marca SÍ en su «no presentado», en la cabecera del encuentro.`) : null)),
-          nuevas ? null : el('p', { class: 'nota' }, 'Los tantos ya están en la web.'),
+          licencias ? el('div', null, el('p', null, quienes.length === 2 ? 'Jugadores de los dos equipos, en la celda ' : `Jugadores de ${nombre.get(quienes[0][1])}, en la celda `, el('span', { class: 'eqm-celda' }, licencias.celda)), el('div', { class: 'acciones' }, boton('Copiar los jugadores', () => copiar(licencias.texto, `pégalo en la hoja R.${n}, celda ${licencias.celda}.`), { id: 'copiar-' + licencias.celda }))) : null,
+          nuevas || !suyos.some(Boolean) ? null : el('p', { class: 'nota' }, 'Los tantos ya están en la web.'),
           suyos.filter(Boolean).length < 7 && nuevas ? el('p', { class: 'nota' }, `Por aceptar: ${mesasDe(7 - suyos.filter(Boolean).length)}.`) : null);
       }).filter(Boolean);
-      return paso('eqm-excel', '5. Para el Excel', el('p', { class: 'nota' }, `Va a la hoja R.${n}. Copia, haz clic en la celda que se dice y pega solo los valores. Aquí solo sale lo que has aceptado o escrito tú.`),
-        items.length ? el('ul', { class: 'eqm-excel' }, items) : el('p', null, 'Todavía no hay nada aceptado en esta ronda.'), aviso('excel'));
+      return paso('eqm-excel', '5. Para el Excel', el('p', { class: 'nota' }, `Va a la hoja R.${n}. Copia, haz clic en la celda que se dice y pega solo los valores. De los tantos, aquí solo sale lo que has aceptado o escrito tú.`),
+        items.length ? el('ul', { class: 'eqm-excel' }, items) : el('p', null, 'Todavía no hay nada que copiar en esta ronda.'), aviso('excel'));
     }
 
     /* ---------- cerrar el campeonato ---------- */

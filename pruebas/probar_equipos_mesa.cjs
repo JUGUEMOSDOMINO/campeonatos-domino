@@ -48,7 +48,7 @@ async function panel(b, w, op = {}) {
       const s = await panel(b, w), { pg } = s;
       igual(await texto(pg, '#eqm-aceptar'), 'Aceptar las 12 que coinciden');
       assert.match(await texto(pg, '#m-E1-4'), /≠\s+Peña Alerce: 350 – 100\. Peña Boj: 350 – 90\./); assert.match(await texto(pg, '#m-E3-1'), /350 – 0\s+Solo Peña Enebro\./); assert.match(await texto(pg, '#enc-E1'), /Peña Alerce: ha enviado Alba Alcor Arce/); assert.match(await texto(pg, '#m-E4-1'), /Nadie ha enviado/);
-      assert.match(await texto(pg, '#eqm-excel'), /Todavía no hay nada aceptado/); await s.mirar('ronda con de todo');
+      assert.match(await texto(pg, '#eqm-excel'), /Todavía no hay nada que copiar/); await s.mirar('ronda con de todo');
       bien('cada mesa dice si coincide, si no (con lo que puso cada uno), si falta uno o si no hay nada; al Excel no llega nada sin aceptar');
       await pg.click('#aceptar-E2'); await s.nota(/Aceptadas/);
       igual(await texto(pg, '#enc-E2 h3'), 'Peña Ciprés 0 – 7 Peña Drago');
@@ -68,6 +68,26 @@ async function panel(b, w, op = {}) {
       await pg.click('#escribir-E4'); await pg.fill('#t-1-0', '350'); await pg.fill('#t-1-1', '20'); await pg.fill('#t-7-0', '0'); await pg.fill('#t-7-1', '175'); await s.mirar('escribir el acta');
       await pg.click('#eqm-form button[type=submit]'); await s.nota(/Escrito y aceptado/); igual(await pg.$$eval('#excel-E4 .eqm-celda', (l) => l.map((x) => x.textContent)), ['E44', 'E50']);
       bien('la Mesa escribe un acta a mano, entera o solo unas mesas');
+      await s.ctx.close();
+    },
+    /* ---- alineaciones ---- */
+    async () => {
+      const w = await crear({ forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1));
+      const s = await panel(b, w), { pg } = s, n1 = (i) => A.largo(w.J.equipos[0].jugadores[i]), n2 = (i) => A.largo(w.J.equipos[1].jugadores[i]);
+      assert.match(await texto(pg, '#alin-1'), /entregada/); assert.match(await texto(pg, '#alin-2'), /falta/);
+      await pg.click('#ver-alin-1'); igual(await pg.$$eval('.eqm-ver li', (l) => l.map((x) => x.textContent)).then((l) => [l[0], l.length]), [`${n1(0)} y ${n1(1)}`, 7]); await s.mirar('ver alineación');
+      await pg.click('#alinear-2'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/al menos una pareja/);
+      await pg.selectOption('#al-1-0', { label: n2(4) }); await pg.selectOption('#al-1-1', { label: n2(5) }); await pg.selectOption('#al-3-0', { label: n2(5) }); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/mesa 3 falta un jugador.*está en la mesa 1 y en la 3/);
+      await pg.selectOption('#al-3-0', { label: n2(0) }); await pg.selectOption('#al-3-1', { label: n2(1) }); await s.mirar('escribir alineación'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/Alineación guardada/); assert.match(await texto(pg, '#alin-2'), /escrita por la Mesa/);
+      bien('la Mesa ve las alineaciones y escribe la de un equipo que la mandó en papel; no deja repetir a nadie ni una pareja a medias');
+      const d = (await w.ver(1)).detalle; igual((await A.abrirAlineacion(w.k, { t: T, ronda: 1, equipo: 2 }, d.rival_alineacion.sobre)).map((x) => !!x), [true, false, true, false, false, false, false]);
+      igual((await w.alinear(2, w.parejas(2), { version: 1 })).error, 'alineacion_cerrada');
+      const lic = (e, i) => w.J.equipos[e].jugadores[i].lic;
+      await pg.click('#copiar-J8'); await s.nota(/celda J8/); const c = (await s.portapapeles()).split('\r\n'); igual([c.length, c[0], c[1]], [7, [lic(0, 0), lic(0, 1), lic(1, 4), lic(1, 5)].join('\t'), [lic(0, 2), lic(0, 3), '', ''].join('\t')]);
+      await s.mirar('Excel con jugadores');
+      bien('los jugadores se copian para el Excel; las licencias van al portapapeles y no salen en la pantalla');
+      await w.alinear(3, [[lic(0, 0), lic(0, 1)], ...Array(6).fill(null)]); await pg.click('#eqm-leer'); await pg.waitForSelector('#alin-3 .malo'); assert.match(await texto(pg, '#alin-3'), /no está en la plantilla/); igual(await pg.locator('#excel-E2').count(), 0);
+      bien('una alineación con alguien de otro equipo se señala y no se puede copiar');
       await s.ctx.close();
     },
     /* ---- otro cambia algo mientras se mira; suplantación; cerrar y reabrir ---- */
