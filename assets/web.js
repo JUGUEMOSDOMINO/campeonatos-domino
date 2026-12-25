@@ -1507,7 +1507,7 @@ lista.after(bannerCal, btnLibro, libro);
     document.dispatchEvent(new CustomEvent('extra-listo', { detail: listo }));
   }
 
-  window.TuMesa = { el, poner, instante, TIPOS, ESTADOS, TIPOS_CON_ENVIOS, url, conJugadores };
+  window.TuMesa = { el, poner, instante, fechaLarga, TIPOS, ESTADOS, TIPOS_CON_ENVIOS, url, conJugadores };
 
   document.addEventListener('DOMContentLoaded', async () => {
     bandaPrueba();
