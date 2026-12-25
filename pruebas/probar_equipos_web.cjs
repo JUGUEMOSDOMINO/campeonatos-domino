@@ -252,6 +252,54 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     bien('se actualiza sola pidiendo solo actual.json, y no cierra lo que estaba abierto');
   }
 
+  /* 8. Rondas apuntadas sin jugadores: se dice, y la clasificación de jugadores avisa de qué jornadas cuenta */
+  {
+    const vaciar = (J, jornada) => { for (const x of J.encuentros) if (x.jornada === jornada) for (const m of x.mesas) { m.local = []; m.visitante = []; } return X.sumar(J); };
+    const jugadores = async (J, donde, color) => {
+      const s = await abrir(J, `torneo.html?t=${ID}&ver=jugadores`, { color });
+      await mirar(s, donde);
+      return { s, t: await texto(s) };
+    };
+    const NADIE = /No se apuntó quién jugó/;
+
+    // todas las jornadas jugadas con jugadores; la 3, con mesas puestas sin jugar y sin nombres: no cuenta como «sin apuntar»
+    const todas = X.campeonato({ n: 4, jugadas: 4, sinJugar: 1 });
+    for (const x of todas.encuentros) if (x.jornada === 3) for (const m of x.mesas) { m.local = []; m.visitante = []; }
+    let { s, t } = await jugadores(todas, 'jugadores, todo apuntado');
+    assert(!/Solo jornada/.test(t) && !NADIE.test(t), t.slice(0, 300));
+    await pestana(s, 'Resumen'); await s.pg.fill('#quien', 'Oriol Olmo');   // el 15.º de cada plantilla no juega nunca
+    assert((await s.pg.innerText('#encontrados')).includes('Todavía no está apuntado en ninguna mesa.'));
+
+    ({ s, t } = await jugadores(vaciar(X.campeonato({ n: 4, jugadas: 4, sinJugar: 0 }), 2), 'jugadores sin la jornada 2', 'dark'));
+    assert(t.includes('Solo jornada 1\n') && t.includes('En la jornada 2 no se apuntó quién jugó, así que sus partidas no cuentan en esta lista.'), t.slice(0, 300));
+    assert(t.indexOf('Solo jornada 1') < t.indexOf('1.º'), 'el aviso, encima de la lista');
+
+    ({ s, t } = await jugadores(vaciar(X.campeonato({ n: 4, jugadas: 6, sinJugar: 0 }), 2), 'jugadores, jornadas 1 y 3'));
+    assert(t.includes('Solo jornadas 1 y 3\n') && t.includes('En la jornada 2 no se apuntó'), t.slice(0, 300));
+    await pestana(s, 'Rondas'); await s.pg.click('.eq-dias button:text-is("2")'); await abrirTodo(s);
+    let mesas = await s.pg.locator('.mesa').allInnerTexts();
+    assert(mesas.length === 14 && mesas.every((m) => m.split('No se apuntó quién jugó').length === 2 && !/Sin pareja|Sin apuntar/.test(m)), mesas[0]);
+    await mirar(s, 'mesas sin apuntar');
+    await pestana(s, 'Resumen'); await s.pg.fill('#quien', 'Oriol Olmo');
+    t = await s.pg.innerText('#encontrados');
+    assert(t.includes('No sale en ninguna de las mesas con jugadores apuntados.') && !/Todavía/.test(t), t.slice(0, 300));
+    await mirar(s, 'buscar sin mesa');
+
+    ({ s, t } = await jugadores(vaciar(X.campeonato({ n: 4, jugadas: 2, sinJugar: 0 }), 1), 'ninguna jornada apuntada'));
+    assert(!/Solo jornada|Todavía no hay/.test(t) && t.includes('En la jornada 1 no se apuntó quién jugó'), t);
+
+    // ausencia (sigue «Sin pareja») y mesa jugada con un solo lado sin apuntar
+    const J = X.campeonato({ n: 4, jugadas: 1, sinJugar: 0 }), x = J.encuentros[0];
+    x.mesas[0] = { mesa: 1, estado: 'ausencia', ganador: 'l', tantos: [175, 0], local: x.mesas[0].local, visitante: [] };
+    x.mesas[1].visitante = [];
+    s = await abrir(X.sumar(J), `torneo.html?t=${ID}&ver=mesas&j=1`); await abrirTodo(s);
+    mesas = await s.pg.locator('.encuentro >> nth=0 >> .mesa').allInnerTexts();
+    assert(/Sin pareja/.test(mesas[0]) && !/Sin apuntar|No se apuntó/.test(mesas[0]), mesas[0]);
+    assert(/Sin apuntar/.test(mesas[1]) && !/Sin pareja|No se apuntó/.test(mesas[1]), mesas[1]);
+    await mirar(s, 'un lado sin apuntar');
+    bien('sin jugadores apuntados: aviso en Jugadores, mesa y buscador lo dicen; las ausencias y lo que está sin jugar, como antes');
+  }
+
   assert.deepStrictEqual(errores, [], 'errores de página o CSP');
   assert.deepStrictEqual(fugas, []);
   bien('ninguna licencia en pantalla, HTML, dirección ni consola de la web');

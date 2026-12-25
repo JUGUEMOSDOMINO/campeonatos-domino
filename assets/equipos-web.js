@@ -9,6 +9,8 @@
   const SIN_NOMBRE = 'Jugador sin identificar';
   const ORD = (n) => n + '.º';
   const signo = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '0');
+  const lista = (n) => (n.length > 1 ? n.slice(0, -1).join(', ') + ' y ' + n[n.length - 1] : String(n[0]));
+  const apuntada = (m) => m.local.length || m.visitante.length;
 
   // Lo que el lector ha abierto o buscado se guarda aquí: la página se vuelve a pintar sola y no tiene que cerrarse nada.
   const abiertos = new Set();
@@ -28,6 +30,10 @@
     const empezado = a.encuentros.some((x) => x.mesas.some((m) => m.ganador));
     const jornadaDe = (r) => deRonda(r)[0].jornada;
     const jornadas = [...new Set(rondas.map(jornadaDe))].sort((x, y) => x - y);
+    // A veces la Mesa apunta los tantos y no quién jugó: jornadas con mesas jugadas y ninguna con nombres.
+    const deJornada = (j) => a.encuentros.filter((x) => x.jornada === j).flatMap((x) => x.mesas);
+    const sinNombres = jornadas.filter((j) => { const jugadas = deJornada(j).filter((m) => m.estado === 'jugada'); return jugadas.length && !jugadas.some(apuntada); });
+    const faltanNombres = a.encuentros.some((x) => x.mesas.some((m) => m.estado === 'jugada' && !(m.local.length && m.visitante.length)));
     const encuentroDe = (r, id) => deRonda(r).find((x) => x.local === id || x.visitante === id);
     const enlace = (cambios, texto, clase) => el('a', {
       class: clase, href: url('torneo.html', { t: E.id, ver: cambios.ver, j: cambios.j, p: cambios.p }),
@@ -50,16 +56,18 @@
     /* ----- un encuentro y sus mesas ----- */
     const NOTA_MESA = { ausencia: 'Ganada por ausencia', incomparecencia: 'Ganada por incomparecencia', pendiente: 'Sin resultado' };
     function lado(m, cual, idEquipo) {
+      const vacio = m.estado !== 'jugada' ? 'Sin pareja' : apuntada(m) ? 'Sin apuntar' : null;   // sin nadie en los dos lados lo dice la mesa, una vez
       const gana = m.ganador === (cual === 'local' ? 'l' : 'v'), tantos = m.tantos[cual === 'local' ? 0 : 1];
       return el('div', { class: 'lado' + (gana ? ' gana' : '') },
         el('div', { class: 'eq-quien' }, el('span', { class: 'eq-de' }, nom(idEquipo)),
-          m[cual].length ? m[cual].map((p) => el('span', { class: 'eq-jugador' }, p.nombre || SIN_NOMBRE)) : el('span', { class: 'eq-jugador eq-nadie' }, 'Sin pareja')),
+          m[cual].length ? m[cual].map((p) => el('span', { class: 'eq-jugador' }, p.nombre || SIN_NOMBRE)) : vacio && el('span', { class: 'eq-jugador eq-nadie' }, vacio)),
         tantos == null ? null : el('div', { class: 'eq-tantos' }, gana ? el('span', { class: 'eq-gana' }, 'Gana') : null, el('b', null, tantos)));
     }
     const mesa = (x, m) => {
       const suya = marca && marca.ronda === x.ronda && marca.local === x.local && marca.mesa === m.mesa;
       return el('div', { class: 'mesa' + (suya ? ' resalte' : '') }, el('h4', null, 'Mesa ' + m.mesa),
         NOTA_MESA[m.estado] && !(m.estado === 'pendiente' && x.estado === 'pendiente') ? el('p', { class: 'eq-nota' }, NOTA_MESA[m.estado]) : null,   // «Sin empezar» ya lo dice el encuentro
+        m.estado === 'jugada' && !apuntada(m) ? el('p', { class: 'eq-nota' }, 'No se apuntó quién jugó') : null,
         el('div', { class: 'lados' }, lado(m, 'local', x.local), lado(m, 'visitante', x.visitante)));
     };
     const ESTADO = { pendiente: 'Sin empezar', en_juego: 'En juego', completo: 'Terminado', anulado: 'No cuenta' };
@@ -105,7 +113,7 @@
             href: url('torneo.html', { t: E.id, ver: 'mesas', j: u.x.ronda, p: u.equipo }),
             onclick: (ev) => { ev.preventDefault(); marca = { ronda: u.x.ronda, local: u.x.local, mesa: u.m.mesa }; ruta = null; irA({ ver: 'mesas', j: u.x.ronda, p: u.equipo }, true); },
           }, 'Ver su mesa'))]
-          : el('p', null, 'Todavía no está apuntado en ninguna mesa.'));
+          : el('p', null, faltanNombres ? 'No sale en ninguna de las mesas con jugadores apuntados.' : 'Todavía no está apuntado en ninguna mesa.'));
     }
     function buscador() {
       const indice = window.Buscar.indexar([...a.equipos.map((eq) => ({ nombres: [eq.nombre], eq })), ...a.equipos.flatMap((eq) => eq.jugadores.map((p) => ({ nombres: [largo(p)], eq, p })))]);
@@ -169,9 +177,17 @@
         el('ul', null, rondas.map((r) => [r, encuentroDe(r, e.id)]).filter(([, x]) => x).map(([r, x]) => el('li', null, x.visitante == null ? `Ronda ${r}: descansa`
           : enlace({ ver: 'mesas', j: r, p: e.id }, `Ronda ${r}: ${nom(x.local)} ${marcador(x)} ${nom(x.visitante)}`)))))));
     }
+    function avisoSinNombres() {
+      if (!sinNombres.length) return null;
+      const cuentan = jornadas.filter((j) => !sinNombres.includes(j) && deJornada(j).some((m) => m.ganador && apuntada(m)));
+      const cuales = `En ${sinNombres.length > 1 ? 'las jornadas' : 'la jornada'} ${lista(sinNombres)} no se apuntó quién jugó`;
+      return el('p', { class: 'nota caja' }, cuentan.length
+        ? [el('b', null, `Solo ${cuentan.length > 1 ? 'jornadas' : 'jornada'} ${lista(cuentan)}`), el('br'), `${cuales}, así que sus partidas no cuentan en esta lista.`]
+        : cuales + '.');
+    }
     function jugadores() {
-      if (!a.clasificacion_jugadores.length) return el('p', { class: 'vacio' }, 'Todavía no hay resultados de jugadores.');
-      return [el('p', { class: 'nota' }, 'Clasificación informativa: no cuenta para la clasificación por equipos.'),
+      if (!a.clasificacion_jugadores.length) return avisoSinNombres() || el('p', { class: 'vacio' }, 'Todavía no hay resultados de jugadores.');
+      return [avisoSinNombres(), el('p', { class: 'nota' }, 'Clasificación informativa: no cuenta para la clasificación por equipos.'),
         el('ol', { class: 'eq-jugadores' }, a.clasificacion_jugadores.map((f) => el('li', null, el('b', { class: 'eq-puesto' }, ORD(f.puesto)),
           el('div', null, el('span', { class: 'eq-nombre' }, f.nombre || SIN_NOMBRE), f.equipo ? el('span', { class: 'eq-menor' }, nom(f.equipo)) : null,
             el('span', { class: 'eq-menor' }, `${f.gan} ${f.gan === 1 ? 'ganada' : 'ganadas'} de ${f.pj} · tantos ${signo(f.dt)}`)))))];
