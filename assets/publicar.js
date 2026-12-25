@@ -180,15 +180,15 @@
     titular('web', null); titular('borr', null);
     $('#restos').hidden = true; pintarEnvios();
   }
-  /* Paso 9: abrir los envíos de un campeonato de Super-Prestigio o de parejas (crea datos/<id>/envios.json con la K_env, una sola vez: assets/mesa.js, abrirEnvios). */
+  /* Paso 9: abrir los envíos de un campeonato de Super-Prestigio, de parejas o por equipos (crea datos/<id>/envios.json con la K_env, una sola vez: assets/mesa.js, abrirEnvios). */
   const YA_ABIERTOS = 'Los envíos de este campeonato ya están abiertos. No hace falta abrirlos otra vez: la clave no cambia. Para cerrarlos o reabrirlos, usa el apartado 6 del panel de envíos.';
   const ESTADO_ENVIOS = { creado: 'Envíos abiertos. Ya puedes abrir cada jornada o partida en el panel de envíos.', existente: YA_ABIERTOS, adoptado: 'Otra mesa de control los abrió a la vez: uso los suyos. No he cambiado nada.' };
   const SIN_SABER_ENVIOS = 'No sé si los envíos de este campeonato ya están abiertos, así que no dejo abrirlos. Comprueba el token (paso 1) y la conexión, y vuelve a elegir el campeonato.';
   function pintarEnvios() {
     const caja = $('#envios-caja');
     if (!M.token.obtener()) return poner(caja, el('p', { class: 'nota' }, 'Pega el token de GitHub en el paso 1 para abrir los envíos.'));
-    const sp = (((E.indices && E.indices.web) || {}).torneos || []).filter((x) => x && (x.tipo === 'sp' || (x.tipo === 'parejas' && x.estado === 'en_juego')) && M.ID_OK.test(x.id || ''));
-    if (!sp.length) return poner(caja, el('p', { class: 'nota' }, 'No hay ningún campeonato de Super-Prestigio ni de parejas en juego publicado en la web.'));
+    const sp = (((E.indices && E.indices.web) || {}).torneos || []).filter((x) => x && (x.tipo === 'sp' || (x.tipo === 'parejas' && x.estado === 'en_juego') || (x.tipo === 'equipos' && x.estado !== 'terminado')) && M.ID_OK.test(x.id || ''));
+    if (!sp.length) return poner(caja, el('p', { class: 'nota' }, 'No hay ningún campeonato de Super-Prestigio, de parejas en juego ni por equipos publicado en la web.'));
     const sel = el('select', { id: 'envios-campeonato', class: 'campo-panel', 'aria-label': 'Campeonato' }, el('option', { value: '' }, 'Elige un campeonato…'), sp.map((x) => el('option', { value: x.id }, x.nombre || x.id)));
     const estado = el('p', { id: 'envios-estado', role: 'status' }), boton = el('button', { type: 'button', id: 'envios-abrir', class: 'boton', disabled: true }, 'Abrir los envíos de este campeonato');
     // Con envios.json ya creado el botón se apaga: reabrir no cambia nada, y así no se puede confundir con crear otra clave. Solo se mira que el archivo exista (nunca se lee la K_env).
@@ -206,7 +206,7 @@
       try { const r = await M.abrirEnvios(id); estado.className = ''; estado.textContent = ESTADO_ENVIOS[r.estado] || ESTADO_ENVIOS.creado; boton.disabled = true; }
       catch (e) { if (!siCaduco(e)) { estado.className = 'malo'; estado.textContent = e.message; } }
     }));
-    poner(caja, el('label', { for: 'envios-campeonato' }, 'Campeonato (Super-Prestigio o parejas en juego)'), sel, el('div', { class: 'acciones' }, boton), estado);
+    poner(caja, el('label', { for: 'envios-campeonato' }, 'Campeonato (Super-Prestigio, parejas en juego o equipos)'), sel, el('div', { class: 'acciones' }, boton), estado);
   }
   async function cargarRepo(clave) {
     const ac = await M.acceso(clave);

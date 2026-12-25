@@ -24,6 +24,7 @@
     if (estado === 404) return 'El intermediario no conoce ese campeonato o esa jornada todavía.';
     if (estado === 400 && error === 'falta_visto') return 'Esta página del panel es de una versión antigua y no puede aceptar envíos. Recarga la página (Ctrl+F5) y vuelve a intentarlo.';
     if (estado === 409 && error === 'cambiado') return 'Un jugador cambió su envío antes de que lo decidieras. No se ha cambiado nada: mira el envío nuevo.';
+    if (estado === 409 && error === 'forma_en_uso') return 'Hay una ronda abierta con envíos. Ciérrala antes de cambiar la forma de envío.';
     if (estado === 409) return error === 'jornada_cerrada' ? 'La jornada está cerrada. Reábrela para cambiar su lista de mesas.' : 'El intermediario no puede hacer eso ahora (' + (error || estado) + ').';
     if (estado >= 500) return 'El intermediario ha fallado (' + estado + '). Prueba otra vez dentro de un minuto. La web sigue funcionando.';
     return 'El intermediario ha rechazado la petición (' + (error || estado) + '): algo de lo que se le ha mandado no vale.';
@@ -95,6 +96,13 @@
         if (e.reclamacion === true) cuerpo.reclamacion = true;
         return llamar('POST', `/j/${j}/estado`, cuerpo);
       },
+      // Campeonato por equipos (API.md): los cuerpos los arma equipos-mesa.js con assets/acta.js; aquí no pasa ni un nombre ni un resultado en claro.
+      equipos: async () => llamar('GET', '/equipos'),
+      ponerForma: async (forma) => llamar('PUT', '/equipos', { forma }),
+      ronda: async (j) => llamar('GET', `/j/${jornada(j)}/encuentros`),
+      abrirRonda: async (j, encuentros) => llamar('PUT', `/j/${jornada(j)}/encuentros`, { encuentros }),
+      escribirActa: async (j, grupo, filas) => llamar('PUT', `/j/${jornada(j)}/acta`, { grupo, filas }),
+      escribirAlineacion: async (j, equipo, version, sobre) => llamar('PUT', `/j/${jornada(j)}/alineacion`, { equipo, version, sobre }),
       cerrarJornada: async (j, cerrada) => llamar('POST', `/j/${jornada(j)}/cierre`, { cerrada: cerrada === true }),
       cerrarCampeonato: async (cerrado) => llamar('POST', '/cierre', { cerrado: cerrado === true }),
     };

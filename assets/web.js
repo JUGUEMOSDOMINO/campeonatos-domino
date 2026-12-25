@@ -192,7 +192,7 @@
     const sinTotal = t.estado === 'en_juego' && t.tipo === 'parejas' && t.jornada_actual === t.n_jornadas;
     const partes = [sinTotal ? `${tp.jornada} ${t.jornada_actual}` : `${tp.jornada} ${t.jornada_actual} de ${t.n_jornadas}`, `${t.n_participantes} ${tp.unidades}`];
     if (t.estado === 'terminado' && t.ganador) partes.push(`ganó ${t.ganador.corto}`);
-    const enviar = t.estado === 'en_juego' && TIPOS_CON_ENVIOS.includes(t.tipo);   // el botón va junto a la tarjeta, no dentro: un enlace dentro de otro no vale
+    const enviar = (t.estado === 'en_juego' || (t.tipo === 'equipos' && t.estado === 'proximo')) && TIPOS_CON_ENVIOS.includes(t.tipo);   // el botón va junto a la tarjeta, no dentro: un enlace dentro de otro no vale
     const boton = () => el('a', { class: 'boton sec boton-enviar', href: url('resultado.html', { t: t.id }) }, 'Enviar resultado');
     const li = el('li', null, el('a', { class: 'tarjeta', href: url('torneo.html', { t: t.id }) },
       el('div', null,
@@ -201,7 +201,7 @@
           el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado),
           tp.nombre + (t.temporada ? ' ' + t.temporada : '') + ' · ' + partes.join(' · ')))),
       enviar && t.tipo === 'sp' ? boton() : null);
-    if (enviar && t.tipo !== 'sp') hayEnvios(t.id).then((si) => { if (si) li.append(boton()); });   // parejas: el botón sale cuando la mesa abre los envíos de ese campeonato
+    if (enviar && t.tipo !== 'sp') hayEnvios(t.id).then((si) => { if (si) li.append(boton()); });   // parejas y equipos: el botón sale cuando la mesa abre los envíos de ese campeonato
     return li;
   }
   function tarjetaRanking(t) {

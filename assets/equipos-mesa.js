@@ -1,0 +1,276 @@
+/* Los apartados del campeonato por equipos en el panel de envíos (envios.html): cómo se envía y quién, la ronda y sus encuentros, lo que se pega en el Excel y el cierre.
+   Lo abre panel.js con el suceso «panel-equipos» y habla solo por su cliente (buzon.js). No se fía del intermediario: abre cada sobre, comprueba su marca y su asiento y cruza las dos actas aquí
+   (acta.js). Nada llega al Excel sin que la Mesa lo acepte o lo escriba, y nada se publica desde aquí. Ninguna licencia se enseña. */
+(function (raiz) {
+  'use strict';
+  if (!raiz.document) return;
+  const { el, poner, instante } = raiz.TuMesa || {}, A = raiz.Acta, E = raiz.Envios;
+  const MESAS = [1, 2, 3, 4, 5, 6, 7], LEER_MS = 20000;
+  const FORMAS = { mesas: ['Por mesas', 'En la sala. El capitán envía cada mesa cuando acaba, o la envían sus jugadores.'], actas: ['Por actas', 'A distancia. Cada capitán envía el acta de la ronda con las 7 mesas y quién jugó en cada una.'] };
+  const caja = () => raiz.document.querySelector('#equipos-panel');
+  let P = null;                   // el campeonato abierto; null si no hay ninguno por equipos
+
+  async function abrir(ctx) {
+    const a = ctx.actual, t = ctx.t, yo = P = { ctx };
+    const k = await E.claves(ctx.kEnv), cliente = ctx.cliente;
+    const nombre = new Map(a.equipos.map((e) => [e.id, e.nombre])), rondas = [...new Set(a.encuentros.map((x) => x.ronda))].sort((x, y) => x - y);
+    const HECHO = ['completo', 'anulado', 'descanso'];
+    let n = rondas.find((r) => a.encuentros.some((x) => x.ronda === r && !HECHO.includes(x.estado))) || rondas[rondas.length - 1];   // la ronda que se mira: la primera sin acabar
+    let conf = null, quien = null, situacion = null;     // la forma y las entradas registradas; quién envía en cada equipo; el estado del campeonato
+    let ronda = null;                                     // { estado, encuentros: [{ grupo, local, visitante, mesas, filas, ... }] }
+    let abierto = null;                                   // lo que se está escribiendo: { que, grupo, ... }
+    let ocupado = false, nota = null, reloj = null;
+    const personas = new Map();                           // sello de persona → nombre
+    for (const e of a.equipos) for (const p of e.jugadores) if (p.lic != null) personas.set(await A.selloPersona(k, t, p.lic), A.largo(p));
+    const jornadaDe = (r) => a.encuentros.find((x) => x.ronda === r).jornada;
+    const sellos = new Map();
+    const asiento = async (equipo, mesa) => { const c = `${equipo}|${mesa}`; if (!sellos.has(c)) sellos.set(c, await A.selloAsiento(k, t, equipo, mesa)); return sellos.get(c); };
+
+    /* ---------- leer ---------- */
+    // quien: Map(equipo → { todos, sello }). Se rehace con lo registrado.
+    async function leerConf() {
+      conf = await cliente.equipos();
+      quien = new Map(a.equipos.filter((e) => !e.anulado).map((e) => {
+        const suyos = conf.entradas.filter((x) => x.equipo === e.id), envian = suyos.filter((x) => x.envia);
+        return [e.id, { todos: suyos.length > 1 && envian.length === suyos.length, sello: envian.length === 1 ? envian[0].sello : null }];
+      }));
+    }
+    async function leerRonda() {
+      const pedida = n, r = await cliente.ronda(pedida), lista = [];
+      for (const x of A.encuentrosDe(a, pedida)) {
+        if (x.estado === 'anulado') continue;
+        const filas = [];
+        for (const f of r.envios.filter((y) => y.grupo === x.grupo)) {
+          const deEquipo = f.lado === 'i' ? x.local : x.visitante, suyo = f.sello === await asiento(deEquipo, f.mesa);
+          if (!suyo && f.sello !== await A.selloMesa(k, t, pedida, x.grupo, f.mesa)) continue;                  // ni de un asiento de este encuentro ni de la Mesa: no cuenta
+          const c = await A.abrirMesa(k, { t, ronda: pedida, grupo: x.grupo, mesa: f.mesa, sello: f.sello, sobre: f.sobre, marca: f.marca });
+          filas.push({ ...f, asiento: suyo, tantos: c && c.tantos, incidencias: c ? c.incidencias : '' });
+        }
+        const web = MESAS.map((m) => { const y = x.mesas.find((z) => z.mesa === m); return y && y.ganador && A.resultado(y.tantos) ? y.tantos : null; });
+        lista.push({ ...x, filas, mesas: A.cruzar(filas), web });
+      }
+      if (P !== yo || pedida !== n) return;
+      ronda = { estado: r.estado, encuentros: lista };
+    }
+    const leerSituacion = async () => { try { situacion = await cliente.estadoCampeonato(); } catch (e) { situacion = null; } };
+
+    // Una cosa a la vez. Lo que falle se dice; si alguien cambió algo mientras tanto, se vuelve a leer.
+    async function hacer(fn, bien, donde = 'ronda') {
+      if (ocupado || P !== yo) return;
+      ocupado = true; nota = null; pintar();
+      try { const r = await fn(); if (r !== false && bien) nota = { txt: typeof bien === 'function' ? bien(r) : bien, donde }; } catch (e) {
+        nota = { txt: e.estado === 409 && e.error === 'cambiado' ? 'Alguien ha cambiado algo mientras lo mirabas. No se ha tocado nada: mira cómo está ahora.' : e.message, mal: true, donde };
+        try { await leerRonda(); } catch (x) { /* se queda lo que había */ }
+      }
+      ocupado = false;
+      if (P === yo) pintar();
+    }
+    function vigilar() {
+      raiz.clearTimeout(reloj);
+      reloj = raiz.setTimeout(async () => {
+        if (P !== yo) return;
+        if (!ocupado && !abierto && !raiz.document.hidden && ronda && ronda.estado === 'abierta') { try { const antes = JSON.stringify(ronda); await leerRonda(); if (P === yo && !ocupado && !abierto && JSON.stringify(ronda) !== antes) pintar(); } catch (e) { /* a la siguiente */ } }
+        if (P === yo) vigilar();
+      }, LEER_MS);
+    }
+
+    /* ---------- quién envía ---------- */
+    const forma = () => conf.forma;
+    const envia = (equipo, sello) => { const q = quien.get(equipo); return !!q && (q.sello === sello || (q.todos && forma() === 'mesas')); };
+    const sinNadie = (js) => [...quien].filter(([id, q]) => !(q.todos && forma() === 'mesas') && !js.some((x) => x.pareja === id && x.puesto === 1)).map(([id]) => nombre.get(id));
+    const lista = () => A.entradas(k, t, a, jornadaDe(n), envia);
+    // Las plantillas pueden cambiar de una jornada a otra (cedidos): al abrir una ronda se registra lo que toca en su jornada.
+    const distinta = (js) => js.length !== conf.entradas.length || js.some((x) => !conf.entradas.some((y) => y.sello === x.sello && y.equipo === x.pareja && y.envia === (x.puesto === 1)));
+    async function registrar() { const js = await lista(); await cliente.subirLicencias(js); await leerConf(); return js; }
+
+    async function abrirRonda() {
+      if (!forma()) throw new Error('Elige primero cómo se envía, en el apartado 3.');
+      const js = await lista(), falta = sinNadie(js);
+      if (falta.length && !(await ctx.confirmar(`Todavía no has elegido quién envía en: ${falta.join(', ')}. Esos equipos no podrán enviar. ¿Abro la ronda ${n} de todas formas?`, '', 'Sí, abrir'))) return false;
+      if (distinta(js)) await registrar();
+      const encuentros = [];
+      for (const x of A.encuentrosDe(a, n)) if (x.estado !== 'anulado') encuentros.push({ grupo: x.grupo, local: x.local, visitante: x.visitante, i: await Promise.all(MESAS.map((m) => asiento(x.local, m))), d: await Promise.all(MESAS.map((m) => asiento(x.visitante, m))) });
+      if (!encuentros.length) throw new Error('En esta ronda no hay ningún encuentro que jugar.');
+      await cliente.abrirRonda(n, encuentros); await leerRonda(); await leerSituacion();
+    }
+    async function cerrar(si) {
+      if (si) {
+        const mesas = ronda.encuentros.flatMap((x) => x.mesas), quedan = mesas.filter((m) => !A.decidida(m)).length;
+        if (!(await ctx.confirmar(`Vas a cerrar la ronda ${n}: los equipos ya no podrán enviar ni corregir nada.${quedan ? ` Quedan ${quedan} mesas sin aceptar; podrás seguir aceptándolas y escribiéndolas tú.` : ''} Se puede reabrir después con «Reabrir la ronda».`, '', 'Sí, seguir'))) return false;
+        if (!(await ctx.confirmar(`Última comprobación: se cierra la ronda ${n}. Podrás reabrirla.`, '', 'Sí, cerrar la ronda'))) return false;
+      }
+      await cliente.cerrarJornada(n, si); await leerRonda(); await leerSituacion();
+    }
+
+    /* ---------- decidir ---------- */
+    const poner1 = (x, f, estado, motivo) => cliente.estado(n, { grupo: x.grupo, mesa: f.mesa, sello: f.sello, estado, visto: f.version, ...(motivo ? { motivo } : {}) });
+    // Las que coinciden: se aceptan los dos envíos, cada uno con la versión que se ha visto.
+    async function aceptar(encuentros) {
+      const pasos = encuentros.flatMap((x) => x.mesas.filter((m) => m.como === 'coincide').flatMap((m) => [m.local, m.visitante].map((f) => [x, f])));
+      // De cuatro en cuatro. Si una falla, las demás ya están hechas: se vuelve a leer y se ve.
+      const cola = pasos.slice(), malas = [];
+      await Promise.all([1, 2, 3, 4].map(async () => { while (cola.length) { const [x, f] = cola.shift(); try { await poner1(x, f, 'aceptado'); } catch (e) { malas.push(e); } } }));
+      await leerRonda();
+      if (malas.length) throw malas[0];
+    }
+    const vale = async (x, f) => { await poner1(x, f, 'aceptado'); abierto = null; await leerRonda(); };
+    const suelta = async (x, m) => {      // deshacer: lo escrito por la Mesa se quita; lo aceptado vuelve a como estaba
+      if (m.escrita) await poner1(x, m.escrita, 'descartado');
+      else for (const f of [m.local, m.visitante]) if (f && f.estado === 'aceptado') await poner1(x, f, 'revision');
+      abierto = null; await leerRonda();
+    };
+    async function escribir(x, valores) {   // valores: { mesa: [local, visitante] en texto }
+      const filas = [];
+      for (const m of MESAS) {
+        const v = valores[m] || ['', ''], [l, d] = v.map((s) => String(s).trim());
+        if (!l && !d) continue;
+        const tantos = /^\d{1,3}$/.test(l) && /^\d{1,3}$/.test(d) ? [+l, +d] : null;
+        if (!A.resultado(tantos)) throw new Error(`Mesa ${m}: escribe los tantos de los dos, de 0 a ${A.META} y sin empate.`);
+        const s = await A.selloMesa(k, t, n, x.grupo, m), previa = x.filas.find((f) => f.sello === s);
+        filas.push({ ...await A.fila(k, { t, ronda: n, grupo: x.grupo, mesa: m, sello: s, version: previa ? previa.version : 0, tantos }), sello: s });
+      }
+      if (!filas.length) throw new Error('No has escrito ninguna mesa.');
+      await cliente.escribirActa(n, x.grupo, filas); abierto = null; await leerRonda();
+    }
+    async function anular(x, lado) {
+      const equipo = nombre.get(lado === 'i' ? x.local : x.visitante), suyas = x.filas.filter((f) => f.asiento && f.lado === lado && f.estado !== 'descartado');
+      if (!(await ctx.confirmar(`Vas a anular lo que ha enviado ${equipo} (${suyas.length === 1 ? '1 mesa' : suyas.length + ' mesas'}), porque lo mandó otra persona en su nombre. ${equipo} podrá volver a enviarlo.`, '', 'Sí, anular'))) return false;
+      for (const f of suyas) await poner1(x, f, 'descartado', 'suplantado');
+      await leerRonda();
+    }
+
+    /* ---------- pintar ---------- */
+    const boton = (txt, fn, op = {}) => el('button', { type: 'button', class: op.clase || 'boton sec', id: op.id, disabled: ocupado || op.off, onclick: fn }, txt);
+    const enlace = (txt, fn, id) => boton(txt, fn, { clase: 'enlace-chico', id });
+    const paso = (id, titulo, ...dentro) => el('section', { class: 'paso', id, 'aria-labelledby': id + '-t' }, el('h2', { id: id + '-t' }, titulo), ...dentro);
+    const mesasDe = (c) => `${c} ${c === 1 ? 'mesa' : 'mesas'}`;
+    function pintar() {
+      if (P !== yo) return;
+      caja().hidden = false;
+      poner(caja(), pasoForma(), pasoRonda(), pasoExcel(), pasoCierre());
+    }
+
+    function pasoForma() {
+      const js = [...A.plantillas(a, jornadaDe(n))].filter(([id]) => quien.has(id));
+      return paso('eqm-forma', '3. Cómo se envía y quién',
+        el('fieldset', { class: 'eqm-opciones' }, el('legend', { class: 'solo-lector' }, 'Forma de envío'), Object.entries(FORMAS).map(([f, [titulo, txt]]) => el('label', { for: 'forma-' + f },
+          el('input', { type: 'radio', name: 'forma', id: 'forma-' + f, checked: forma() === f, disabled: ocupado, onchange: () => hacer(async () => { conf.forma = (await cliente.ponerForma(f)).forma; }, `Se envía ${titulo.toLowerCase()}.`, 'forma') }), el('b', null, titulo), el('span', null, txt)))),
+        !forma() ? null : [el('p', { class: 'nota' }, 'Elige una persona de cada equipo: el capitán o quien él diga. Tiene que estar en la plantilla con su licencia. Entra con las 4 últimas cifras.'),
+          el('ul', { class: 'eqm-equipos' }, js.map(([id, jugadores]) => {
+            const q = quien.get(id);
+            return el('li', null, el('label', { for: 'envia-' + id }, nombre.get(id)),
+              el('select', { id: 'envia-' + id, class: 'campo-panel', disabled: ocupado || (q.todos && forma() === 'mesas'), onchange: (ev) => { q.sello = ev.target.value || null; q.todos = false; } }, el('option', { value: '' }, 'Elige quién envía…'),
+                jugadores.map((p) => el('option', { value: p.sello, selected: p.sello === q.sello }, A.largo(p)))),
+              forma() === 'mesas' ? el('p', { class: 'opcion-chica' }, el('input', { type: 'checkbox', id: 'todos-' + id, checked: q.todos, disabled: ocupado, onchange: (ev) => { q.todos = ev.target.checked; pintar(); } }), el('label', { for: 'todos-' + id }, 'En este equipo envían los jugadores de cada mesa')) : null);
+          })),
+          el('div', { class: 'acciones' }, boton('Guardar quién envía', () => hacer(registrar, (l) => { const f = sinNadie(l); return f.length ? `Guardado. Falta elegir quién envía en: ${f.join(', ')}.` : 'Guardado. Ya pueden entrar con las 4 últimas cifras de su licencia.'; }, 'forma'), { clase: 'boton', id: 'eqm-guardar' }))],
+        aviso('forma'));
+    }
+    const aviso = (donde) => nota && nota.donde === donde && el('p', { class: nota.mal ? 'malo' : 'nota caja', role: 'status', id: 'eqm-nota' }, nota.txt);
+
+    const SITUACION = { sin_abrir: 'Todavía no está abierta.', abierta: 'Abierta: los equipos pueden enviar. Esto se actualiza solo.', cerrada: 'Cerrada: los equipos ya no pueden enviar.' };
+    function pasoRonda() {
+      const sel = el('select', { id: 'eqm-ronda', class: 'campo-panel', disabled: ocupado, onchange: (ev) => { n = +ev.target.value; abierto = null; ronda = null; hacer(leerRonda); } }, rondas.map((r) => el('option', { value: String(r), selected: r === n }, `Ronda ${r} · jornada ${jornadaDe(r)}`)));
+      const cab = [el('label', { for: 'eqm-ronda' }, 'Ronda'), sel];
+      if (!ronda) return paso('eqm-rondas', '4. La ronda', cab, el('p', { role: 'status' }, 'Leyendo…'), aviso('ronda'));
+      const coinciden = ronda.encuentros.reduce((s, x) => s + x.mesas.filter((m) => m.como === 'coincide').length, 0), e = ronda.estado;
+      return paso('eqm-rondas', '4. La ronda', cab, el('p', { id: 'eqm-situacion' }, SITUACION[e]), aviso('ronda'),
+        el('div', { class: 'acciones' },
+          e === 'sin_abrir' ? boton(`Abrir la ronda ${n}`, () => hacer(abrirRonda, `Ronda ${n} abierta.`), { clase: 'boton', id: 'eqm-abrir' }) : null,
+          coinciden ? boton(`Aceptar las ${coinciden} que coinciden`, () => hacer(() => aceptar(ronda.encuentros), 'Aceptadas.'), { clase: 'boton', id: 'eqm-aceptar' }) : null,
+          e === 'abierta' ? boton('Cerrar la ronda', () => hacer(() => cerrar(true), `Ronda ${n} cerrada.`), { id: 'eqm-cerrar' }) : null,
+          e === 'cerrada' ? boton('Reabrir la ronda', () => hacer(() => cerrar(false), `Ronda ${n} abierta otra vez.`), { id: 'eqm-reabrir' }) : null,
+          e === 'sin_abrir' ? null : boton('Actualizar', () => hacer(leerRonda), { id: 'eqm-leer' })),
+        e === 'sin_abrir' ? null : ronda.encuentros.map(encuentro));
+    }
+
+    const guion = (tt) => (tt ? tt.join(' – ') : '');
+    function encuentro(x) {
+      const L = nombre.get(x.local), V = nombre.get(x.visitante), r = A.resumen(x.mesas.map((m) => m.tantos)), coinciden = x.mesas.filter((m) => m.como === 'coincide').length;
+      const de = (lado) => x.filas.filter((f) => f.asiento && f.lado === lado && f.estado !== 'descartado').sort((p, q) => q.hora - p.hora)[0];
+      const envio = (lado, eq) => { const f = de(lado); return f ? el('p', { class: 'nota' }, `${eq}: ha enviado ${personas.get(f.quien) || 'alguien que ya no está en la plantilla'}, ${instante(new Date(f.hora).toISOString())}. `, enlace('Anular', () => hacer(() => anular(x, lado), 'Anulado.'), `anular-${x.grupo}-${lado}`)) : el('p', { class: 'nota' }, `${eq}: no ha enviado nada.`); };
+      const inc = [['i', L], ['d', V]].map(([lado, eq]) => { const f = x.filas.find((y) => y.asiento && y.lado === lado && y.mesa === '7' && y.estado !== 'descartado'); return f && f.incidencias ? el('p', { class: 'nota caja' }, el('b', null, `Incidencias de ${eq}: `), f.incidencias) : null; });
+      const mio = abierto && abierto.grupo === x.grupo ? abierto : null;
+      return el('article', { class: 'eqm-enc', id: 'enc-' + x.grupo }, el('h3', null, `${L} ${r.mesas ? r.partidas[0] + ' – ' + r.partidas[1] : '–'} ${V}`), envio('i', L), envio('d', V), inc,
+        el('ol', { class: 'eqm-mesas' }, x.mesas.map((m) => fila(x, m, L, V, mio))),
+        el('div', { class: 'acciones' }, coinciden ? boton(coinciden === 7 ? 'Aceptar las 7' : `Aceptar las ${coinciden} que coinciden`, () => hacer(() => aceptar([x]), 'Aceptadas.'), { id: 'aceptar-' + x.grupo }) : null,
+          mio && mio.que === 'acta' ? null : boton('Escribir el acta', () => { abierto = { que: 'acta', grupo: x.grupo, valores: Object.fromEntries(x.mesas.map((m) => [m.mesa, m.tantos ? m.tantos.map(String) : ['', '']])) }; nota = null; pintar(); }, { id: 'escribir-' + x.grupo })),
+        mio && mio.que === 'acta' ? formulario(x, MESAS, L, V) : null);
+    }
+    const COMO = { nada: 'Nadie ha enviado.', coincide: 'Coinciden.', aceptada: 'Aceptada.', escrita: 'Escrita por la Mesa.', ilegible: 'Hay un envío que no se puede leer.' };
+    function fila(x, m, L, V, mio) {
+      const uno = m.local || m.visitante, clase = { coincide: 'bien', aceptada: 'bien', escrita: 'bien', distinta: 'mal', ilegible: 'mal' }[m.como] || '';
+      const txt = m.como === 'distinta' ? `${L}: ${guion(m.local.tantos)}. ${V}: ${guion(m.visitante.tantos)}.` : m.como === 'falta' ? `Solo ${m.local ? L : V}.` : COMO[m.como];
+      const tantos = m.tantos || (m.como === 'falta' ? uno.tantos : null), abierta = mio && mio.que === 'mesa' && mio.mesa === m.mesa;
+      const otra = m.tantos && [m.local, m.visitante].some((f) => f && f.tantos && A.decidida(m) && String(f.tantos) !== String(m.tantos));
+      return el('li', { class: clase, id: `m-${x.grupo}-${m.mesa}` }, el('span', { class: 'eqm-num' }, String(m.mesa)), el('span', { class: 'eqm-tantos' }, m.como === 'distinta' ? '≠' : guion(tantos) || '—'),
+        el('span', { class: 'eqm-como' }, el('span', null, txt + (otra ? ' Un equipo envió otra cosa.' : '')), abierta ? null : enlace(A.decidida(m) || m.como === 'coincide' ? 'Cambiar' : 'Decidir', () => { abierto = { que: 'mesa', grupo: x.grupo, mesa: m.mesa, valores: { [m.mesa]: tantos ? tantos.map(String) : ['', ''] } }; nota = null; pintar(); }, `decidir-${x.grupo}-${m.mesa}`)),
+        abierta ? el('div', { class: 'eqm-decidir' },
+          el('div', { class: 'acciones' },
+            [[m.local, L], [m.visitante, V]].map(([f, eq]) => (f && f.tantos && f.estado !== 'aceptado' && !m.escrita && m.como !== 'coincide' ? boton(`Vale lo de ${eq}: ${guion(f.tantos)}`, () => hacer(() => vale(x, f), `Mesa ${m.mesa} aceptada.`)) : null)),
+            A.decidida(m) ? boton(m.escrita ? 'Quitar lo escrito' : 'Deshacer', () => hacer(() => suelta(x, m), 'Hecho.')) : null),
+          formulario(x, [m.mesa], L, V)) : null);
+    }
+    // Escribir una mesa, o las 7: tantos del local y del visitante, como en el acta de papel
+    function formulario(x, cuales, L, V) {
+      const v = abierto.valores;
+      return el('form', { novalidate: true, id: 'eqm-form', onsubmit: (ev) => { ev.preventDefault(); hacer(() => escribir(x, v), 'Escrito y aceptado.'); } },
+        el('div', { class: 'eqm-dos' }, el('span', null), el('span', { class: 'eqm-cab' }, L), el('span', { class: 'eqm-cab' }, V)),
+        cuales.map((m) => el('div', { class: 'eqm-dos' }, el('span', { class: 'eqm-num' }, String(m)), [0, 1].map((i) => el('input', { type: 'text', inputmode: 'numeric', maxlength: '3', autocomplete: 'off', class: 'campo-panel', id: `t-${m}-${i}`, 'aria-label': `Mesa ${m}, tantos de ${i ? V : L}`, value: (v[m] || ['', ''])[i], disabled: ocupado, oninput: (ev) => { v[m] = v[m] || ['', '']; v[m][i] = ev.target.value; } })))),
+        el('p', { class: 'nota' }, `Si faltó una pareja: ${A.AUSENCIA} para la que está y 0 para la otra.`),
+        el('div', { class: 'acciones' }, el('button', { type: 'submit', class: 'boton', disabled: ocupado }, 'Guardar como bueno'), boton('Dejarlo', () => { abierto = null; nota = null; pintar(); })));
+    }
+
+    /* ---------- Excel ---------- */
+    async function copiar(texto, que) {
+      try { await raiz.navigator.clipboard.writeText(texto); nota = { txt: `Copiado: ${que}`, donde: 'excel' }; } catch (e) { nota = { txt: 'Este navegador no me deja copiar.', mal: true, donde: 'excel' }; }
+      pintar();
+    }
+    function pasoExcel() {
+      const items = (ronda ? ronda.encuentros : []).map((x) => {
+        const suyos = x.mesas.map((m) => (A.decidida(m) ? m.tantos : null)), L = nombre.get(x.local), V = nombre.get(x.visitante);
+        // Lo que ya está en la web salió del Excel: manda, para no pisar una corrección hecha allí.
+        const pega = suyos.map((s, i) => x.web[i] || s), choca = MESAS.filter((m) => suyos[m - 1] && x.web[m - 1] && String(suyos[m - 1]) !== String(x.web[m - 1]));
+        const nuevas = suyos.filter((s, i) => s && !x.web[i]).length, trozos = nuevas ? A.pegarTantos(x.grupo, pega) : [];
+        if (!suyos.some(Boolean)) return null;
+        return el('li', { id: 'excel-' + x.grupo }, el('p', null, el('b', null, `${L} – ${V}`)),
+          choca.length ? el('p', { class: 'malo' }, `La web tiene otro resultado en ${choca.length === 1 ? 'la mesa ' + choca[0] : 'las mesas ' + choca.join(', ')}. Se copia el de la web. Si está mal, corrígelo en el Excel.`) : null,
+          trozos.map((z) => { const que = z.desde === z.hasta ? `la mesa ${z.desde}` : `las mesas ${z.desde} a ${z.hasta}`; return el('div', null, el('p', null, `Tantos de ${que}, en la celda `, el('span', { class: 'eqm-celda' }, z.celda)), el('div', { class: 'acciones' }, boton('Copiar los tantos', () => copiar(z.texto, `pégalo en la hoja R.${n}, celda ${z.celda}.`), { id: 'copiar-' + z.celda }))); }),
+          [[0, V], [1, L]].map(([g, eq]) => (suyos.every((y) => y && y[g] === A.AUSENCIA && y[1 - g] === 0) ? el('p', { class: 'nota caja' }, `7 a 0 sin jugar. Si ${eq} no llegaba a 4 parejas, marca SÍ en su «no presentado», en la cabecera del encuentro.`) : null)),
+          nuevas ? null : el('p', { class: 'nota' }, 'Los tantos ya están en la web.'),
+          suyos.filter(Boolean).length < 7 && nuevas ? el('p', { class: 'nota' }, `Por aceptar: ${mesasDe(7 - suyos.filter(Boolean).length)}.`) : null);
+      }).filter(Boolean);
+      return paso('eqm-excel', '5. Para el Excel', el('p', { class: 'nota' }, `Va a la hoja R.${n}. Copia, haz clic en la celda que se dice y pega solo los valores. Aquí solo sale lo que has aceptado o escrito tú.`),
+        items.length ? el('ul', { class: 'eqm-excel' }, items) : el('p', null, 'Todavía no hay nada aceptado en esta ronda.'), aviso('excel'));
+    }
+
+    /* ---------- cerrar el campeonato ---------- */
+    function pasoCierre() {
+      const s = situacion, txt = !s ? 'No sé si el campeonato está abierto o cerrado en el intermediario.' : !s.creado ? 'Este campeonato todavía no existe en el intermediario.' : s.cerrado ? 'El campeonato está cerrado. Lo enviado se borra a los 60 días del cierre.' : 'El campeonato está abierto.';
+      return paso('eqm-cierre', '6. Cerrar el campeonato', el('p', { id: 'eqm-campeonato' }, txt), el('p', { class: 'nota' }, 'Es lo último que se hace. A los 60 días se borra lo que enviaron los equipos. La web no cambia.'),
+        el('div', { class: 'acciones' },
+          !s || (s.creado && !s.cerrado) ? boton('Cerrar el campeonato…', () => hacer(async () => {
+            if (!(await ctx.confirmar('Vas a cerrar el campeonato entero: nadie podrá enviar en ninguna ronda y, a los 60 días, se borra lo enviado. Se puede reabrir antes de esos 60 días.', '', 'Sí, seguir'))) return false;
+            if (!(await ctx.confirmar('Última comprobación: se cierra el campeonato entero, no solo la ronda.', 'CERRAR', 'Sí, cerrar el campeonato'))) return false;
+            await cliente.cerrarCampeonato(true); await leerSituacion(); await leerRonda();
+          }, 'Campeonato cerrado.', 'cierre'), { id: 'eqm-cerrar-todo' }) : null,
+          !s || s.cerrado ? boton('Reabrir el campeonato…', () => hacer(async () => {
+            if (!(await ctx.confirmar('Vas a reabrir el campeonato: lo enviado ya no se borra. Las rondas siguen cerradas; reabre la que haga falta.', '', 'Sí, reabrir'))) return false;
+            await cliente.cerrarCampeonato(false); await leerSituacion();
+          }, 'Campeonato abierto otra vez.', 'cierre'), { id: 'eqm-reabrir-todo' }) : null), aviso('cierre'));
+    }
+
+    // Los jugadores del desplegable necesitan su sello; se calcula una vez.
+    for (const e of a.equipos) for (const p of e.jugadores) if (p.lic != null) p.sello = await A.selloPersona(k, t, p.lic);
+    try { await leerConf(); } catch (e) { if (P === yo) { caja().hidden = false; poner(caja(), el('p', { class: 'aviso alerta', role: 'alert' }, e.message)); } return; }
+    if (P !== yo) return;
+    pintar();
+    await hacer(async () => { await leerRonda(); await leerSituacion(); });
+    vigilar();
+  }
+
+  raiz.document.addEventListener('panel-equipos', (ev) => {
+    P = null; const c = caja(); c.hidden = true; poner(c);
+    if (ev.detail) abrir(ev.detail).catch(() => { c.hidden = false; poner(c, el('p', { class: 'aviso alerta', role: 'alert' }, 'No he podido abrir este campeonato. Recarga la página.')); });
+  });
+})(window);

@@ -48,7 +48,8 @@
       poner($('#conexion-acciones'), el('a', { class: 'boton sec', href: 'publicar.html' }, 'Ir a publicar.html'),
         hay ? el('button', { type: 'button', class: 'boton sec', id: 'token-env-quitar', onclick: () => { M.tokenEnv.borrar(); cliente = null; ocultarTodo(); pintarConexion(); } }, 'Quitar el token del intermediario') : null);
     };
-    const ocultarTodo = () => { avisar(null); estado('#licencias-estado', ''); $('#paso-licencias').hidden = true; estado('#campeonato-estado', ''); $('#envio-enlace').hidden = true; };
+    const equipos = (detalle) => raiz.document.dispatchEvent(new CustomEvent('panel-equipos', { detail: detalle }));   // el campeonato por equipos tiene sus propios apartados (equipos-mesa.js)
+    const ocultarTodo = () => { avisar(null); equipos(null); estado('#licencias-estado', ''); $('#paso-licencias').hidden = true; estado('#campeonato-estado', ''); $('#envio-enlace').hidden = true; };
 
     /* ---------- elegir campeonato ---------- */
     let indice = null;
@@ -93,7 +94,7 @@
       $('#envio-enlace-url').textContent = new URL(raiz.TuMesa.url('resultado.html', { t: id }), raiz.document.baseURI).href; $('#envio-enlace').hidden = false;
       try {
         cliente = B.cliente({ base: meta && meta.content, t, token: () => M.tokenEnv.obtener(), alCaducar: () => M.tokenEnv.borrar() });
-        await refrescar();
+        if (actual.torneo.tipo === 'equipos') await cliente.estadoCampeonato(); else await refrescar();   // la primera petición: comprueba el token
       } catch (e) {
         cliente = null; t = null; ocultarTodo();
         if (e && e.estado === 401) pintarConexion();
@@ -102,6 +103,7 @@
       }
       estado('#campeonato-estado', `${actual.torneo.nombre || id}`);
       conexion(T.funciona);
+      if (actual.torneo.tipo === 'equipos') return equipos(ctx);
       $('#paso-licencias').hidden = false;
       avisar(ctx);
     }

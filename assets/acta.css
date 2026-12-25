@@ -34,3 +34,33 @@
 .eq-form .opcion-chica input { margin: 0; }
 .eq-falta { margin-top: 8px; }
 #app .eq-espera { border-left: 4px solid var(--marca); }
+
+/* El panel de la Mesa (envios.html) */
+.eqm-opciones { display: grid; gap: 8px; margin: 0 0 12px; border: 0; padding: 0; }
+.paso .eqm-opciones label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; margin: 0; padding: 10px; border: 2px solid var(--linea); border-radius: 8px; font-weight: 400; cursor: pointer; }
+.eqm-opciones label:has(input:checked) { border-color: var(--tinta); }
+.eqm-opciones input { width: 1.25rem; height: 1.25rem; margin: 2px 0 0; grid-row: span 2; }
+.eqm-equipos { list-style: none; margin: 0; padding: 0; }
+.eqm-equipos > li { padding: 10px 0; border-top: 1px solid var(--linea); }
+.paso .eqm-equipos label { margin-top: 0; }
+.eqm-enc { border: 1px solid var(--linea); border-radius: var(--radio); background: var(--fondo); padding: 12px; margin: 0 0 12px; min-width: 0; }
+.eqm-enc h3 { margin: 0 0 8px; font-size: 1.1rem; overflow-wrap: anywhere; }
+.eqm-enc .nota { margin: 0 0 6px; }
+.eqm-mesas { list-style: none; margin: 0 0 8px; padding: 0; border-top: 2px solid var(--tinta); }
+.eqm-mesas > li { display: grid; grid-template-columns: 1.8rem 5.6rem minmax(0, 1fr); gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--linea); }
+.eqm-num { font-weight: 800; text-align: center; }
+.eqm-tantos { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.eqm-como { min-width: 0; overflow-wrap: anywhere; font-size: .95rem; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.eqm-como .enlace-chico { font-size: .95rem; min-height: 40px; padding: 4px 0; }
+.enlace-chico { background: none; border: 0; padding: .5rem .25rem; font: inherit; font-size: .85rem; color: inherit; text-decoration: underline; cursor: pointer; }
+.eqm-mesas .bien .eqm-como { color: var(--ok); }
+.eqm-mesas .mal .eqm-como { color: var(--marca); font-weight: 700; }
+.eqm-decidir { grid-column: 1 / -1; padding: 8px 0; }
+.eqm-dos { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 6px 0; }
+.eqm-dos .campo-panel { padding: 8px; min-width: 0; }
+.eqm-dos .eqm-cab { font-size: .85rem; font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+.eqm-excel { list-style: none; margin: 0; padding: 0; }
+.eqm-excel > li { padding: 10px 0; border-top: 1px solid var(--linea); overflow-wrap: anywhere; }
+.eqm-excel p { margin: 0 0 4px; }
+.eqm-celda { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; }
+@media print { #equipos-panel { display: none !important; } }
