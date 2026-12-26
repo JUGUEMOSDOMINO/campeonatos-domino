@@ -3,6 +3,17 @@
 const assert = require('assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
+const TAMANOS = [[320, 640], [360, 780], [390, 844], [412, 915], [667, 375], [768, 1024], [1280, 800]];
+// Qué trozo de TAMANOS se hace: TROZO_TAMANOS=«i/n» (1/3: el 1.º, el 4.º y el 7.º). Sin la variable, todos. Un valor que no valga, falla.
+const trozo = process.env.TROZO_TAMANOS;
+let tamanos = TAMANOS;
+if (trozo !== undefined) {
+  const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(trozo);
+  if (!m || +m[1] > +m[2] || +m[2] > TAMANOS.length) { console.error(`TROZO_TAMANOS no vale: «${trozo}»`); process.exit(1); }
+  tamanos = TAMANOS.filter((_, j) => j % m[2] === m[1] - 1);
+}
+// Para el trabajo «cobertura»: dice los tamaños del trozo y sale con 3, que no es verde (no comprueba nada).
+if (process.env.LISTAR_TAMANOS) { console.log(tamanos.map((t) => t.join('x')).join('\n')); process.exit(3); }
 const { chromium } = require('playwright');
 const XLSXW = require('../assets/xlsx.mini.min.js');
 // Excel con la clasificación en otro orden y con otros títulos (los de la fila 1 son largos a propósito: tienen que verse enteros)
@@ -28,7 +39,6 @@ const { CONTRASENA_PRUEBA, recordarPrueba } = require('./cripto_prueba.cjs');
 const base = process.argv[2] || 'http://localhost:8765';
 const capt = process.argv[3];
 const raiz = path.join(__dirname, '..');
-const TAMANOS = [[320, 640], [360, 780], [390, 844], [412, 915], [667, 375], [768, 1024], [1280, 800]];
 const D = 'd=datos/_prueba';
 const PESTANAS = ['', 'clasificacion', 'mesas', 'parejas', 'folleto', 'normativa'];
 
@@ -245,7 +255,7 @@ function llegaAPuntC() {
   fs.writeFileSync(pdfFormato, Buffer.from(FD.pdfDe(FD.estilo({ miles: ',', fecha: '03/25/2027', g: 'num', sep: ' / ', apn: true, descanso: 'Bye', marca: { txt: '(R)' }, retirada: 3 }))));
   const excelFormato = Buffer.from(XLSXW.write(FD.hojaAccess({ miles: ',', fecha: '11/28/2026', g: 'num', apn: true, descanso: 'Bye', lic: 'b', marca: { txt: '(R)' }, retirada: 3 }), { type: 'buffer', bookType: 'xlsx' }));
 
-  for (const [w, h] of TAMANOS) {
+  for (const [w, h] of tamanos) {
     const ctx = await b.newContext({ viewport: { width: w, height: h } });
     const pg = await ctx.newPage();
     const mira = async (donde, extra) => {
@@ -585,7 +595,8 @@ function llegaAPuntC() {
   }
   await b.close();
   const unicos = [...new Set(fallos)];
-  console.log(`${n} comprobaciones en ${TAMANOS.length} tamaños`);
+  console.log(`${n} comprobaciones en ${tamanos.length} tamaños`);
+  assert(n > 0, 'no se ha comprobado nada');
   if (unicos.length) { console.log(unicos.slice(0, 60).join('\n')); if (unicos.length > 60) console.log(`… y ${unicos.length - 60} más`); console.log(`FALLA: ${unicos.length} fallos`); process.exit(1); }
   console.log('Todo en verde.');
 })().catch((e) => { console.error(e); process.exit(1); });
