@@ -150,8 +150,10 @@ const poner = (api, docs) => {
   assert.strictEqual(rk1.ranking[0].codigo, cM, 'el ranking lleva el mismo código que los campeonatos');
   assert(rk1.ranking.slice(4).every((f) => !f.codigo), 'quien no está en la lista no lleva código');
   assert.deepStrictEqual(api.enClaro, [], 'nada sube sin cifrar');
-  assert(!/Matilde|Pepe|Rosa|Ruiz|Gil/.test(api.repos.web.get('datos/personas.json').texto), 'personas.json va cifrado');
-  assert(!/Matilde|Pepe|Rosa|Ruiz|Gil|46\//.test(JSON.stringify(pj)), 'y descifrado solo lleva números y códigos: ni nombres ni licencias');
+  // Los nombres no se buscan en el texto cifrado (cambia cada vez y «Gil» sale por azar): se exige el sobre y se buscan en lo descifrado.
+  const pjWeb = api.repos.web.get('datos/personas.json').texto;
+  assert(K.esSobre(pjWeb) && api.descifrar(pjWeb), 'personas.json va cifrado');
+  assert(!/Matilde|Pepe|Rosa|Ruiz|Gil|46\//.test(JSON.stringify(api.json('web', 'datos/personas.json'))), 'y descifrado solo lleva números y códigos: ni nombres ni licencias');
   assert(api.repos.web.get('datos/personas.json') && ![...api.repos.borr.keys()].some((k) => /personas|nombres/.test(k)), 'personas.json solo en la web');
   assert(![...api.repos.web.values()].some((f) => /46\/ 09/.test(String(api.plano('web', f)).replace(/"licencia"/g, '')) && f !== api.repos.web.get(`datos/${RK.torneo.id}/actual.json`)), 'las licencias solo están en el JSON cifrado del ranking');
   bien('al aplicar: un código por persona, el mismo en el torneo A, en el B («Maty Ruiz») y en el ranking; los no federados también reciben código y se unen entre campeonatos; personas.json va cifrado y sin nombres ni licencias; el ranking sale en 1.6 con apellido2 y código, sin cambiar su fecha');

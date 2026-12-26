@@ -107,7 +107,9 @@ const GENTE = { 1: ['Matilde Ruiz', 'Pepe Gil'], 2: ['Lola Mora', 'Rosa Gil'] };
     assert.strictEqual(pj.torneos[ID]['1'][0], cM); assert.strictEqual(NM.codigoDeJ(nombres, 'J0003'), pj.torneos[ID]['2'][0]);
     assert(P.esCodigo(pj.torneos[ID]['1'][1]) && P.esCodigo(pj.torneos[ID]['2'][1]) && pj.torneos[ID]['1'][1] !== pj.torneos[ID]['2'][1], 'Pepe y Rosa, cada uno con su código');
     assert.deepStrictEqual(s.enClaro, []);
-    assert(!/Matilde|Ruiz|Gil/.test(s.repos[WEB].get('datos/personas.json').texto + JSON.stringify(pj)), 'ni un nombre');
+    // Los nombres no se buscan en el texto cifrado (cambia cada vez y «Gil» sale por azar): se exige el sobre y se buscan en lo descifrado.
+    assert(globalThis.Cifra.esSobreTexto(s.repos[WEB].get('datos/personas.json').texto), 'personas.json va cifrado');
+    assert(!/Matilde|Ruiz|Gil/.test(JSON.stringify(await s.web('datos/personas.json'))), 'ni un nombre');
     assert(![...s.repos[BORR].keys()].some((k) => /personas/.test(k)), 'nada de personas en borradores');
   });
   await ok('otra mesa escribe personas.json entre la lectura y la escritura: se relee, se vuelve a calcular y no se pierde ninguna de las dos', async () => {

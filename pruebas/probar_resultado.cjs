@@ -251,7 +251,9 @@ function sembrar(w, n, res, extra = {}) {
   assert.strictEqual(w.peticiones.length, 3, 'yo, envio, yo');
   const e1 = JSON.parse(w.peticiones[1].cuerpo);
   assert.deepStrictEqual([e1.clave, e1.grupo, e1.mesa, e1.version, Object.keys(e1).sort().join()], [w.personas.P1.clave, 'A', '1', 0, 'clave,grupo,marca,mesa,sobre,version'], 'sin «delegado» si la casilla no está marcada');
-  assert(!w.peticiones[1].cuerpo.includes('640') && !w.peticiones[1].cuerpo.includes('J|'), 'el resultado no sale en claro');
+  // «640» sale por azar en lo cifrado: se quitan solo clave (comprobada arriba), marca, sobre.iv y sobre.ct (el simulado los abre y recalcula) y se busca en el resto.
+  { const { clave, marca, sobre, ...resto } = e1, { iv, ct, ...restoSobre } = sobre, enClaro = JSON.stringify({ ...resto, sobre: restoSobre });
+    assert(!enClaro.includes('640') && !enClaro.includes('J|'), 'el resultado no sale en claro'); }
   assert.strictEqual(w.abrirSobre(w.de('P1')), 'J|2-1|640-590');
   t = await texto(pg);
   assert(/Enviado\./.test(t) && /Lo que has enviado/.test(t) && /Partidas: tu pareja 2, la otra pareja 1\./.test(t) && /Tantos: tu pareja 640, la otra pareja 590\./.test(t) && /ENVIADO/i.test(t) && !/EN REVISIÓN/i.test(t) && t.includes(AVISO_NO_COINCIDE), t);   // la otra pareja ya había enviado otra cosa
@@ -385,8 +387,16 @@ function sembrar(w, n, res, extra = {}) {
   assert.deepStrictEqual([despues[0], despues[1], despues[2]], [[...antes[0], 'tumesa.licencia.' + T].sort(), antes[1], antes[2]], 'solo se guarda la clave de la licencia de este campeonato (sin cookies ni sessionStorage)');
   { const g = JSON.parse(await pg.evaluate((k) => localStorage.getItem(k), 'tumesa.licencia.' + T)); assert.deepStrictEqual(Object.keys(g).sort(), ['c', 'f'], 'solo las 4 cifras y la fecha'); assert.strictEqual(g.c, w.personas.P3.codigo, 'las 4 cifras de quien entró (ahora P3, no P1)'); assert(Math.abs(Date.now() - g.f) < 120000, 'la fecha es la de ahora'); }
   assert(await p.ctx.cookies().then((c) => c.length === 0), 'ninguna cookie');
-  const todo = JSON.stringify(await pg.evaluate(() => [{ ...localStorage }, { ...sessionStorage }]));
-  for (const per of Object.values(w.personas)) assert((per === w.personas.P3 || !todo.includes(per.codigo)) && !despues[3].includes(per.codigo) && !despues[4].includes(per.codigo), 'el código no está ni en el almacenamiento ni en la dirección ni en el título');
+  // Se miran los nombres y los valores de todo lo guardado. Fuera quedan solo dos, porque pueden traer cuatro cifras por azar: la fecha «f» de la licencia (comprobada arriba)
+  // y la clave de la web de prueba (tiene que ser exactamente esa).
+  const guardado = [];
+  for (const almacen of await pg.evaluate(() => [{ ...localStorage }, { ...sessionStorage }])) for (const [k, v] of Object.entries(almacen)) {
+    guardado.push(k);
+    if (k === 'tumesa.clave:datos/_prueba') assert.strictEqual(v, K.clavePrueba().toString('base64'), 'la clave de la web guardada es la de prueba');
+    else if (k === 'tumesa.licencia.' + T) { const { f, ...resto } = JSON.parse(v); guardado.push(JSON.stringify(resto)); }
+    else guardado.push(v);
+  }
+  for (const per of Object.values(w.personas)) assert((per === w.personas.P3 || !guardado.some((x) => x.includes(per.codigo))) && !despues[3].includes(per.codigo) && !despues[4].includes(per.codigo), 'el código no está ni en el almacenamiento ni en la dirección ni en el título');
   assert(w.peticiones.every((x) => !x.url.includes(w.personas.P1.codigo) && !x.url.includes('?')), 'ninguna dirección lleva el código ni parámetros');
   await p.cerrar();
   bien('«No soy yo» limpia todo y enseña solo lo del nuevo jugador; en el navegador solo queda la clave de la licencia (ni cookies, ni sessionStorage, ni el código en la dirección) y sin violaciones de CSP ni peticiones fuera del intermediario simulado');
