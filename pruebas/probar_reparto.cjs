@@ -95,7 +95,8 @@ const falso = (opciones = {}) => {
     }
     const ana = lista.find((x) => x.pareja === 1 && x.puesto === 1);
     assert.strictEqual(ana.sello, await selloDe(personas[0])); assert.strictEqual(ana.clave, crypto.createHmac('sha256', kEnv).update(`l|${T}|1111`).digest().subarray(0, 16).toString('base64url'));
-    const texto = JSON.stringify(lista); for (const prohibido of ['99/1111', '1111', '90002', 'Ana', 'Inventado']) assert(!texto.includes(prohibido), 'la lista no lleva ' + prohibido);
+    // Sello y clave son 22 caracteres al azar («Ana» sale por casualidad): su forma se comprueba arriba; se quitan y se busca en el resto.
+    const texto = JSON.stringify(lista, (k, v) => ((k === 'sello' || k === 'clave') && /^[A-Za-z0-9_-]{22}$/.test(v) ? '' : v)); for (const prohibido of ['99/1111', '1111', '90002', 'Ana', 'Inventado']) assert(!texto.includes(prohibido), 'la lista no lleva ' + prohibido);
   });
   await ok('enviar sube la lista COMPLETA de una vez (sustituye a la anterior), dice cuántas se registraron, y sin entradas no manda nada', async () => {
     const m = await R.preparar({ t: T, actual, personas: datosPersonas(), kEnv, activos: [] }), x = falso();

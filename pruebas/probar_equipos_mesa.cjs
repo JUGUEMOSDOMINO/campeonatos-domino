@@ -36,7 +36,10 @@ async function panel(b, w, op = {}) {
       igual((await w.admin('GET', '/j/1/encuentros')).encuentros.length, 8);
       await pg.reload(); await pg.selectOption('#campeonato', T); await pg.waitForSelector('#eqm-cerrar');
       igual([await pg.isChecked('#forma-mesas'), await pg.isChecked('#todos-2'), await pg.$eval('#envia-1', (x) => x.selectedIndex)], [true, true, 3]);
-      const viaja = w.peticiones.map((p) => p.cuerpo).join('\n'); assert(!/Alba|Peña|"9\d{4}"/.test(viaja), 'un nombre o una licencia viaja al intermediario');
+      // Los sellos (sello, i, d) y las claves son 22 caracteres al azar («Alba» sale por casualidad): se quitan solo esos valores y se busca en todo lo demás.
+      const azar = (x) => (/^[A-Za-z0-9_-]{22}$/.test(x) ? '' : x);
+      const sinAzar = (k, v) => (k === 'sello' || k === 'clave' ? azar(v) : (k === 'i' || k === 'd') && Array.isArray(v) ? v.map(azar) : v);
+      const viaja = w.peticiones.map((p) => (p.cuerpo ? JSON.stringify(JSON.parse(p.cuerpo), sinAzar) : '')).join('\n'); assert(!/Alba|Peña|"9\d{4}"/.test(viaja), 'un nombre o una licencia viaja al intermediario');
       bien('se elige la forma y quién envía en cada equipo; al abrir avisa de quién falta; al volver sigue igual; no viaja ni un nombre ni una licencia');
       await s.ctx.close();
     },
