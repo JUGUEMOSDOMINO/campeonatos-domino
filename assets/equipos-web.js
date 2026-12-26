@@ -96,6 +96,17 @@
       t.criterios && t.criterios.length ? el('div', { class: 'eq-criterios' }, el('p', { class: 'nota' }, 'Cómo se ordena: si dos empatan en lo primero, se mira lo siguiente.'), el('ol', null, t.criterios.map((c) => el('li', null, c)))) : null];
     }
 
+    // En Resumen, solo los tres primeros. Las formas son las del podio de parejas (estilo.css).
+    function podio() {
+      return [el('section', { class: 'podio-seccion', 'aria-labelledby': 't-podio' },
+        el('h2', { class: 'sub', id: 't-podio' }, t.estado === 'terminado' ? 'Podio final' : `Podio tras la jornada ${jo.numero}${jo.completa ? '' : ' (en juego)'}`),
+        el('ol', { class: 'podio eq-podio' }, a.clasificacion_equipos.slice(0, 3).map((f) => el('li', { class: 'podio-tarjeta', 'data-puesto': f.puesto },
+          el('span', { class: 'podio-n', 'aria-label': `Puesto ${f.puesto}` }, f.puesto),
+          el('span', { class: 'podio-nombres' }, nom(f.equipo)),
+          el('span', { class: 'podio-cifra' }, el('b', null, f.puntos, f.puntos === 1 ? ' punto' : ' puntos'), el('br'), `Partidas: ${f.pg} ganadas y ${f.pp} perdidas`))))),
+      el('p', null, enlace({ ver: 'clasificacion' }, 'Ver la clasificación completa', 'boton sec'))];
+    }
+
     /* ----- buscador de jugadores y equipos ----- */
     function mesasDe(eq, p) {                       // sus mesas, de la ronda más reciente a la más antigua
       const out = [];
@@ -138,8 +149,7 @@
       }
       if (!jo.completa && t.estado !== 'terminado') {
         const n = jo.mesas_pendientes;
-        return [el('p', { class: 'nota caja' }, `Jornada ${jo.numero}: ${n === 1 ? 'falta 1 mesa' : `faltan ${n} mesas`}.`), buscador(), ronda(actual, 'Ronda ' + actual),
-          el('h2', { class: 'eq-titulo' }, 'Clasificación'), clasificacion()];
+        return [el('p', { class: 'nota caja' }, `Jornada ${jo.numero}: ${n === 1 ? 'falta 1 mesa' : `faltan ${n} mesas`}.`), buscador(), ronda(actual, 'Ronda ' + actual), podio()];
       }
       const primeros = a.clasificacion_equipos.filter((f) => f.puesto === 1).map((f) => nom(f.equipo));
       const jugadas = rondas.filter((r) => deRonda(r).some((x) => x.mesas.some((m) => m.ganador)));
@@ -147,7 +157,7 @@
       return [t.estado === 'terminado'
         ? el('p', { class: 'nota caja' }, primeros.length === 1 ? `Ganador del campeonato: ${primeros[0]}.` : `Primer puesto empatado: ${primeros.join(' y ')}.`)
         : el('p', { class: 'nota caja' }, `Jornada ${jo.numero} terminada.` + (proxima ? ` Próxima jornada: ${fechaLarga(proxima.fecha)}.` : '')),
-      buscador(), el('h2', { class: 'eq-titulo' }, 'Clasificación'), clasificacion(), ronda(jugadas[jugadas.length - 1], 'Última ronda: la ' + jugadas[jugadas.length - 1])];
+      buscador(), podio(), ronda(jugadas[jugadas.length - 1], 'Última ronda: la ' + jugadas[jugadas.length - 1])];
     }
     function vistaRondas() {
       const r = rondas.includes(E.j) ? E.j : actual;
