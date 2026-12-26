@@ -3,6 +3,7 @@ name: Pruebas
 # Sin secretos. Ejecuta todas las pruebas/probar_*.cjs (salvo probar_excel_real, que pide un Excel) contra un servidor local.
 # Van en PARTES partes en paralelo (.github/repartir_pruebas.sh). El trabajo final «pruebas» es el que exige la regla de main.
 # Cada parte escribe en el registro «TIEMPO prueba segundos», que es el formato de .github/pesos_pruebas.txt.
+# Un push a main que solo cambia datos/ (publicar desde el panel) pasa solo las pruebas que leen esos datos; el resto de veces, todas.
 on:
   push:
     branches: [main]
@@ -14,8 +15,9 @@ permissions:
 env:
   PARTES: 4
 
+# En main cada ejecución va en su propio grupo: ni cola ni cancelaciones. En las ramas, lo nuevo cancela lo viejo.
 concurrency:
-  group: pruebas-${{ github.ref }}
+  group: pruebas-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -24,11 +26,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      modo: ${{ steps.modo.outputs.modo }}
       partes: ${{ steps.reparto.outputs.partes }}
     steps:
       - uses: actions/checkout@v4
+      - name: Todas las pruebas, o solo las de los datos
+        id: modo
+        env:
+          EVENTO: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          ANTES: ${{ github.event.before }}
+          DESPUES: ${{ github.sha }}
+          FORZADO: ${{ github.event.forced }}
+        run: |
+          modo=$(.github/repartir_pruebas.sh modo) || modo=todas
+          echo "modo=$modo" >>"$GITHUB_OUTPUT"
       - name: Cada prueba y cada tamaño de pantalla, en una sola parte
         id: reparto
+        env:
+          MODO: ${{ steps.modo.outputs.modo }}
         run: |
           .github/repartir_pruebas.sh comprobar "$PARTES"
           echo "partes=[$(.github/repartir_pruebas.sh "$PARTES" | awk '{print $1}' | sort -un | paste -sd,)]" >>"$GITHUB_OUTPUT"
@@ -67,6 +83,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
           PARTE: ${{ matrix.parte }}
+          MODO: ${{ needs.cobertura.outputs.modo }}
         run: |
           lista=$(.github/repartir_pruebas.sh "$PARTES" "$PARTE")
           [ -n "$lista" ] || { echo "::error::Trozo vacío"; exit 1; }
