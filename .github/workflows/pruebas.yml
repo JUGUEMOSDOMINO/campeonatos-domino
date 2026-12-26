@@ -21,16 +21,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Cada probar_*.cjs, en un trozo y solo uno
-        run: |
-          esperadas=$(ls pruebas/probar_*.cjs | grep -vx 'pruebas/probar_excel_real.cjs' | sort)
-          repartidas=$(.github/repartir_pruebas.sh 2 | awk '{print $2}' | sort)
-          [ -n "$esperadas" ] || { echo "::error::No hay pruebas"; exit 1; }
-          if [ "$esperadas" != "$repartidas" ]; then
-            echo "::error::Hay pruebas sin ejecutar o repetidas en los trozos"; diff <(echo "$esperadas") <(echo "$repartidas") || true; exit 1
-          fi
-          echo "$esperadas" | wc -l | xargs echo "Pruebas repartidas, ninguna repetida ni perdida:"
-          .github/repartir_pruebas.sh 2
+      - name: Cada prueba y cada tamaño de pantalla, en una sola parte
+        run: .github/repartir_pruebas.sh comprobar 2
 
   trozos:
     name: pruebas (parte ${{ matrix.parte }}/2)
@@ -70,7 +62,8 @@ jobs:
           fallos=""
           for f in $lista; do
             echo "::group::$f"
-            if node "$f" >"$RUNNER_TEMP/salida.txt" 2>&1; then cat "$RUNNER_TEMP/salida.txt"; echo "::endgroup::"
+            if [[ $f == *@* ]]; then export TROZO_TAMANOS="${f#*@}"; else unset TROZO_TAMANOS; fi
+            if node "${f%@*}" >"$RUNNER_TEMP/salida.txt" 2>&1; then cat "$RUNNER_TEMP/salida.txt"; echo "::endgroup::"
             else cat "$RUNNER_TEMP/salida.txt"; echo "::endgroup::"; echo "::error::FALLA: $f"
               { echo "----- $f: últimas líneas -----"; tail -25 "$RUNNER_TEMP/salida.txt"; } >>"$RUNNER_TEMP/resumen.txt"; fallos="$fallos\n  - $f"; fi
           done
