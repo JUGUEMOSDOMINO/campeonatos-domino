@@ -51,6 +51,13 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
   const pestana = async (s, nombre) => { await s.pg.click(`#pestanas a:text-is("${nombre}")`); await s.pg.waitForSelector(`#pestanas a[aria-current="page"]:text-is("${nombre}")`); };
   const abrirTodo = (s) => s.pg.evaluate(() => document.querySelectorAll('#contenido details').forEach((d) => { d.open = true; }));
 
+  // Las tarjetas del podio, en orden, y las parejas de tarjetas que se pisan.
+  const podio = (s) => s.pg.$$eval('#contenido .podio-tarjeta', (l) => l.map((e) => ({ puesto: e.querySelector('.podio-n').textContent, nombre: e.querySelector('.podio-nombres').textContent, cifra: e.querySelector('.podio-cifra').textContent })));
+  const esperado = (J) => J.clasificacion_equipos.slice(0, 3).map((f) => ({ puesto: String(f.puesto), nombre: J.equipos[f.equipo - 1].nombre,
+    cifra: `${f.puntos} ${f.puntos === 1 ? 'punto' : 'puntos'}Partidas: ${f.pg} ganadas y ${f.pp} perdidas` }));
+  const solapadas = (s) => s.pg.$$eval('#contenido .podio-tarjeta', (l) => l.flatMap((a, i) => l.slice(i + 1).filter((b) => {
+    const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; }).map(() => i)));
+
   const enJuego = X.campeonato({ n: 8, jugadas: 3, sinJugar: 1 });
 
   /* 1. Portada */
@@ -77,7 +84,7 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     t = await texto(s);
     const faltan = enJuego.jornada.mesas_pendientes;
     assert(t.includes(`Jornada 1: faltan ${faltan} mesas`) && /Busca un jugador o un equipo/.test(t), t);
-    assert(t.indexOf('Ronda 4') > 0 && t.indexOf('Clasificación') > t.indexOf('Ronda 4') && /Entre los empatados/.test(t) && await s.pg.locator('#contenido .primero').count() >= 1, 'la clasificación, debajo de la ronda: ' + t);
+    assert(t.indexOf('Ronda 4') > 0 && t.indexOf('Podio tras') > t.indexOf('Ronda 4'), 'el podio, debajo de la ronda: ' + t);
     await mirar(s, 'resumen ' + color);
 
     await pestana(s, 'Clasificación');
@@ -208,7 +215,7 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     assert(J.jornada.completa);
     const s = await abrir(J, `torneo.html?t=${ID}`);
     let t = await texto(s);
-    assert(t.indexOf('Clasificación') < t.indexOf('Última ronda') && /Próxima jornada/.test(t) && /13 de marzo/.test(t), t.slice(0, 800));
+    assert(t.indexOf('Podio tras la jornada 1') > 0 && t.indexOf('Podio tras la jornada 1') < t.indexOf('Última ronda') && !/en juego/i.test(t) && /Próxima jornada/.test(t) && /13 de marzo/.test(t), t.slice(0, 800));
     await mirar(s, 'jornada terminada');
     await pestana(s, 'Clasificación');
     t = await texto(s);
@@ -222,7 +229,7 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     await pestana(s, 'Equipos'); await abrirTodo(s);
     assert(/Peña Ciprés[\s\S]{0,40}anulado/i.test(await texto(s)));
     await mirar(s, 'equipo anulado');
-    bien('jornada terminada: clasificación arriba y la próxima; anulado, ausencias y sin identificar se dicen; nada del Excel es HTML');
+    bien('jornada terminada: podio arriba y la próxima; anulado, ausencias y sin identificar se dicen; nada del Excel es HTML');
   }
 
   /* 6. Terminado con empate en el primer puesto */
@@ -233,8 +240,11 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     const s = await abrir(J, `torneo.html?t=${ID}`);
     const t = await texto(s);
     assert(/Primer puesto empatado/.test(t) && t.includes(J.equipos[a.equipo - 1].nombre) && t.includes(J.equipos[c.equipo - 1].nombre) && !/se actualiza sola/i.test(await texto(s, '#cab')), t.slice(0, 500));
-    assert.strictEqual(await s.pg.locator('#contenido .primero').count(), 2);
+    assert.strictEqual(await s.pg.locator('#contenido .podio-tarjeta[data-puesto="1"]').count(), 2);
+    assert.deepStrictEqual(await solapadas(s), [], 'las tarjetas del empate no se pisan');
     await mirar(s, 'terminado con empate');
+    await s.pg.setViewportSize({ width: 900, height: 800 });
+    assert.deepStrictEqual(await solapadas(s), [], 'las tarjetas del empate no se pisan en ancho');
     bien('terminado con empate en el primer puesto: salen los dos como primeros');
   }
 
@@ -298,6 +308,49 @@ const entrada = (J) => ({ id: ID, nombre: J.torneo.nombre, tipo: 'equipos', temp
     assert(/Sin apuntar/.test(mesas[1]) && !/Sin pareja|No se apuntó/.test(mesas[1]), mesas[1]);
     await mirar(s, 'un lado sin apuntar');
     bien('sin jugadores apuntados: aviso en Jugadores, mesa y buscador lo dicen; las ausencias y lo que está sin jugar, como antes');
+  }
+
+  /* 9. Resumen: podio en lugar de la clasificación entera */
+  {
+    const titulo = (s) => s.pg.innerText('#t-podio');
+    const sinCuarto = async (s, J) => {
+      const cuarto = J.equipos[J.clasificacion_equipos[3].equipo - 1].nombre;
+      assert.strictEqual(await s.pg.locator('#contenido .fichas .eq-puesto, #contenido .eq-criterios').count(), 0, 'sin la clasificación entera');
+      assert(!(await texto(s, '.podio-seccion')).includes(cuarto), 'el cuarto no sale en el podio');
+    };
+
+    let s = await abrir(enJuego, `torneo.html?t=${ID}`);
+    assert.strictEqual(await titulo(s), 'Podio tras la jornada 1 (en juego)');
+    assert.deepStrictEqual(await podio(s), esperado(enJuego));
+    await sinCuarto(s, enJuego);
+    await mirar(s, 'podio a medias');
+    await s.pg.click('#contenido a:text-is("Ver la clasificación completa")');
+    await s.pg.waitForSelector('#pestanas a[aria-current="page"]:text-is("Clasificación")');
+    assert.strictEqual(await s.pg.locator('#contenido .fichas .ficha').count(), 8);
+
+    const fin = X.campeonato({ n: 8, jugadas: 14, sinJugar: 0 });
+    assert.strictEqual(fin.torneo.estado, 'terminado');
+    s = await abrir(fin, `torneo.html?t=${ID}`, { color: 'dark' });
+    assert.strictEqual(await titulo(s), 'Podio final');
+    assert.deepStrictEqual(await podio(s), esperado(fin));
+    await sinCuarto(s, fin);
+    const t = await texto(s);
+    assert(t.indexOf('Podio final') < t.indexOf('Ver la clasificación completa') && t.indexOf('Ver la clasificación completa') < t.indexOf('Última ronda'), t.slice(0, 500));
+    await mirar(s, 'podio final');
+
+    s = await abrir(X.campeonato({ n: 4, jugadas: 0 }), `torneo.html?t=${ID}`);
+    assert.strictEqual(await s.pg.locator('#contenido .podio, #contenido a:text-is("Ver la clasificación completa")').count(), 0);
+
+    const largo = X.campeonato({ n: 4, jugadas: 6, sinJugar: 0 });
+    const NOMBRE = 'Peña Inventada de la Asociacionrecreativaculturaldominoisticadelbarrio de Arriba y de Abajo';
+    for (const f of largo.clasificacion_equipos.slice(0, 3)) largo.equipos[f.equipo - 1].nombre = `${NOMBRE} ${f.equipo}`;
+    for (const ancho of [320, 900]) {
+      s = await abrir(largo, `torneo.html?t=${ID}`, { ancho });
+      assert.deepStrictEqual(await podio(s), esperado(largo));
+      assert.deepStrictEqual(await s.pg.$$eval('.podio-tarjeta, .podio-nombres', (l) => l.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).map((e) => e.className)), [], 'el nombre largo se ve entero');
+      await mirar(s, 'podio con nombre largo ' + ancho);
+    }
+    bien('resumen: podio de tres (terminado, a medias, empate, nombre largo), sin podio antes de empezar, y enlace a la clasificación');
   }
 
   assert.deepStrictEqual(errores, [], 'errores de página o CSP');
