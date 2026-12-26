@@ -5,7 +5,7 @@ const assert = require('assert');
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const Z = require('./panel_comun.cjs');
-const { base, SERVIDOR, TOKEN, T, W, personas, kEnv, E, lic, actualChico, actualGrande, personasGrande, abrir, elegir, sinCodigosEn, selloDe } = Z;
+const { base, SERVIDOR, TOKEN, T, W, personas, kEnv, E, lic, actualChico, actualGrande, personasGrande, abrir, elegir, selloDe } = Z;
 // A 320 px nada del panel se sale del ancho.
 const sinCortes = async (pg, donde) => { await pg.setViewportSize({ width: 320, height: 800 }); const m = await pg.evaluate(() => { const a = window.innerWidth; return [...document.querySelectorAll('main *')].filter((e) => { const r = e.getBoundingClientRect(); return (r.width || r.height) && (r.right > a + 0.5 || r.left < -0.5); }).map((e) => e.tagName + '.' + e.className); }); await pg.setViewportSize({ width: 1000, height: 900 }); assert.deepStrictEqual(m, [], donde + ': a 320 px se corta algo'); };
 let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
@@ -91,11 +91,19 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const puts = w.peticiones.filter((p) => p.ruta.endsWith('/licencias') && p.metodo === 'PUT');
     assert.strictEqual(puts.length, 1); const cuerpoPut = JSON.parse(puts[0].cuerpo);
     assert.deepStrictEqual(Object.keys(cuerpoPut), ['entradas']); assert(cuerpoPut.entradas.every((x) => Object.keys(x).sort().join() === 'clave,pareja,puesto,sello' && Number.isInteger(x.pareja)));
-    for (const prohibido of ['99/', '/10', 'Ana', 'Berta', 'Inventada']) assert(!puts[0].cuerpo.includes(prohibido), 'al Worker no llega ' + prohibido);
+    // Sello y clave son 22 caracteres al azar («Ana» sale por casualidad); arriba se comprueban los seis: se quitan y se busca en el resto.
+    const sinAzar = JSON.stringify(cuerpoPut, (k, v) => ((k === 'sello' || k === 'clave') && /^[A-Za-z0-9_-]{22}$/.test(v) ? '' : v));
+    for (const prohibido of ['99/', '/10', 'Ana', 'Berta', 'Inventada']) assert(!sinAzar.includes(prohibido), 'al Worker no llega ' + prohibido);
     assert.strictEqual(await pg.locator('#licencias-tabla .jugador-estado:has-text("Registrada")').count(), 6);
     bien('«Registrar licencias»: una sola llamada PUT con una entrada por jugador con código de persona y licencia (sello, clave, pareja, puesto); los 3 sin identificar se dicen aparte; ni licencias ni nombres llegan al Worker ni se enseñan en el panel');
     const todasCifras = [2, 3, 4, 6, 7, 10].flatMap((n) => [lic(n), E.cuatroCifras(lic(n))]);
-    await sinCodigosEn(pg, todasCifras, 'tras registrar');
+    // Como sinCodigosEn de panel_comun, pero sin mirar dentro de la huella: es un SHA-256 distinto cada vez y en 64 cifras hexadecimales «1002» sale por azar.
+    const rastro = await pg.evaluate(() => ({ ls: { ...localStorage }, ss: { ...sessionStorage }, titulo: document.title, url: location.href, ck: document.cookie,
+      attrs: [...document.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((a) => a.name + '=' + a.value)).join('\n'), dbs: indexedDB.databases ? indexedDB.databases().then((d) => d.map((x) => x.name).join()) : '' }));
+    const huella = 'tumesa.huella.' + T;
+    assert(/^[0-9a-f]{64}$/.test(rastro.ls[huella]), 'la huella es un SHA-256 y nada más');
+    rastro.ls[huella] = '';
+    for (const c of todasCifras) for (const [k, v] of Object.entries(rastro)) assert(!(typeof v === 'string' ? v : JSON.stringify(v)).includes(c), `tras registrar: el código ${c} aparece en ${k}`);
     assert(!r.consola.some((c) => todasCifras.some((x) => c.includes(x))), 'ninguna licencia en la consola');
     assert(w.peticiones.every((p) => !todasCifras.some((x) => p.ruta.includes(x))), 'ninguna licencia en una dirección');
     bien('ninguna licencia ni sus 4 cifras en localStorage, sessionStorage, cookies, título, dirección, atributos (data-*…) ni consola');
