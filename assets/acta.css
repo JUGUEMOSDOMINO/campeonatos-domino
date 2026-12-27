@@ -110,6 +110,17 @@
 .eqm-equipos { list-style: none; margin: 0; padding: 0; }
 .eqm-equipos > li { padding: 10px 0; border-top: 1px solid var(--linea); }
 .paso .eqm-equipos label { margin-top: 0; }
+/* «Quién envía»: la licencia y el nombre, con su «Quitar»; la plantilla con su buscador, plegada. */
+.eqm-quien { min-width: 0; margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+.eqm-quien legend { padding: 0; font-weight: 700; max-width: 100%; }
+.eqm-elegidos, .eqm-plantilla { list-style: none; margin: 0; padding: 0; }
+.eqm-elegidos li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eqm-elegidos li > span { min-width: 0; }
+.eqm-elegidos .enlace-chico { flex: none; min-height: 44px; }
+.eqm-quien summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.paso .eqm-plantilla li { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--linea); }
+.paso .eqm-plantilla input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; }
+.paso .eqm-plantilla label { flex: 1; min-width: 0; margin: 0; padding: 10px 0; font-weight: 400; }
 .eqm-enc { border: 1px solid var(--linea); border-radius: var(--radio); background: var(--fondo); padding: 12px; margin: 0 0 12px; min-width: 0; }
 .eqm-enc h3 { margin: 0 0 8px; font-size: 1.1rem; overflow-wrap: anywhere; }
 .eqm-enc .nota { margin: 0 0 6px; }

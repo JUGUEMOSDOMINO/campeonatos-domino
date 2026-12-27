@@ -24,7 +24,7 @@ Dos barreras lo impiden. `publicar.html` lee solo las hojas que se explican en �
 Decisión de Jeel (24/12): el JSON de un campeonato de tipo «equipos» lleva la licencia de cada jugador, en las plantillas, en las mesas y en la clasificación de jugadores. Sale de la hoja `WEB` (versión 2.0) de su Excel; no se lee ninguna otra hoja. Reglas:
 
 - Solo va cifrado a la web, y en claro a `campeonatos-borradores` (privado). Sin la contraseña de la web abierta, la mesa no lo publica.
-- Ninguna pantalla enseña una licencia: ni la web ni la mesa, tampoco en la dirección, el HTML, la consola o los mensajes de error. La web las usa en memoria para saber en qué mesas está cada jugador.
+- Ninguna pantalla enseña una licencia, ni de la web ni de la mesa, con una sola excepción (decisión de Jeel, 27/12): el apartado «Cómo se envía y quién» del panel de envíos, donde va delante de cada nombre para elegir quién envía. Tampoco salen en la dirección, la consola, los mensajes de error ni el almacenamiento del navegador. La web las usa en memoria para saber en qué mesas está cada jugador.
 - Los avisos del Excel (bloque `AVISOS`) se enseñan en la mesa y no se escriben en ningún archivo, ni en los borradores.
 - Sus jugadores no entran en el buscador de la portada, en la ficha del ranking, en la revisión de nombres ni en `datos/personas.json`. Los tipos apartados están en `TIPOS_APARTE` (`assets/web.js`).
 - El identificador no puede llevar el nombre, el apellido ni la licencia de un jugador, porque las carpetas de la web no se cifran (comprobación E03 en `assets/equipos.js`).
