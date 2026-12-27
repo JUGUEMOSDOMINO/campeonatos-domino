@@ -30,29 +30,29 @@ const envian = (w, equipo) => w.db.crudo.prepare('SELECT COUNT(*) n FROM entrada
     /* ---- el buscador de la plantilla ---- */
     async () => {
       const J = nuevo(), js = J.equipos[0].jugadores;
-      Object.assign(js[1], { lic: '46/0273', nombre: 'Íñigo', apellido1: 'Zúñiga', apellido2: 'Ávila' }); Object.assign(js[2], { lic: null });
+      Object.assign(js[1], { lic: '46/9273', nombre: 'Íñigo', apellido1: 'Íscar', apellido2: 'Ibáñez' }); Object.assign(js[2], { lic: null });
       const w = await crear({ J, forma: 'mesas' }), s = await panel(b, w), { pg } = s;
       await s.plantilla(1);
       igual(await pg.locator('#lista-1 li').count(), 14);                            // quien no tiene licencia no puede enviar
       const salen = async (texto) => { await pg.fill('#busca-1', texto); return pg.$$eval('#lista-1 li:not([hidden]) label', (l) => l.map((x) => x.textContent)); };
-      const inigo = ['46/0273 · Íñigo Zúñiga Ávila'];
-      for (const t of ['46/0273', '460273', '46 0273', ' 46 / 0273 ', '6/02', '46/', '0273', 'inigo', 'ZUÑIGA', 'avila inigo', 'íñi zun', 'zuniga 0273']) igual(await salen(t), inigo, t);
+      const inigo = ['46/9273 · Íñigo Íscar Ibáñez'];
+      for (const t of ['46/9273', '469273', '46 9273', ' 46 / 9273 ', '6/92', '46/', '9273', 'inigo', 'IBAÑEZ', 'ibanez inigo', 'íñi isc', 'iscar 9273']) igual(await salen(t), inigo, t);
       igual(await salen('90104'), [ficha(w, 1, 4)]); igual(await salen('0104'), [ficha(w, 1, 4)]);      // entera y las 4 últimas cifras
       igual((await salen('011')).length, 6); igual(await salen('arce alba'), [ficha(w, 1, 1)]);
       igual(await salen('zzz'), []); igual(await pg.textContent('#nada-1'), 'No encuentro a nadie con «zzz».');
       igual(await salen('99999'), []); igual(await pg.isVisible('#nada-1'), true);
       igual(await s.elegidos(1), [ficha(w, 1, 1)]);                                  // buscar no borra lo elegido
       await salen('inigo'); await pg.check(casilla(1, 2)); igual((await salen('')).length, 14); igual(await pg.textContent('#nada-1'), '');
-      igual(await s.elegidos(1), [ficha(w, 1, 1), '46/0273 · Íñigo Zúñiga Ávila']);
+      igual(await s.elegidos(1), [ficha(w, 1, 1), '46/9273 · Íñigo Íscar Ibáñez']);
       // Con teclado: se escribe, se tabula hasta la casilla, se marca con la barra y se quita con Intro. Lo escrito sigue aunque el panel se repinte.
       await pg.focus('#busca-1'); await pg.keyboard.type('dario'); igual(await pg.locator('#lista-1 li:visible').count(), 1); await pg.focus('#busca-1'); await pg.keyboard.press('Tab'); await pg.keyboard.press('Space');
       igual((await s.elegidos(1)).length, 3); igual(await pg.getByRole('checkbox', { name: ficha(w, 1, 4) }).isChecked(), true);
       await pg.focus(`[aria-label="Quitar a ${ficha(w, 1, 4)} de ${J.equipos[0].nombre}"]`); await pg.keyboard.press('Enter');
-      igual((await s.elegidos(1)).length, 2); assert.match(await pg.evaluate(() => document.activeElement.getAttribute('aria-label')), /^Quitar a 46\/0273/);
+      igual((await s.elegidos(1)).length, 2); assert.match(await pg.evaluate(() => document.activeElement.getAttribute('aria-label')), /^Quitar a 46\/9273/);
       await pg.check('#todos-2'); igual([await pg.inputValue('#busca-1'), await pg.$eval('#plantilla-1', (d) => d.open)], ['dario', true]);
       await pg.click('#eqm-guardar'); await s.nota(/Guardado/); igual(envian(w, 1), 2);
       const viaja = w.peticiones.map((p) => (p.cuerpo || '') + p.ruta).join('\n'), queda = await pg.evaluate(() => location.href + JSON.stringify(localStorage) + JSON.stringify(sessionStorage));
-      for (const x of [viaja, queda, s.consola.join('\n')]) assert(!/46\\?\/0273|460273|Íñigo|Zúñiga|\b901\d\d\b|inigo|dario/.test(x), 'sale una licencia, un nombre o lo buscado');
+      for (const x of [viaja, queda, s.consola.join('\n')]) assert(!/46\\?\/9273|469273|Íñigo|Ibáñez|\b901\d\d\b|inigo|dario/.test(x), 'sale una licencia, un nombre o lo buscado');
       await s.mirar('buscador');
       bien('busca por licencia entera, en parte o las 4 últimas cifras, y por nombre sin tildes en cualquier orden; si no hay nadie lo dice; se maneja con el teclado y nada de eso sale del panel');
       await s.ctx.close();
