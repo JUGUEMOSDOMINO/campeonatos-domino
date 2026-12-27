@@ -1,13 +1,21 @@
 /* Los apartados del campeonato por equipos en el panel de envíos (envios.html): cómo se envía y quién, la ronda y sus encuentros, lo que se pega en el Excel y el cierre.
    Lo abre panel.js con el suceso «panel-equipos» y habla solo por su cliente (buzon.js). No se fía del intermediario: abre cada sobre, comprueba su marca y su asiento y cruza las dos actas aquí
-   (acta.js). Nada llega al Excel sin que la Mesa lo acepte o lo escriba, y nada se publica desde aquí. Ninguna licencia se enseña. */
+   (acta.js). Nada llega al Excel sin que la Mesa lo acepte o lo escriba, y nada se publica desde aquí. Las licencias solo se enseñan en «quién envía». */
 (function (raiz) {
   'use strict';
   if (!raiz.document) return;
-  const { el, poner, instante } = raiz.TuMesa || {}, A = raiz.Acta, E = raiz.Envios;
+  const { el, poner, instante } = raiz.TuMesa || {}, A = raiz.Acta, E = raiz.Envios, B = raiz.Buscar;
   const MESAS = [1, 2, 3, 4, 5, 6, 7], LEER_MS = 20000;
   const FORMAS = { mesas: ['Por mesas', 'En la sala. El capitán envía cada mesa cuando acaba, o la envían sus jugadores.'], actas: ['Por actas', 'A distancia. Cada capitán envía el acta de la ronda con las 7 mesas y quién jugó en cada una.'] };
   const caja = () => raiz.document.querySelector('#equipos-panel');
+  const licencia = (p) => String(p.lic).replace(/\s+/g, ''), ficha = (p) => `${licencia(p)} · ${A.largo(p)}`;
+  // El buscador de la plantilla. Solo cifras (con o sin espacios, barra o guion): en la licencia o en sus 4 últimas. Si no, cada palabra en el nombre o la licencia, en cualquier orden.
+  function casa(p, texto) {
+    const q = B.normalizar(texto), junto = q.replace(/ /g, ''), lic = B.normalizar(p.lic).replace(/ /g, '');
+    if (/^\d+$/.test(junto)) return lic.includes(junto) || E.cuatroCifras(licencia(p)).includes(junto);
+    const nombre = B.normalizar(A.largo(p));
+    return q.split(' ').every((w) => nombre.includes(w) || lic.includes(w));
+  }
   let P = null;                   // el campeonato abierto; null si no hay ninguno por equipos
 
   async function abrir(ctx) {
@@ -17,22 +25,23 @@
     const HECHO = ['completo', 'anulado', 'descanso'];
     let n = rondas.find((r) => a.encuentros.some((x) => x.ronda === r && !HECHO.includes(x.estado))) || rondas[rondas.length - 1];   // la ronda que se mira: la primera sin acabar
     let conf = null, quien = null, situacion = null;     // la forma y las entradas registradas; quién envía en cada equipo; el estado del campeonato
+    const buscado = new Map(), desplegado = new Set();   // del buscador de cada equipo: lo escrito y si está abierto
     let ronda = null;                                     // { estado, encuentros: [{ grupo, local, visitante, mesas, filas, ... }] }
     let abierto = null;                                   // lo que se está escribiendo: { que, grupo, ... }
     let ocupado = false, nota = null, reloj = null;
-    const personas = new Map();                           // sello de persona → nombre
-    for (const e of a.equipos) for (const p of e.jugadores) if (p.lic != null) personas.set(await A.selloPersona(k, t, p.lic), A.largo(p));
+    const personas = new Map();                           // sello de persona → jugador publicado
+    for (const e of a.equipos) for (const p of e.jugadores) if (p.lic != null) personas.set(await A.selloPersona(k, t, p.lic), p);
     const jornadaDe = (r) => a.encuentros.find((x) => x.ronda === r).jornada;
     const sellos = new Map();
     const asiento = async (equipo, mesa) => { const c = `${equipo}|${mesa}`; if (!sellos.has(c)) sellos.set(c, await A.selloAsiento(k, t, equipo, mesa)); return sellos.get(c); };
 
     /* ---------- leer ---------- */
-    // quien: Map(equipo → { todos, sello }). Se rehace con lo registrado.
+    // quien: Map(equipo → { todos, sellos }). Se rehace con lo registrado. «todos» es la casilla de «Por mesas»: el intermediario solo guarda quién puede, así que sale marcada si pueden todos.
     async function leerConf() {
       conf = await cliente.equipos();
       quien = new Map(a.equipos.filter((e) => !e.anulado).map((e) => {
         const suyos = conf.entradas.filter((x) => x.equipo === e.id), envian = suyos.filter((x) => x.envia);
-        return [e.id, { todos: suyos.length > 1 && envian.length === suyos.length, sello: envian.length === 1 ? envian[0].sello : null }];
+        return [e.id, { todos: suyos.length > 1 && envian.length === suyos.length, sellos: new Set(envian.map((x) => x.sello)) }];
       }));
     }
     async function leerRonda() {
@@ -80,8 +89,13 @@
 
     /* ---------- quién envía ---------- */
     const forma = () => conf.forma;
-    const envia = (equipo, sello) => { const q = quien.get(equipo); return !!q && (q.sello === sello || (q.todos && forma() === 'mesas')); };
-    const sinNadie = (js) => [...quien].filter(([id, q]) => !(q.todos && forma() === 'mesas') && !js.some((x) => x.pareja === id && x.puesto === 1)).map(([id]) => nombre.get(id));
+    const todos = (q) => q.todos && forma() === 'mesas';
+    const envia = (equipo, sello) => { const q = quien.get(equipo); return !!q && (todos(q) || q.sellos.has(sello)); };
+    const sinNadie = (js) => [...quien].filter(([id, q]) => !todos(q) && !js.some((x) => x.pareja === id && x.puesto === 1)).map(([id]) => nombre.get(id));
+    // Los elegidos que en la jornada de esta ronda ya no están en la plantilla de su equipo: [[equipo, sello]]
+    const fuera = () => [...quien].flatMap(([id, q]) => (todos(q) ? [] : [...q.sellos].filter((s) => !delEquipo(id).some((p) => p.sello === s)).map((s) => [id, s])));
+    const quienEs = (sello) => (personas.has(sello) ? A.largo(personas.get(sello)) : 'alguien que ya no está en ninguna plantilla');
+    const losDeFuera = () => fuera().map(([id, s]) => `${quienEs(s)} (${nombre.get(id)})`).join(', ');
     const lista = () => A.entradas(k, t, a, jornadaDe(n), envia);
     // Las plantillas pueden cambiar de una jornada a otra (cedidos): al abrir una ronda se registra lo que toca en su jornada.
     const distinta = (js) => js.length !== conf.entradas.length || js.some((x) => !conf.entradas.some((y) => y.sello === x.sello && y.equipo === x.pareja && y.envia === (x.puesto === 1)));
@@ -89,8 +103,10 @@
 
     async function abrirRonda() {
       if (!forma()) throw new Error('Elige primero cómo se envía, en el apartado 3.');
-      const js = await lista(), falta = sinNadie(js);
-      if (falta.length && !(await ctx.confirmar(`Todavía no has elegido quién envía en: ${falta.join(', ')}. Esos equipos no podrán enviar. ¿Abro la ronda ${n} de todas formas?`, '', 'Sí, abrir'))) return false;
+      const js = await lista(), falta = sinNadie(js), idos = losDeFuera();
+      const avisos = [idos && `Ya no están en la plantilla de su equipo en la jornada ${jornadaDe(n)} y no podrán enviar por él: ${idos}.`,
+        falta.length && `Todavía no has elegido quién envía en: ${falta.join(', ')}. Esos equipos no podrán enviar.`].filter(Boolean);
+      if (avisos.length && !(await ctx.confirmar(`${avisos.join(' ')} ¿Abro la ronda ${n} de todas formas?`, '', 'Sí, abrir'))) return false;
       if (distinta(js)) await registrar();
       const encuentros = [];
       for (const x of A.encuentrosDe(a, n)) if (x.estado !== 'anulado') encuentros.push({ grupo: x.grupo, local: x.local, visitante: x.visitante, i: await Promise.all(MESAS.map((m) => asiento(x.local, m))), d: await Promise.all(MESAS.map((m) => asiento(x.visitante, m))) });
@@ -159,7 +175,60 @@
     function pintar() {
       if (P !== yo) return;
       caja().hidden = false;
+      const foco = raiz.document.activeElement, id = foco && caja().contains(foco) ? foco.id : '', sel = id && foco.selectionStart;
       poner(caja(), pasoForma(), pasoRonda(), pasoExcel(), pasoCierre());
+      const otra = id && raiz.document.getElementById(id);
+      if (!otra) return;
+      otra.focus({ preventScroll: true });
+      if (typeof sel === 'number') otra.setSelectionRange(sel, sel);
+    }
+
+    // Quién envía en un equipo: los elegidos con «Quitar» y, plegada, su plantilla con buscador. Marcar no repinta el panel: el foco no se mueve.
+    function quienDe(id, jugadores) {
+      const q = quien.get(id), equipo = nombre.get(id), casilla = todos(q), para = ocupado || casilla;
+      const elegidos = el('ul', { class: 'eqm-elegidos', id: 'elegidos-' + id, 'aria-label': 'Envían en ' + equipo }), resumen = el('p', { class: 'nota', id: 'resumen-' + id, role: 'status' });
+      const marcas = jugadores.map((p, i) => el('input', { type: 'checkbox', id: `envia-${id}-${i}`, checked: casilla || q.sellos.has(p.sello), disabled: para, onchange: (ev) => cambiar(p.sello, ev.target.checked) }));
+      const renglones = jugadores.map((p, i) => el('li', null, marcas[i], el('label', { for: `envia-${id}-${i}` }, ficha(p))));
+      function cambiar(sello, si) {
+        if (si) q.sellos.add(sello); else q.sellos.delete(sello);
+        q.todos = false; repasar();
+      }
+      function quitar(sello, k) {
+        const i = jugadores.findIndex((p) => p.sello === sello);
+        if (i >= 0) marcas[i].checked = false;
+        cambiar(sello, false);
+        const botones = elegidos.querySelectorAll('button');
+        (botones[Math.min(k, botones.length - 1)] || raiz.document.querySelector(`#plantilla-${id} > summary`)).focus();
+      }
+      function repasar() {
+        const enPlantilla = jugadores.filter((p) => q.sellos.has(p.sello)), idos = [...q.sellos].filter((s) => !jugadores.some((p) => p.sello === s));
+        let k = 0;
+        const uno = (sello, texto, mal) => { const i = k++; return el('li', { class: mal ? 'malo' : null }, el('span', null, texto), el('button', { type: 'button', class: 'enlace-chico', id: `quitar-${id}-${i}`, disabled: ocupado, 'aria-label': `Quitar a ${texto} de ${equipo}`, onclick: () => quitar(sello, i) }, 'Quitar')); };
+        poner(elegidos, casilla ? [] : [enPlantilla.map((p) => uno(p.sello, ficha(p))),
+          idos.map((s) => uno(s, `${personas.has(s) ? ficha(personas.get(s)) : quienEs(s)}: no está en la plantilla de la jornada ${jornadaDe(n)} y no podrá enviar`, true))]);
+        resumen.textContent = casilla ? `Pueden enviar los ${jugadores.length} de la plantilla.` : !q.sellos.size ? 'Todavía no has elegido a nadie.'
+          : forma() === 'mesas' && jugadores.length > 1 && enPlantilla.length === jugadores.length ? 'Has elegido a toda la plantilla. Al guardar quedará marcada la casilla de abajo: a cada uno se le preguntará en qué mesa juega, y también podrá enviar quien se añada después.' : '';
+      }
+      const nada = el('p', { class: 'nota', id: 'nada-' + id, role: 'status' });
+      function filtrar(texto) {
+        buscado.set(id, texto);
+        renglones.forEach((li, i) => { li.hidden = !!texto.trim() && !casa(jugadores[i], texto); });
+        nada.textContent = renglones.every((li) => li.hidden) ? `No encuentro a nadie con «${texto.trim()}».` : '';
+      }
+      repasar();
+      filtrar(buscado.get(id) || '');
+      return el('li', { id: 'quien-' + id }, el('fieldset', { class: 'eqm-quien' }, el('legend', null, equipo), elegidos, resumen,
+        el('details', { id: 'plantilla-' + id, open: desplegado.has(id), ontoggle: (ev) => { desplegado[ev.target.open ? 'add' : 'delete'](id); } },
+          el('summary', { id: 'abrir-plantilla-' + id }, `Buscar y elegir (${jugadores.length} en la plantilla)`),
+          el('label', { for: 'busca-' + id }, 'Licencia o nombre', el('span', { class: 'solo-lector' }, ' en ' + equipo)),
+          el('input', { type: 'search', id: 'busca-' + id, class: 'campo-panel', autocomplete: 'off', value: buscado.get(id) || '', disabled: casilla, oninput: (ev) => filtrar(ev.target.value) }),
+          nada, el('ul', { class: 'eqm-plantilla', id: 'lista-' + id }, renglones)),
+        forma() === 'mesas' ? el('p', { class: 'opcion-chica' }, el('input', { type: 'checkbox', id: 'todos-' + id, checked: q.todos, disabled: ocupado, onchange: (ev) => {
+          q.todos = ev.target.checked;
+          // Venía de «pueden todos»: al desmarcar no quedan elegidos uno a uno, se empieza de cero.
+          if (!q.todos && jugadores.every((p) => q.sellos.has(p.sello))) q.sellos.clear();
+          pintar();
+        } }), el('label', { for: 'todos-' + id }, 'En este equipo envían los jugadores de cada mesa')) : null));
     }
 
     function pasoForma() {
@@ -167,15 +236,12 @@
       return paso('eqm-forma', '3. Cómo se envía y quién',
         el('fieldset', { class: 'eqm-opciones' }, el('legend', { class: 'solo-lector' }, 'Forma de envío'), Object.entries(FORMAS).map(([f, [titulo, txt]]) => el('label', { for: 'forma-' + f },
           el('input', { type: 'radio', name: 'forma', id: 'forma-' + f, checked: forma() === f, disabled: ocupado, onchange: () => hacer(async () => { conf.forma = (await cliente.ponerForma(f)).forma; }, `Se envía ${titulo.toLowerCase()}.`, 'forma') }), el('b', null, titulo), el('span', null, txt)))),
-        !forma() ? null : [el('p', { class: 'nota' }, 'Elige una persona de cada equipo: el capitán o quien él diga. Tiene que estar en la plantilla con su licencia. Entra con las 4 últimas cifras.'),
-          el('ul', { class: 'eqm-equipos' }, js.map(([id, jugadores]) => {
-            const q = quien.get(id);
-            return el('li', null, el('label', { for: 'envia-' + id }, nombre.get(id)),
-              el('select', { id: 'envia-' + id, class: 'campo-panel', disabled: ocupado || (q.todos && forma() === 'mesas'), onchange: (ev) => { q.sello = ev.target.value || null; q.todos = false; } }, el('option', { value: '' }, 'Elige quién envía…'),
-                jugadores.map((p) => el('option', { value: p.sello, selected: p.sello === q.sello }, A.largo(p)))),
-              forma() === 'mesas' ? el('p', { class: 'opcion-chica' }, el('input', { type: 'checkbox', id: 'todos-' + id, checked: q.todos, disabled: ocupado, onchange: (ev) => { q.todos = ev.target.checked; pintar(); } }), el('label', { for: 'todos-' + id }, 'En este equipo envían los jugadores de cada mesa')) : null);
-          })),
-          el('div', { class: 'acciones' }, boton('Guardar quién envía', () => hacer(registrar, (l) => { const f = sinNadie(l); return f.length ? `Guardado. Falta elegir quién envía en: ${f.join(', ')}.` : 'Guardado. Ya pueden entrar con las 4 últimas cifras de su licencia.'; }, 'forma'), { clase: 'boton', id: 'eqm-guardar' }))],
+        !forma() ? null : [el('p', { class: 'nota' }, 'Puedes elegir a una o a varias personas de cada equipo: el capitán o quien él diga. Tienen que estar en la plantilla con su licencia y entran con las 4 últimas cifras. Si envían dos del mismo equipo, de cada mesa cuenta lo último que ha llegado. Cuando una mesa ya coincide con la del otro equipo, o la has aceptado o escrito tú, el resultado ya no se cambia desde el móvil.'),
+          el('ul', { class: 'eqm-equipos' }, js.map(([id, jugadores]) => quienDe(id, jugadores))),
+          el('div', { class: 'acciones' }, boton('Guardar quién envía', () => {
+            const idos = losDeFuera();
+            return hacer(registrar, (l) => { const f = sinNadie(l); return `Guardado.${idos ? ` Se ha quitado a quien ya no está en la plantilla: ${idos}.` : ''} ${f.length ? `Falta elegir quién envía en: ${f.join(', ')}.` : 'Ya pueden entrar con las 4 últimas cifras de su licencia.'}`; }, 'forma');
+          }, { clase: 'boton', id: 'eqm-guardar' }))],
         aviso('forma'));
     }
     const aviso = (donde) => nota && nota.donde === donde && el('p', { class: nota.mal ? 'malo' : 'nota caja', role: 'status', id: 'eqm-nota' }, nota.txt);
@@ -219,7 +285,7 @@
     function encuentro(x) {
       const L = nombre.get(x.local), V = nombre.get(x.visitante), r = A.resumen(x.mesas.map((m) => m.tantos)), coinciden = x.mesas.filter((m) => m.como === 'coincide').length;
       const de = (lado) => x.filas.filter((f) => f.asiento && f.lado === lado && f.estado !== 'descartado').sort((p, q) => q.hora - p.hora)[0];
-      const envio = (lado, eq) => { const f = de(lado); return f ? el('p', { class: 'nota' }, `${eq}: ha enviado ${personas.get(f.quien) || 'alguien que ya no está en la plantilla'}, ${instante(new Date(f.hora).toISOString())}. `, enlace('Anular', () => hacer(() => anular(x, lado), 'Anulado.'), `anular-${x.grupo}-${lado}`)) : el('p', { class: 'nota' }, `${eq}: no ha enviado nada.`); };
+      const envio = (lado, eq) => { const f = de(lado); return f ? el('p', { class: 'nota' }, `${eq}: ha enviado ${personas.has(f.quien) ? A.largo(personas.get(f.quien)) : 'alguien que ya no está en la plantilla'}, ${instante(new Date(f.hora).toISOString())}. `, enlace('Anular', () => hacer(() => anular(x, lado), 'Anulado.'), `anular-${x.grupo}-${lado}`)) : el('p', { class: 'nota' }, `${eq}: no ha enviado nada.`); };
       const inc = [['i', L], ['d', V]].map(([lado, eq]) => { const f = x.filas.find((y) => y.asiento && y.lado === lado && y.mesa === '7' && y.estado !== 'descartado'); return f && f.incidencias ? el('p', { class: 'nota caja' }, el('b', null, `Incidencias de ${eq}: `), f.incidencias) : null; });
       const mio = abierto && abierto.grupo === x.grupo ? abierto : null;
       return el('article', { class: 'eqm-enc', id: 'enc-' + x.grupo }, el('h3', null, `${L} ${r.mesas ? r.partidas[0] + ' – ' + r.partidas[1] : '–'} ${V}`), alineaciones(x, mio), envio('i', L), envio('d', V), inc,
@@ -295,7 +361,7 @@
           }, 'Campeonato abierto otra vez.', 'cierre'), { id: 'eqm-reabrir-todo' }) : null), aviso('cierre'));
     }
 
-    // Los jugadores del desplegable necesitan su sello; se calcula una vez.
+    // Los jugadores de la lista de «quién envía» necesitan su sello; se calcula una vez.
     for (const e of a.equipos) for (const p of e.jugadores) if (p.lic != null) p.sello = await A.selloPersona(k, t, p.lic);
     try { await leerConf(); } catch (e) { if (P === yo) { caja().hidden = false; poner(caja(), el('p', { class: 'aviso alerta', role: 'alert' }, e.message)); } return; }
     if (P !== yo) return;

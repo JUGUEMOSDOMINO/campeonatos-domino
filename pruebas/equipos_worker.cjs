@@ -68,13 +68,17 @@ async function crear({ J = X.campeonato({ n: 8 }), forma = 'actas' } = {}) {
     const filas = await Promise.all(Object.entries(mesas).map(async ([m, tantos]) => A.fila(k, { t: T, ronda, grupo: d.grupo, mesa: +m, sello: await A.selloAsiento(k, T, equipo, m), version: d.mesas[m - 1].envio?.version || 0, tantos, texto })));
     return jugador(`j/${ronda}/acta`, { ...await auth(equipo, n), grupo: d.grupo, filas });
   };
+  // Lo mismo por piezas, para quien no puede ver las mesas: una petición a mano de la persona n de un equipo.
+  w.jugador = async (equipo, n, ruta, cuerpo) => jugador(ruta, { ...await auth(equipo, n), ...cuerpo });
+  w.fila = async (equipo, mesa, tantos, version) => A.fila(k, { t: T, ronda: 1, grupo: 'E1', mesa, sello: await A.selloAsiento(k, T, equipo, mesa), version, tantos });
   w.alinear = async (equipo, parejas, { ronda = 1, version = 0 } = {}) => jugador(`j/${ronda}/alineacion`, { ...await auth(equipo), version, sobre: await A.sobreAlineacion(k, { t: T, ronda, equipo }, parejas) });
   w.parejas = (equipo, desde = 1) => { const j = J.equipos.find((e) => e.id === equipo).jugadores; return [0, 1, 2, 3, 4, 5, 6].map((m) => [0, 1].map((i) => j[(desde - 1 + 2 * m + i) % j.length].lic)); };
   if (forma) { await admin('PUT', '/equipos', { forma }); await w.registrar(); }
   return w;
 }
 
-/* Abre resultado.html o envios.html con ese intermediario. s.sinFugas(): ni CSP, ni errores, ni peticiones fuera, ni una licencia en pantalla, dirección, consola o almacén. */
+/* Abre resultado.html o envios.html con ese intermediario. s.sinFugas(): ni CSP, ni errores, ni peticiones fuera, ni una licencia en pantalla, dirección, consola o almacén.
+   La única excepción es «quién envía» del panel (#eqm-forma): allí la licencia va delante de cada nombre (Jeel, 27/12). */
 async function abrir(b, w, pagina, { ancho = 320, alto = 800, movil = false, reloj = false, token = false, ctx: suyo = null } = {}) {
   const ctx = suyo || await b.newContext({ viewport: { width: ancho, height: alto }, locale: 'es-ES', timezoneId: 'Europe/Madrid', acceptDownloads: true, ...(movil ? { hasTouch: true, isMobile: true } : {}) });
   if (!suyo) {
@@ -97,10 +101,11 @@ async function abrir(b, w, pagina, { ancho = 320, alto = 800, movil = false, rel
   await pg.goto(`${base}/${pagina}${pagina.includes('?') ? '&' : '?'}d=datos/_prueba`);
   // Nada se sale a lo ancho y ninguna licencia a la vista.
   s.mirar = async (donde) => {
-    const r = await pg.evaluate(() => ({ todo: [location.href, document.title, document.documentElement.outerHTML, document.body.innerText, JSON.stringify(localStorage), JSON.stringify(sessionStorage), ...[...document.querySelectorAll('input,textarea')].map((x) => x.value)].join('\n'),
+    const r = await pg.evaluate(() => { const sin = document.documentElement.cloneNode(true); sin.querySelector('#eqm-forma')?.remove(); return {
+      todo: [location.href, document.title, sin.outerHTML, sin.querySelector('body').textContent, JSON.stringify(localStorage), JSON.stringify(sessionStorage), ...[...document.querySelectorAll('input,textarea')].filter((x) => !x.closest('#eqm-forma')).map((x) => x.value)].join('\n'),
       sobra: document.documentElement.scrollWidth - innerWidth, estilos: document.querySelectorAll('main [style]').length, csp: window.__csp,
       fuera: [...document.querySelectorAll('main *')].filter((e) => e.getClientRects().length && !e.classList.contains('solo-lector') && (e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5)).slice(0, 3).map((e) => e.tagName + '.' + e.className),
-      cortado: [...document.querySelectorAll('main button, main p, main h2, main h3, main label, main li, main td, main option')].filter((e) => e.getClientRects().length && getComputedStyle(e).overflow !== 'visible' && e.scrollWidth > e.clientWidth + 1).slice(0, 3).map((e) => e.tagName + ' ' + e.textContent.slice(0, 30)) }));
+      cortado: [...document.querySelectorAll('main button, main p, main h2, main h3, main label, main li, main td, main option')].filter((e) => e.getClientRects().length && getComputedStyle(e).overflow !== 'visible' && e.scrollWidth > e.clientWidth + 1).slice(0, 3).map((e) => e.tagName + ' ' + e.textContent.slice(0, 30)) }; });
     const m = /(?<![0-9A-Za-z])9\d{4}(?![0-9A-Za-z])/.exec(r.todo + '\n' + s.consola.join('\n'));
     assert.deepStrictEqual([r.sobra <= 0, r.fuera, r.cortado, r.estilos, r.csp, s.malos, m && r.todo.slice(Math.max(0, m.index - 60), m.index + 20)], [true, [], [], 0, [], [], null], donde);
   };
