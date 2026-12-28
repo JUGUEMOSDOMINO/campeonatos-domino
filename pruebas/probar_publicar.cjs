@@ -251,7 +251,12 @@ const hora = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madri
     bien('paso 3: el recuento sale en su recuadro, con la palabra en plural («2 campeonatos») y en singular («1 borrador»)');
     const clases = await pg.$$eval('#plegable-web, #plegable-borr', (l) => l.map((d) => [d.className, d.querySelector('summary').children[0].className, d.querySelector('summary').children[1].className]));
     assert.deepStrictEqual(clases, [['categoria', 'cat-nombre', 'cat-n'], ['categoria', 'cat-nombre', 'cat-n']]);
+    // los apartados a la vista van seguidos, sin archivo elegido y con él (4.1 y 4.2 continúan el 4)
+    const numeros = () => pg.$$eval('section.paso:not([hidden]) h2', (l) => l.map((x) => x.textContent.split(' ')[0].replace(/\.$/, '')));
+    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '5', '6', '7']);
     await pg.setInputFiles('#archivo', xlsx('individual-ejemplo-2026-11-14')); await pg.waitForSelector('.tabla-caja');
+    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '4.1', '4.2', '5', '6', '7']);
+    bien('los apartados van seguidos del 1 al 7; al elegir un archivo salen 4.1 y 4.2 justo debajo del 4');
     await pg.waitForSelector('#archivos-lista details.categoria > summary');
     const forma = (sel) => pg.$eval(sel, (e) => { const c = getComputedStyle(e), n = e.querySelector('.cat-n'), cn = getComputedStyle(n); return [c.borderTopWidth, c.borderRadius, c.backgroundColor, c.color, cn.borderLeftWidth, cn.fontSize, cn.borderLeftStyle, getComputedStyle(e.querySelector('.cat-nombre')).fontWeight].join(' '); });
     for (const abierta of [false, true]) {
@@ -262,11 +267,11 @@ const hora = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madri
       assert.strictEqual(await alto('#plegable-web > summary'), await alto('#archivos-lista details.categoria > summary'));
     }
     bien('paso 3: los dos plegables tienen el mismo borde, color, línea separadora y letra que las categorías de «Archivos para descargar»');
-    const h = await pg.$$eval('section.paso h2', (l) => l.map((x) => x.textContent));
+    const h = await pg.$$eval('section.paso:not([hidden]) h2', (l) => l.map((x) => x.textContent));
     assert(h.includes('5. Archivos para descargar') && !h.includes('Archivos para descargar'), h.join('|'));
-    assert.deepStrictEqual(h.slice(0, 5), ['1. Conexión', '2. Contraseña de la web', '3. Campeonatos', '4. Subir archivo', '5. Archivos para descargar']);
-    assert.strictEqual(new Set(h.map((x) => x.split('.')[0])).size, h.length);
-    bien('la sección de descargas se titula «5. Archivos para descargar», a continuación del paso 4 y sin repetir número (revisión y confirmación pasan a 6 y 7)');
+    assert.deepStrictEqual(h.slice(0, 7), ['1. Conexión', '2. Contraseña de la web', '3. Campeonatos', '4. Subir archivo', '4.1 Destino y revisión', '4.2 Confirmar', '5. Archivos para descargar']);
+    assert.strictEqual(new Set(h.map((x) => x.split(' ')[0])).size, h.length);
+    bien('la sección de descargas se titula «5. Archivos para descargar», a continuación del paso 4 y sin repetir número (revisión y confirmación son 4.1 y 4.2)');
     assert.deepStrictEqual(errores, []);
   }
 

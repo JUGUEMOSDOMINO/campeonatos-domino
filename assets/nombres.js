@@ -82,7 +82,7 @@
       const mal = Object.entries(d.personas).find(([cod, p]) => !personaRegOk(cod, p));
       if (mal) return { error: 'El archivo de nombres tiene algo raro en una persona.' };
       const vistos = new Set();
-      for (const [cod, p] of Object.entries(d.personas)) for (const c of [cod, ...(p.alias || [])]) { if (vistos.has(c)) return { error: 'El archivo de nombres tiene un código repetido.' }; vistos.add(c); }
+      for (const [cod, p] of Object.entries(d.personas)) for (const c of [cod, ...(p.alias || [])]) { if (vistos.has(c)) return { error: 'El archivo de nombres tiene a una persona repetida.' }; vistos.add(c); }
     }
     return { datos: d };
   }
@@ -617,7 +617,7 @@
     const [uno, varios, nada] = palabra === 'formas' ? ['Se guarda 1 forma nueva.', 'Se guardan % formas nuevas.', 'No hay formas nuevas que guardar.'] : ['Se guarda 1 nombre nuevo.', 'Se guardan % nombres nuevos.', 'No hay nombres nuevos que guardar.'];
     if (c.nuevos || (!creado && !c.codigos)) out.push(c.nuevos ? plural(c.nuevos, uno, varios) : nada);
     if (c.registros) out.push(plural(c.registros, 'Se anota el campeonato de 1 nombre que ya estaba.', 'Se anota el campeonato de % nombres que ya estaban.'));
-    if (c.codigos) out.push(plural(c.codigos, 'Se da código a 1 persona.', 'Se da código a % personas.'));
+    if (c.codigos && !out.length) out.push('Se guardan los nombres.');      // solo faltaban por dentro: se guarda igual
     return out;
   }
   const contar = (d) => ({ jugadores: Object.keys(d.jugadores).length, nombres: Object.values(d.jugadores).reduce((a, j) => a + new Set(j.formas.map((x) => norm(x.t))).size, 0) + new Set(d.no_federados.map((x) => norm(x.t))).size });

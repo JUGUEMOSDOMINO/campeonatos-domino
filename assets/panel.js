@@ -1,5 +1,5 @@
 /* Panel de envíos de los jugadores (envios.html), para la mesa de control. Habla SOLO con el intermediario de resultados (assets/buzon.js, en la dirección de <meta name="intermediario">: la CSP no deja otra)
-   y lee lo publicado en la web con la función `leer` de web.js (ya descifrada con la clave de la web). No escribe nada en la web ni en GitHub: K_env la crea publicar.html (paso 9).
+   y lee lo publicado en la web con la función `leer` de web.js (ya descifrada con la clave de la web). No escribe nada en la web ni en GitHub: K_env la crea publicar.html (paso 7).
    El token del intermediario lo guarda publicar.html (Conexión); aquí solo se lee, y se borra si el Worker lo rechaza (401) o si la persona pulsa «Quitar».
 
    LAS ENTRADAS DE LOS JUGADORES: el jugador entra con las 4 últimas cifras de su licencia. Aquí se registran (botón «Registrar licencias»): sale de la hoja WEB ya publicada y al intermediario solo llega la clave
@@ -14,12 +14,12 @@
     sinToken: 'Falta el token del intermediario. Pégalo en publicar.html (paso 1, Conexión) y vuelve a esta página.',
     tokenOk: 'Hay un token del intermediario guardado en este navegador. Se comprueba al elegir el campeonato.',
     funciona: 'La conexión con el intermediario funciona.',
-    sinAbrir: 'Los envíos de este campeonato todavía no están abiertos. Ábrelos en publicar.html (paso 9).',
+    sinAbrir: 'Los envíos de este campeonato todavía no están abiertos. Ábrelos en publicar.html (paso 7).',
     sinSp: 'No hay ningún campeonato de Super-Prestigio publicado. Solo ellos reciben envíos desde el móvil.',
-    sinPersonas: 'Sin código de persona: identifícalo en el paso 6 de la mesa de control',
+    sinPersonas: 'Sin identificar: búscalo en el paso 6 de la mesa de control',
     sinLicencia: 'Sin licencia en los datos: no puede enviar (envía su compañero o la otra pareja)',
     noLeer: 'No he podido leer el campeonato publicado. Comprueba la conexión y prueba otra vez dentro de un minuto.',
-    repetido: 'Mismo código de persona que otro jugador: corrígelo en el paso 6 de la mesa de control',
+    repetido: 'Consta como la misma persona que otro jugador: corrígelo en el paso 6 de la mesa de control',
     marco: 'Este panel no se abre dentro de otra página. Ábrelo directamente en el navegador.',
     prueba: 'Estás en modo de prueba (datos de mentira): el panel no habla con el intermediario, para que el token no salga hacia ellos.',
   };
@@ -118,10 +118,10 @@
         todoBien ? 'Coinciden con las publicadas, por eso «Registrar licencias» está en gris. Si publicas licencias distintas, se encenderá. Para registrarlas otra vez a la fuerza, usa «Modificar licencias».' : '',
         cambiadas && !m.faltan.length ? 'Las licencias publicadas han cambiado desde la última vez que las registraste desde este navegador: pulsa «Registrar licencias».' : '',
         m.sinLicencia.length ? `${nj(m.sinLicencia.length, 'jugador sin licencia en los datos', 'jugadores sin licencia en los datos')} (sin identificar): ${m.sinLicencia.map(quien).join(', ')}. No pueden enviar; envía su compañero o la otra pareja.` : '',
-        sinPersona.length ? `${nj(sinPersona.length, 'jugador sin código de persona', 'jugadores sin código de persona')}: no se les puede registrar hasta identificarlos.` : '',
-        repetidos.length ? `${repetidos.map(quien).join(' y ')}: mismo código de persona. No se registra a ninguno hasta que lo corrijas en el paso 6 de la mesa de control.` : '',
+        sinPersona.length ? (sinPersona.length === 1 ? '1 jugador sin identificar: no se le puede registrar hasta identificarlo.' : `${sinPersona.length} jugadores sin identificar: no se les puede registrar hasta identificarlos.`) : '',
+        repetidos.length ? `${repetidos.map(quien).join(' y ')} constan como la misma persona. No se registra a ninguno hasta que lo corrijas en el paso 6 de la mesa de control.` : '',
         m.compartidas.length ? `${nj(m.compartidas.length, 'grupo de jugadores comparte', 'grupos de jugadores comparten')} las 4 cifras (${m.compartidas.map((g) => g.map(quien).join(' y ')).join('; ')}): al entrar elegirán su nombre.` : '',
-        m.huerfanos.length ? `Hay ${nj(m.huerfanos.length, 'entrada registrada que no es', 'entradas registradas que no son')} de nadie de esta lista (alguien se ha cambiado de código de persona). Vuelve a registrar las licencias.` : ''].filter(Boolean).join(' '));
+        m.huerfanos.length ? `Hay ${nj(m.huerfanos.length, 'entrada registrada que no es', 'entradas registradas que no son')} de nadie de esta lista (alguien de la lista ha pasado a ser otra persona al unir o separar). Vuelve a registrar las licencias.` : ''].filter(Boolean).join(' '));
       const falta = m.faltan.length, avisos = !!(m.sinLicencia.length || sinPersona.length || repetidos.length || m.compartidas.length || m.huerfanos.length || cambiadas);
       raiz.Plegables.apartado('plegar-licencias', (falta ? (falta === 1 ? 'falta 1' : `faltan ${falta}`) : nj(m.registrables.length, 'registrada', 'registradas')) + (avisos ? ' · con avisos' : ''), !!(falta || avisos || !m.registrables.length));
       $('#licencias-registrar').disabled = !m.registrables.length || ocupadoAhora || todoBien;
@@ -164,7 +164,7 @@
     $('#licencias-registrar').addEventListener('click', () => { registrar().catch(() => { ocupado = false; estado('#licencias-estado', 'No se ha podido registrar. Prueba otra vez.', true); }); });
     async function modificar() {
       if (ocupado || !modelo) return;
-      if (!(await confirmar('Vas a volver a registrar las licencias de todos los jugadores, aunque ya estén registradas. Quien ya ha enviado conserva sus envíos y su sello no cambia (sale de su código de persona, no de la licencia). Lo que cambia: quien tenga ahora otra licencia tendrá que entrar con las 4 últimas cifras nuevas, y las antiguas dejan de valer; las entradas que ya no son de nadie de la lista se borran. Se puede deshacer volviendo a registrar las licencias anteriores.', '', 'Sí, seguir'))) return;
+      if (!(await confirmar('Vas a volver a registrar las licencias de todos los jugadores, aunque ya estén registradas. Quien ya ha enviado conserva sus envíos y su sello no cambia. Lo que cambia: quien tenga ahora otra licencia tendrá que entrar con las 4 últimas cifras nuevas, y las antiguas dejan de valer; las entradas que ya no son de nadie de la lista se borran. Se puede deshacer volviendo a registrar las licencias anteriores.', '', 'Sí, seguir'))) return;
       if (!(await confirmar('Última comprobación: se sustituye la lista entera de entradas de este campeonato en el intermediario.', 'MODIFICAR', 'Sí, modificar las licencias'))) return;
       await registrar();
     }

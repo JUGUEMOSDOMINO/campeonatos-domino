@@ -1,5 +1,5 @@
-// Prueba, en un navegador (Playwright) y con una API de GitHub simulada, del apartado «6. Nombres y jugadores» de publicar.html: buscar a una persona (por nombre, licencia o código), ver y copiar
-// su código, cambiar cómo sale su nombre en UN campeonato sin tocar el ranking ni los otros campeonatos, cambiar el del ranking, corregir una licencia, unir y separar personas (con el código viejo
+// Prueba, en un navegador (Playwright) y con una API de GitHub simulada, del apartado «6. Nombres y jugadores» de publicar.html: buscar a una persona (por nombre, licencia o código, sin que el código se vea en ningún sitio),
+// cambiar cómo sale su nombre en UN campeonato sin tocar el ranking ni los otros campeonatos, cambiar el del ranking, corregir una licencia, unir y separar personas (con el código viejo
 // resolviendo por alias) y lo que pasa cuando un archivo nuevo no coincide con lo que el árbitro dejó guardado.
 // TODO inventado (Matilde Ruiz Soler / «Maty Ruiz», Pepe Gil, Tomás Gil…); las licencias son de mentira.
 // Uso: node pruebas/probar_personas_apartado.cjs [url-base, por defecto http://localhost:8765]   (servidor: python3 -m http.server 8765)
@@ -118,6 +118,14 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   }
   const abrir = async (pg) => { await pg.goto(base + '/publicar.html'); await pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await sinEspera(pg); };
   const buscar = async (pg, q) => { await pg.fill('#persona-buscar', q); await pg.click('#persona-buscar-boton'); await pg.waitForSelector('#persona-aviso, #persona-cabecera', { timeout: 60000 }); await sinEspera(pg); };
+  // Ni un código de persona ni la palabra «código» en «Nombres y jugadores»: ni en el texto, ni en los rótulos de los campos, ni en el registro.
+  const sinCodigos = async (pg, api, cuando) => {
+    const texto = await pg.evaluate(() => { const s = document.querySelector('#paso-nombres'); return [s.textContent, ...[...s.querySelectorAll('*')].flatMap((e) => ['placeholder', 'aria-label', 'title', 'value'].map((a) => e.getAttribute(a) || ''))].join(' \n '); });
+    assert(!/c[óo]digo/i.test(texto), `${cuando}: sale la palabra «código»: ${texto.match(/.{0,80}c[óo]digo.{0,80}/i)}`);
+    const d = nombresDe(api), codigos = Object.entries(d.personas).flatMap(([c, p]) => [c, ...(p.alias || [])]);
+    for (const c of codigos) assert(!texto.includes(c) && !texto.includes(P.mostrar(c)), `${cuando}: sale un código de persona`);
+  };
+  const ficha = (pg) => pg.getAttribute('#persona-cabecera', 'data-cod');
   const nombresDe = (api) => NM.leer(api.repos.prog.get(RUTA).texto.toString()).datos;
   const personasDe = (api) => P.leer(api.json('web', 'datos/personas.json')).datos;
   const hecho = async (pg, texto) => { await pg.waitForSelector(`#persona-hecho:has-text("${texto}")`, { timeout: 60000 }); await sinEspera(pg); };
@@ -136,15 +144,15 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   await buscar(pg, 'ruiz');
   assert.strictEqual(await pg.locator('#persona-cabecera').count(), 1, 'una sola persona: se abre sola');
   const mostrado = P.mostrar(cM);
-  assert.strictEqual(await pg.textContent('#persona-codigo'), mostrado);
-  await pg.click('#persona-cabecera button:has-text("Copiar el código")');
-  await pg.waitForFunction(() => document.querySelector('#persona-copiado').textContent !== '');
-  assert(new RegExp(mostrado).test(await pg.textContent('#persona-copiado')), 'dice el código copiado (o, si el navegador no deja copiar, cuál es)');
+  assert.strictEqual(await ficha(pg), cM);
+  await sinCodigos(pg, api, 'ficha');
+  // por código se sigue encontrando, aunque no se anuncie
   for (const q of ['0921', '46/ 0921', '921', cM, mostrado, mostrado.toLowerCase().replace(/-/g, ' '), 'maty', 'soler matilde']) {
     await buscar(pg, q);
-    assert.strictEqual(await pg.textContent('#persona-codigo'), mostrado, 'búsqueda «' + q + '»');
+    assert.strictEqual(await ficha(pg), cM, 'búsqueda «' + q + '»');
+    await sinCodigos(pg, api, 'búsqueda');
   }
-  bien('se busca por nombre (incluso «Maty», la grafía de un campeonato), por licencia (0921, 46/ 0921), por código (con o sin guiones, en minúscula) y sale la misma persona con su código; se puede copiar');
+  bien('se busca por nombre (incluso «Maty», la grafía de un campeonato), por licencia y por código, sale la misma persona y el código no se ve');
   const filas = await pg.locator('#persona-ficha .persona-fila h4').allInnerTexts();
   assert.deepStrictEqual(filas.map((x) => x.replace(/\s+/g, ' ')), ['«Torneo C de Ejemplo» (05/12/2026)', '«Torneo B de Ejemplo» (21/11/2026)', '«Torneo A de Ejemplo» (10/10/2026)', 'En el ranking']);
   assert(/Ahora sale como: Maty Ruiz\./.test(await pg.textContent(fila(B.torneo.id))));
@@ -270,7 +278,7 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   const pj0 = personasDe(e3.api);
   assert.strictEqual(pj0.torneos[C.torneo.id]['1'][1], tomas);
   await buscar(e3.pg, 'tomás');
-  assert.strictEqual(await e3.pg.textContent('#persona-codigo'), P.mostrar(tomas));
+  assert.strictEqual(await ficha(e3.pg), tomas);
   // dos personas de la lista no se unen nunca
   await buscar(e3.pg, 'matilde');
   await e3.pg.fill('#persona-unir-buscar', 'mora'); await e3.pg.click('#persona-unir button:has-text("Buscar")');
@@ -282,10 +290,12 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   await buscar(e3.pg, 'tomás');
   await e3.pg.fill('#persona-unir-buscar', 'pepe'); await e3.pg.click('#persona-unir button:has-text("Buscar")');
   await e3.pg.click('#persona-unir-lista button.boton');
-  assert(new RegExp(P.mostrar(tomas)).test(await e3.pg.textContent('#persona-unir-confirmar')), 'dice qué código queda: ' + await e3.pg.textContent('#persona-unir-confirmar'));
+  assert(/Esta ficha: Tomás Gil.*«Torneo C de Ejemplo».*La otra: Pepe Gil.*«Torneo B de Ejemplo»/.test(await e3.pg.textContent('#persona-unir-confirmar')), 'distingue a las dos por sus campeonatos: ' + await e3.pg.textContent('#persona-unir-confirmar'));
+  await sinCodigos(e3.pg, e3.api, 'unir, antes de confirmar');
   let n3 = e3.api.puts.length;
   await e3.pg.click('#persona-unir-confirmar button:has-text("Unirlas")');
   await hecho(e3.pg, 'ahora es una sola persona');
+  await sinCodigos(e3.pg, e3.api, 'unidas');
   let d3 = nombresDe(e3.api), pj3 = personasDe(e3.api);
   assert.strictEqual(NM.codigoVigente(d3, tomas), tomas, 'queda el código de quien se abrió');
   assert.strictEqual(NM.codigoVigente(d3, pepe), tomas, 'el otro pasa a alias');
@@ -313,12 +323,10 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   const etiquetas = await e3.pg.locator('#persona-separar > .nom-op label').allInnerTexts();
   const iTomas = etiquetas.findIndex((x) => /Tomás Gil/.test(x));
   await e3.pg.uncheck('#persona-sep-' + (1 - iTomas));
-  const nAl = d3.personas[tomas].alias.length, ultimo = nAl - 1;
-  assert.strictEqual(await e3.pg.locator('#persona-sep-codigos input[type=checkbox]').count(), nAl, 'los códigos que se unieron salen para elegir');
-  assert(await e3.pg.isChecked('#persona-sep-codigo-' + ultimo), 'el último que se unió (el de Pepe) viene marcado por defecto: se va con la persona nueva');
-  assert.strictEqual(await e3.pg.locator('#persona-sep-codigos input:checked').count(), 1, 'y solo ese');
-  assert.strictEqual(d3.personas[tomas].alias[ultimo], pepe);
-  assert(/Soy yo/.test(await e3.pg.textContent('#persona-sep-codigos')));
+  assert.strictEqual(d3.personas[tomas].alias.slice(-1)[0], pepe);
+  assert(/Soy yo/.test(await e3.pg.textContent('#persona-sep-soyyo')), 'se explica sin enseñar códigos');
+  assert.strictEqual(await e3.pg.locator('#persona-separar input[type=checkbox]').count(), 2, 'solo las casillas de los nombres');
+  await sinCodigos(e3.pg, e3.api, 'separar, antes');
   await e3.pg.click('#persona-separar-boton');
   await hecho(e3.pg, 'son ahora otra persona');
   d3 = nombresDe(e3.api); pj3 = personasDe(e3.api);
@@ -331,7 +339,8 @@ const filasPdf = (a, b, c) => [[1, 5, a, 6, 1, 1500, 2100, 600], [2, 3, b, 5, 2,
   assert.strictEqual(P.resolver(pj3, nuevo), nuevo);
   assert(!/Pepe|Tomás|Gil/.test(JSON.stringify(pj3)));
   assert.deepStrictEqual(e3.errores, []);
-  bien('separar «Tomás Gil»: pasa a una persona nueva con código nuevo en el campeonato C; lo demás conserva su código y el código que se unió se va con la persona nueva (casilla marcada por defecto); no se puede dejar la persona sin ningún nombre');
+  await sinCodigos(e3.pg, e3.api, 'separadas');
+  bien('separar «Tomás Gil»: pasa a una persona nueva con código nuevo en el campeonato C; lo demás conserva su código y el código que se unió se va con la persona nueva (sin preguntar); no se puede dejar la persona sin ningún nombre');
   await e3.ctx.close();
 
   /* ============ 4. Un archivo nuevo que no coincide con lo guardado ============ */

@@ -150,7 +150,7 @@ const DESCARGAS = '# Descargas\n\n## Ranking FVD\n\n| Archivo | Qué es | Fecha 
   await pg.click('button:has-text("Confirmar las 3 propuestas recordadas")');
   assert.strictEqual(await pg.locator('.pend').count(), 0);
   assert.strictEqual(await pg.locator('#copiar-bloque').count(), 1);
-  assert(/Se anota el campeonato de 6 nombres que ya estaban/.test(await plan(pg)) && /Se da código a 2 personas/.test(await plan(pg)), await plan(pg));        // «Pepe Gil» y «Rosa Gil» sin licencia en otro campeonato: personas nuevas hasta que el árbitro conteste en la revisión
+  assert(/Se anota el campeonato de 6 nombres que ya estaban/.test(await plan(pg)) && !/c[óo]digo/i.test(await plan(pg)), await plan(pg));        // «Pepe Gil» y «Rosa Gil» sin licencia en otro campeonato: personas nuevas hasta que el árbitro conteste en la revisión
   // regla 2: elegir otra forma para la página de este campeonato
   const tj2 = pg.locator('.nom-tarjeta[data-cod="J0001"]');
   await captura(pg, '2-elegir-entre-formas', '.nom-tarjeta[data-cod="J0001"]');

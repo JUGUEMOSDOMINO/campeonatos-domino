@@ -392,7 +392,7 @@
     mensaje('Mandando la lista de mesas…');
     try { await ctx.cliente.mesas(jj, l.grupos); } catch (e) { return mensaje(e.message, true); }
     await cargar(false, jj); await leerEstado();
-    const aparte = [l.sinJugadores.length ? `${l.sinJugadores.length} sin mandar porque en una pareja no hay nadie con código de persona (${l.sinJugadores.map((m) => `grupo ${m.grupo}, mesa ${m.mesa}`).join('; ')})` : '',
+    const aparte = [l.sinJugadores.length ? `${l.sinJugadores.length} sin mandar porque en una pareja no hay nadie identificado (${l.sinJugadores.map((m) => `grupo ${m.grupo}, mesa ${m.mesa}`).join('; ')})` : '',
       l.repetidos.length ? `${l.repetidos.length} sin mandar porque repiten a un jugador de otra mesa (${l.repetidos.map((m) => `grupo ${m.grupo}, mesa ${m.mesa}`).join('; ')})` : ''].filter(Boolean);
     mensaje(`Lista mandada: ${l.n} ${l.n === 1 ? 'mesa' : 'mesas'}.${aparte.length ? ' Quedan ' + aparte.join('; ') + '.' : ''} Los envíos de las mesas que ya no están en la lista, si no están aceptados, se descartan solos.`);
   }
