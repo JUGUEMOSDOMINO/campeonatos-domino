@@ -84,7 +84,8 @@ async function abrir(b, w, pagina, { ancho = 320, alto = 800, movil = false, rel
   const ctx = suyo || await b.newContext({ viewport: { width: ancho, height: alto }, locale: 'es-ES', timezoneId: 'Europe/Madrid', acceptDownloads: true, ...(movil ? { hasTouch: true, isMobile: true } : {}) });
   if (!suyo) {
     await K.recordarPrueba(ctx);
-    await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin }).catch(() => {});
+    // Cada página, su portapapeles: el del navegador es uno para todas y los apartados, que corren a la vez, se lo pisaban
+    await ctx.addInitScript(() => { let t = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { t = String(x); }, readText: async () => t } }); });
     await ctx.addInitScript((tk) => { window.__panelDePrueba = true; if (tk) localStorage.setItem('tumesa.tokenenv', tk); window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); window.__impreso = 0; window.print = () => { window.__impreso++; }; }, token ? TOKEN : null);
     const cif = (o) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(K.cifrar(K.clavePrueba(), JSON.stringify(o))) });
     const publicado = () => ({ ...w.J, publicado: '2027-02-13T10:00:00Z', jornadas: [] });
