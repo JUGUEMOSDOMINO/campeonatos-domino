@@ -11,6 +11,10 @@ const siete = (r = [350, 100], c = {}) => ({ ...Object.fromEntries([1, 2, 3, 4, 
 const texto = (pg, s = '#app') => pg.innerText(s);
 const entrar = async (pg, equipo) => { await pg.waitForSelector('#licencia'); await pg.fill('#licencia', String(equipo).padStart(2, '0') + '01'); await pg.click('#form-licencia button'); };
 const hay = (pg, t) => pg.waitForFunction((x) => document.querySelector('#app').innerText.includes(x), t);
+// El acta: las cabeceras, las mesas y los totales, como se leen
+const forma = (pg) => pg.$$eval('.ap-mesas thead th', (l) => l.map((x) => [...x.childNodes].map((y) => y.textContent).join(' ').replace(/\s+/g, ' ')));
+const filas = (pg) => pg.$$eval('.ap-mesas tbody tr', (l) => l.map((r) => [...r.children].map((x) => [...x.childNodes].map((y) => y.textContent).join(' '))));
+const totales = (pg) => pg.$$eval('.ap-mesas tfoot tr > *', (l) => l.map((x) => x.textContent));
 const poner = async (pg, n, g, p) => { await pg.check(`#g${n}${g}`); await pg.fill('#p' + n, String(p)); };
 const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(Math.min(s, 5) * 1000); await pg.waitForTimeout(40); } };
 
@@ -30,7 +34,12 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       igual(await texto(pg, '#eq-va'), 'Vais 4 a 2. Tantos: 1600 a 935.');
       await pg.fill('#incidencias', 'La mesa 3 empezó tarde.\nNada más.'); await pg.waitForTimeout(80); await pg.reload(); await pg.waitForSelector('#revisar'); igual([await pg.inputValue('#p2'), await pg.inputValue('#incidencias')], ['102', 'La mesa 3 empezó tarde.\nNada más.']);
       await poner(pg, 6, 'n', 30); await s.mirar('acta llena');
-      await pg.click('#revisar'); assert.match(await texto(pg), /¿Está todo bien\?[^]*Ganamos 350 a 101[^]*0 a 175: faltó la nuestra[^]*Ganáis 5 a 2\.[^]*La mesa 3 empezó tarde\. Nada más\.[^]*vale como tu firma/); await s.mirar('revisar');
+      await pg.click('#revisar'); assert.match(await texto(pg), /¿Está todo bien\?[^]*Ganáis 5 a 2\. Tantos:[^]*La mesa 3 empezó tarde\. Nada más\.[^]*vale como tu firma/); await s.mirar('revisar');
+      igual(await forma(pg), ['MESAS', 'EQUIPO LOCAL Peña Alerce', 'EQUIPO VISITANTE Peña Boj', 'P. G.', 'P. P.', 'T. F.', 'T. C.']);
+      igual((await filas(pg))[0], ['1ª', 'Alba Alcor Arce', 'Bruno Brezo Barca', 'Celia Cueva Cantil', 'Dario Duna Dehesa', '1', '0', '350', '101']);
+      igual((await filas(pg)).slice(4, 7).map((f) => [f[0], f[1], f[2], ...f.slice(5)]), [['5ª', 'Iris Isla Ibon', 'Julio Junco Jara', '0', '1', '200', '350'], ['6ª', 'Kira Kiosco Kayak', 'Lara Loma Lago', '1', '0', '350', '30'], ['7ª sin pareja', '(sin pareja)', '', '0', '1', '0', '175']]);
+      igual(await totales(pg), ['TOTALES', '5', '2', '1950', '965']);
+      assert.match(await texto(pg, '#acta-papel'), /SIN VALIDAR[^]*P\. G\., P\. P\., T\. F\. y T\. C\. son del equipo local, Peña Alerce\.[^]*Capitán Equipo Local[^]*Fdo\.: Alba Alcor Arce\s+Enviar el acta vale como tu firma\.[^]*Capitán Equipo Visitante[^]*Fdo\.:/i);
       await pg.click('#cambiar-algo'); await pg.fill('#p6', '31'); await pg.click('#revisar');
       w.falla = (r) => (/acta$/.test(r) ? 'pierde' : null); await pg.click('#enviar-acta'); await pg.waitForSelector('.eq-espera'); w.falla = null; await pasan(pg, 10); await hay(pg, 'Falta el acta de Peña Boj.');
       igual(w.db.crudo.prepare('SELECT COUNT(*) n, MAX(version) v FROM envios').get().v, 1); igual(w.db.crudo.prepare('SELECT COUNT(*) n FROM usos WHERE torneo = ?').get(T).n, 3);
@@ -45,7 +54,8 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       bien('las incidencias se cambian después, sin tocar el resultado');
       /* ---- el acta para guardar ---- */
       await pg.click('#ver-acta'); const p = await texto(pg, '#acta-papel');
-      for (const x of ['ACTA DEL ENCUENTRO', /^VALIDADA$/m, 'Jornada 1 · Ronda 1', '(sin pareja)', 'Equipo ganador: Peña Alerce', 'Peña Boj: La silla', 'Conforme, por el equipo local: Alba Alcor Arce (Peña Alerce)', 'Conforme, por el equipo visitante: Alba Alcor Arce (Peña Boj)']) assert(x instanceof RegExp ? x.test(p) : p.includes(x), `falta ${x}: ${p}`);
+      for (const x of ['CAMPEONATO POR EQUIPOS INVENTADO', 'ACTA DEL ENCUENTRO', /^VALIDADA$/m, 'Ronda 1 · JORNADA 1', '(sin pareja)', /EQUIPO GANADOR\s+Peña Alerce/i, 'INCIDENCIAS', 'Peña Boj: La silla', 'En Sala inventada, a 13 de febrero de 2027', /Fdo\.: Conforme, Alba Alcor Arce · [^\n]*\d{1,2}:\d{2}[^]*Capitán Equipo Visitante[^]*Fdo\.: Conforme, Alba Alcor Arce · /i]) assert(x instanceof RegExp ? x.test(p) : p.includes(x), `falta ${x}: ${p}`);
+      igual([await pg.$eval('.ap-camp', (x) => [getComputedStyle(x).textAlign, getComputedStyle(x).textDecorationLine]), await pg.$$eval('.ap-renglones', (l) => l.length)], [['center', 'underline'], 1]);
       await s.mirar('acta para guardar a 320 px');
       const [baja] = await Promise.all([pg.waitForEvent('download'), pg.click('#guardar-imagen')]), png = fs.readFileSync(await baja.path());
       igual([baja.suggestedFilename(), png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20)], ['acta-ronda-1.png', 'PNG', 1240, 1754]); if (process.env.FOTO) fs.writeFileSync(process.env.FOTO + '/acta.png', png);
@@ -63,7 +73,9 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       const s = await abrir(b, w, URL_), { pg } = s; await entrar(pg, 2); await pg.click('#sin-alineacion'); await pg.waitForSelector('#revisar');
       assert.match(await texto(pg), /Falta vuestra alineación/); assert.match(await texto(pg, '#mesa-3'), /Ganamos 350 a 20\s+Aceptada/); igual(await pg.locator('#g3n').count(), 0);
       for (const n of [1, 2, 4, 5, 6, 7]) await poner(pg, n, 'n', n); await pg.click('#revisar'); await pg.click('#enviar-acta'); await hay(pg, 'Falta el acta de Peña Alerce');
-      await pg.click('#ver-acta'); assert.match(await texto(pg, '#acta-papel'), /SIN VALIDAR[^]*Equipo ganador: Peña Boj/); await pg.click('#volver');
+      await pg.click('#ver-acta'); assert.match(await texto(pg, '#acta-papel'), /SIN VALIDAR[^]*EQUIPO GANADOR\s+Peña Boj/i); assert.match(await texto(pg), /Ganáis 7 a 0\./);
+      igual((await filas(pg))[0], ['1ª', '', '', '', '', '0', '1', '1', '350']);                                  // sin alineaciones, las casillas en blanco
+      await pg.click('#volver');
       bien('sin alineación se puede enviar el acta; una mesa que ya ha puesto la Mesa sale hecha; hasta que coincide, el acta dice SIN VALIDAR');
       await w.admin('POST', '/j/1/cierre', { cerrada: true }); await pg.reload(); await hay(pg, 'Esta ronda está cerrada.'); igual(await pg.locator('[id^=abrir-], #cambiar-inc').count(), 0); await s.mirar('ronda cerrada');
       bien('con la ronda cerrada se ve el acta y no se cambia');
@@ -74,10 +86,21 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       const J = X.campeonato({ n: 4, jugadas: 0, sinJugar: 0 }); J.equipos[0].nombre = 'Peña de los Amigos del Dominó de la Avenida Interminable'; J.equipos[3].nombre = 'Supercalifragilisticoespialidosos'; for (const e of J.equipos) for (const p of e.jugadores) p.apellido2 = 'Etxeberriagoikoetxeagarai';
       const w = await crear({ J, forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1)); await w.alinear(4, w.parejas(4));
       const largo = ('<b>ñandú</b> & "comillas" 🁣 ' + 'x'.repeat(60) + ' palabra'.repeat(30)).slice(0, 250); await w.enviar(1, siete([350, 349]), { texto: largo }); await w.enviar(4, siete([350, 349]), { texto: largo });
-      const s = await abrir(b, w, URL_), { pg } = s; await entrar(pg, 1); await pg.waitForSelector('#ver-acta'); await s.mirar('enviada, larga'); await pg.click('#ver-acta'); assert((await texto(pg, '#acta-papel')).includes('<b>ñandú</b> & "comillas"')); await s.mirar('acta larga'); assert.match(await texto(pg, '#acta-papel'), /VALIDADA/); igual(await pg.$$eval('.ap-totales td', (l) => l.filter((x) => x.scrollWidth > x.clientWidth).length), 0);
-      const [baja] = await Promise.all([pg.waitForEvent('download'), pg.click('#guardar-imagen')]); const png = fs.readFileSync(await baja.path()); assert(png.readUInt32BE(20) >= 1754); if (process.env.FOTO) fs.writeFileSync(process.env.FOTO + '/larga.png', png);
-      await pg.emulateMedia({ media: 'print' }); igual(((await pg.pdf({ preferCSSPageSize: true })).toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length <= 2, true);
+      const s = await abrir(b, w, URL_), { pg } = s; await entrar(pg, 1); await pg.waitForSelector('#ver-acta'); await s.mirar('enviada, larga'); await pg.click('#ver-acta'); assert((await texto(pg, '#acta-papel')).includes('<b>ñandú</b> & "comillas"')); await s.mirar('acta larga'); assert.match(await texto(pg, '#acta-papel'), /VALIDADA/);
+      for (const ancho of [320, 1000]) { await pg.setViewportSize({ width: ancho, height: 800 }); igual(await pg.$$eval('.acta-papel td, .acta-papel th', (l) => l.filter((x) => x.getClientRects().length && x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent)), [], 'cabe a ' + ancho); }
+      const [baja] = await Promise.all([pg.waitForEvent('download'), pg.click('#guardar-imagen')]); const png = fs.readFileSync(await baja.path()); igual([png.readUInt32BE(16), png.readUInt32BE(20)], [1240, 1754]); if (process.env.FOTO) fs.writeFileSync(process.env.FOTO + '/larga.png', png);
+      await pg.emulateMedia({ media: 'print' }); igual(((await pg.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 1);
       bien('con los nombres y las incidencias más largos no se corta nada, ni en la pantalla ni en la imagen; el texto nunca se toma por HTML');
+      await s.ctx.close();
+    },
+    /* ---- lo enviado con la pantalla anterior, y por tiempo ---- */
+    async () => {
+      const w = await crear({ forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1)); await w.alinear(2, w.parejas(2));
+      const todas = siete([350, 100], { 2: [240, 180] }); await w.enviar(1, todas); await w.enviar(2, todas, { texto: 'Sin más.' });
+      const s = await abrir(b, w, URL_), { pg } = s; await entrar(pg, 2); await hay(pg, 'Encuentro validado.'); await pg.click('#ver-acta');
+      assert.match(await texto(pg), /Perdéis 0 a 7\./); igual((await filas(pg))[1].slice(0, 2), ['2ª por tiempo', 'Celia Cueva Cantil']); igual(await totales(pg), ['TOTALES', '7', '0', '2340', '780']);
+      assert.match(await texto(pg, '#acta-papel'), /VALIDADA[^]*Peña Boj: Sin más\./);
+      bien('las alineaciones y actas ya enviadas se ven en el acta nueva, con las mesas acabadas por tiempo señaladas y el resultado visto por quien mira');
       await s.ctx.close();
     },
     /* ---- compartir en el móvil ---- */

@@ -426,10 +426,11 @@
     function revisar(d, b) {
       const pend = porEnviar(d).map((m) => +m.mesa), tt = deAhora(d, b);
       if (pend.some((n) => !tt[n - 1])) return acta(d, b);
-      return el('section', { class: 'envio-bloque eq-envio', 'aria-labelledby': 't-ronda' }, titulo(d), el('p', { class: 'eq-paso' }, '¿Está todo bien?'),
-        el('ul', { class: 'eq-mesas' }, tt.map((x, i) => el('li', null, el('span', { class: 'eq-num' }, el('span', { class: 'solo-lector' }, 'Mesa '), String(i + 1)), el('p', { class: 'eq-que' }, frase(x))))),
-        el('p', { class: 'eq-paso' }, marcador(tt)), A.incidencias(b.inc) ? el('p', { class: 'eq-texto' }, el('b', null, 'Incidencias: '), A.incidencias(b.inc)) : null,
-        el('p', { class: 'nota' }, 'Enviar el acta vale como tu firma.'),
+      const m7 = d.mesas[6], inc = pend.includes(7) ? textoDe(b, m7) : m7.mio ? m7.mio.incidencias : '';
+      // Donde en papel firma quien envía, lo que vale como su firma; el otro, en blanco.
+      const firmas = [0, 1].map((i) => (i === yo() ? { quien: R.nombre || '', nota: 'Enviar el acta vale como tu firma.' } : { quien: '', nota: '' }));
+      return el('section', { class: 'eq-papel', 'aria-labelledby': 't-revisar' }, el('p', { class: 'eq-paso', id: 't-revisar' }, '¿Está todo bien?'), el('p', { class: 'eq-paso' }, marcador(tt)),
+        raiz.ActaPapel.nodo(documento(d, tt, inc ? [[nombreEquipo(R.equipo), inc]] : [], firmas, false)),
         el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'enviar-acta', disabled: enviando || !!D.cola, onclick: () => encolar({ ronda: d.ronda, mesas: pend }) }, 'Enviar el acta'), el('button', { type: 'button', class: 'boton sec', disabled: enviando || !!D.cola, id: 'cambiar-algo', onclick: () => ir('acta') }, 'Cambiar algo')));
     }
     const validada = (d) => d.mesas.every((m) => m.oficial || (m.envio && m.envio.estado === 'provisional'));
@@ -445,22 +446,29 @@
         d.rivalActa && d.rivalActa.incidencias ? el('p', { class: 'eq-texto' }, el('b', null, `Incidencias de ${nombreEquipo(d.rival)}: `), d.rivalActa.incidencias) : null);
     }
 
-    /* ---------- el acta para guardar, sin licencias ---------- */
+    /* ---------- el acta, como la de papel y sin licencias ---------- */
+    // Lo que sabe este equipo del encuentro, en el orden local, visitante. incidencias: [[equipo, texto]]
+    function documento(d, tt, incidencias, firmas, ok) {
+      const x = a.encuentros.find((y) => y.ronda === d.ronda && [y.local, y.visitante].includes(R.equipo)), deSuLado = (e) => {
+        const al = e === R.equipo ? d.nuestra : d.suya;
+        return al ? al.map((p) => nombres(d, e, p)) : MESAS.map(() => undefined);               // sin alineación, en blanco
+      }, pl = deSuLado(x.local), pv = deSuLado(x.visitante);
+      return { campeonato: a.torneo.nombre, ronda: d.ronda, jornada: x.jornada, lugar: a.torneo.lugar, fecha: x.fecha && raiz.TuMesa.fechaLarga(x.fecha), local: nombreEquipo(x.local), visitante: nombreEquipo(x.visitante),
+        mesas: tt.map((tantos, i) => ({ local: pl[i], visitante: pv[i], tantos })), incidencias, firmas, validada: ok };
+    }
     function papel(d) {
-      const x = a.encuentros.find((y) => y.ronda === d.ronda && [y.local, y.visitante].includes(R.equipo)), mio = yo(), par = (al, eq) => (al ? al.map((p) => nombres(d, eq, p)) : MESAS.map(() => undefined));
-      const deLado = (nuestro, suyo) => (mio === 0 ? [nuestro, suyo] : [suyo, nuestro]), [pl, pv] = deLado(par(d.nuestra, R.equipo), par(d.suya, d.rival)), hora = (h) => raiz.TuMesa.instante(new Date(h).toISOString());
+      const mio = yo(), deLado = (nuestro, suyo) => (mio === 0 ? [nuestro, suyo] : [suyo, nuestro]), hora = (h) => raiz.TuMesa.instante(new Date(h).toISOString());
       const ultimo = d.mesas.filter((m) => m.envio && m.envio.estado !== 'descartado').sort((p, q) => q.envio.hora - p.envio.hora)[0], ra = d.rival_acta, ok = validada(d);
-      const firma = (rotulo, equipo, quien, h) => (h ? `Conforme, ${rotulo}: ${quien} (${equipo}), ${hora(h)}` : `${rotulo[0].toUpperCase() + rotulo.slice(1)} (${equipo}): ${ok ? 'resultado puesto por ' + LA_MESA : 'sin acta que coincida'}`);
-      const [cl, cv] = deLado([nombreEquipo(R.equipo), ultimo && d.quienes.get(ultimo.envio.quien), ultimo && ultimo.envio.hora], [nombreEquipo(d.rival), ra && d.quienes.get(ra.quien), ra && ra.hora]);
+      const firma = (quien, h) => (h ? { quien: `Conforme, ${quien || 'Capitán'} · ${hora(h)}`, nota: '' } : { quien: '', nota: ok ? 'Resultado puesto por ' + LA_MESA + '.' : 'Sin acta que coincida.' });
+      const firmas = deLado(firma(ultimo && d.quienes.get(ultimo.envio.quien), ultimo && ultimo.envio.hora), firma(ra && d.quienes.get(ra.quien), ra && ra.hora));
       const inc = deLado([nombreEquipo(R.equipo), ultimo && d.mesas[6].mio && d.mesas[6].mio.incidencias], [nombreEquipo(d.rival), d.rivalActa && d.rivalActa.incidencias]).filter(([, txt]) => txt);
-      const doc = { campeonato: a.torneo.nombre, linea: `Jornada ${x.jornada} · Ronda ${d.ronda}${x.fecha ? ' · ' + raiz.TuMesa.fechaLarga(x.fecha) : ''}`, local: cl[0], visitante: cv[0],
-        mesas: deAhora(d, { mesas: {} }).map((tantos, i) => ({ local: pl[i], visitante: pv[i], tantos })), incidencias: inc, conforme: [firma('por el equipo local', ...cl), firma('por el equipo visitante', ...cv)], validada: ok };
+      const tt = deAhora(d, { mesas: {} }), doc = documento(d, tt, inc, firmas, ok);
       const msg = el('p', { class: 'nota', role: 'status', id: 'papel-msg' });
       return el('section', { class: 'eq-papel' }, el('div', { class: 'eq-papel-botones' }, el('button', { type: 'button', class: 'boton', id: 'guardar-imagen', onclick: async (ev) => {
         const bt = ev.currentTarget; bt.disabled = true; msg.textContent = 'Preparando la imagen…';
         try { const r = await raiz.ActaPapel.guardar(doc, `acta-ronda-${d.ronda}.png`); msg.textContent = r === 'descargada' ? 'La imagen está en tus descargas.' : ''; } catch (e) { msg.textContent = 'No he podido hacer la imagen. Prueba a imprimirla.'; }
         bt.disabled = false;
-      } }, 'Guardar como imagen'), el('button', { type: 'button', class: 'boton sec', id: 'imprimir-acta', onclick: () => raiz.print() }, 'Imprimir o guardar en PDF'), enlace('volver', 'Volver', () => ir(null)), msg), raiz.ActaPapel.nodo(doc));
+      } }, 'Guardar como imagen'), el('button', { type: 'button', class: 'boton sec', id: 'imprimir-acta', onclick: () => raiz.print() }, 'Imprimir o guardar en PDF'), enlace('volver', 'Volver', () => ir(null)), msg, el('p', { class: 'eq-paso' }, marcador(tt))), raiz.ActaPapel.nodo(doc));
     }
     // Quién juega en cada mesa. Lo del rival llega cuando los dos la han entregado: antes no sale del intermediario.
     function juegan(d, n) {
