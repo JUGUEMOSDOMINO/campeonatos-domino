@@ -153,7 +153,7 @@
   }
   const decidida = (m) => m.como === 'aceptada' || m.como === 'escrita';
 
-  /* ---------- lo que se pega en la hoja R.n: tantos en E:F y licencias en J:M, un bloque de 12 filas por encuentro ---------- */
+  /* ---------- lo que se pega en el Excel: los tantos en E:F de la hoja R.n (un bloque de 12 filas por encuentro) y las alineaciones en la hoja A.n ---------- */
   const filaDe = (grupo) => 8 + 12 * (+grupo.slice(1) - 1);
   // Trozos seguidos de mesas decididas. Un hueco en blanco borraría lo que ya hay en el Excel, así que no se pega nunca.
   function pegarTantos(grupo, tantos) {
@@ -165,13 +165,14 @@
     });
     return r.map((x) => ({ celda: x.celda, desde: x.desde, hasta: x.hasta, texto: x.lineas.join('\r\n') }));
   }
-  function pegarLicencias(grupo, local, visitante) {
-    if (!local && !visitante) return null;
-    const par = (al, i) => (al ? (al[i] || ['', '']) : []);
-    return { celda: (local ? 'J' : 'L') + filaDe(grupo), texto: Array.from({ length: MESAS }, (_, i) => [...par(local, i), ...par(visitante, i)].join('\t')).join('\r\n') };
+  // La alineación de un equipo, para la hoja A.n: 14 filas siempre, «licencia ⇥ mesa», por mesas y en blanco las que falten. Cada equipo en su página de 39 filas, el local antes: J9, J48, J87…
+  function pegarAlineacion(grupo, lado, parejas) {
+    const pagina = 2 * +grupo.slice(1) - (lado === 'local' ? 1 : 0), filas = parejas.flatMap((p, i) => (p || []).map((l) => `${l}\t${i + 1}`));
+    while (filas.length < 2 * MESAS) filas.push('\t');
+    return { celda: 'J' + (9 + 39 * (pagina - 1)), texto: filas.join('\r\n') };
   }
 
   const API = { MESAS, META, AUSENCIA, MAX_INCIDENCIAS, resultado, leerResultado, gana, esAusencia, porTiempo, mesaDe, resumen, selloAsiento, selloPersona, selloMesa, incidencias, fila, abrirMesa,
-    largo, encuentrosDe, plantillas, entradas, fallosAlineacion, sobreAlineacion, abrirAlineacion, cruzar, decidida, pegarTantos, pegarLicencias };
+    largo, encuentrosDe, plantillas, entradas, fallosAlineacion, sobreAlineacion, abrirAlineacion, cruzar, decidida, pegarTantos, pegarAlineacion };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.Acta = API;
 })(typeof window !== 'undefined' ? window : globalThis);

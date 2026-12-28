@@ -21,6 +21,7 @@
     cambio: 'Lo que había enviado tu equipo ha cambiado desde otro móvil. Mira cómo está ahora.',
     cerrada: `La ronda está cerrada y no ha entrado. Habla con ${LA_MESA}.`,
     alineacionCerrada: `Las dos alineaciones están entregadas y ya no se pueden cambiar desde aquí. Si hay un error, díselo a ${LA_MESA}.`,
+    alineacionAceptada: `${LA_MESA[0].toUpperCase() + LA_MESA.slice(1)} ya ha aceptado vuestra alineación y no se puede cambiar desde aquí. Si hay un error, díselo.`,
     demasiados: `Esta mesa se ha cambiado demasiadas veces. Avisa a ${LA_MESA}.`,
   };
   const errorDe = (r) => (r.json && r.json.error) || '';
@@ -197,7 +198,8 @@
       if (r.status === 401) return pedirLicencia(T.noRegistrada);
       const e = errorDe(r), txt = { limite_diario: T.limite, jornada_cerrada: T.cerrada, jornada_no_abierta: T.cerrada, demasiados_cambios: T.demasiados, alineacion_cerrada: T.alineacionCerrada, no_envia: `En tu equipo envía otra persona. Si tienes que enviar tú, díselo a ${LA_MESA}.` }[e] || T.cambio;
       await leer(q.ronda); R.nombre = nombre;
-      nota = { txt, mal: true }; pintar();
+      const suya = e === 'alineacion_cerrada' && R.detalle && R.detalle.alineacion;
+      nota = { txt: suya && suya.de_la_mesa ? T.alineacionAceptada : txt, mal: true }; pintar();
     }
     function hecho(q) {
       const b = deRonda(q.ronda);
@@ -337,7 +339,7 @@
     const enlace = (id, txt, fn) => el('button', { type: 'button', class: 'enlace-chico', id, disabled: !!D.cola, onclick: fn }, txt);
     function avisoAlineaciones(d) {
       const suya = d.rival_alineada ? 'El otro equipo ya ha entregado su alineación. La verás cuando entregues la tuya.' : `Falta la alineación de ${nombreEquipo(d.rival)}.`;
-      return [d.alineacion ? null : el('p', { class: 'nota caja' }, 'Falta vuestra alineación. ', sePuedeAlinear(d) ? enlace('poner-alineacion', 'Ponerla', () => ir('alineacion')) : null),
+      return [d.alineacion ? d.alineacion.de_la_mesa ? el('p', { class: 'nota', id: 'alin-aceptada' }, `Vuestra alineación está aceptada por ${LA_MESA}.`) : null : el('p', { class: 'nota caja' }, 'Falta vuestra alineación. ', sePuedeAlinear(d) ? enlace('poner-alineacion', 'Ponerla', () => ir('alineacion')) : null),
         d.suya ? null : el('p', { class: 'nota' }, suya),
         d.alineacion && sePuedeAlinear(d) ? enlace('cambiar-alineacion', 'Cambiar nuestra alineación', () => ir('alineacion')) : null];
     }

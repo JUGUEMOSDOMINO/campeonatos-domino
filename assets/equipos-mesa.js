@@ -56,12 +56,11 @@
           filas.push({ ...f, asiento: suyo, tantos: c && c.tantos, incidencias: c ? c.incidencias : '' });
         }
         const web = MESAS.map((m) => { const y = x.mesas.find((z) => z.mesa === m); return y && y.ganador && A.resultado(y.tantos) ? y.tantos : null; });
-        const publicados = { local: x.mesas.some((y) => (y.local || []).length), visitante: x.mesas.some((y) => (y.visitante || []).length) };
-        lista.push({ ...x, publicados, filas, mesas: A.cruzar(filas), web });
+        lista.push({ ...x, filas, mesas: A.cruzar(filas), web });
       }
       // Las alineaciones de la ronda, abiertas: equipo → { parejas (null si el sobre no vale), version, hora, quien }
       const alin = new Map(), js = A.plantillas(a, jornadaDe(pedida));
-      for (const y of r.alineaciones) { const p = await A.abrirAlineacion(k, { t, ronda: pedida, equipo: y.equipo }, y.sobre); alin.set(y.equipo, { parejas: p, version: y.version, hora: y.hora, quien: y.quien, fallos: p ? A.fallosAlineacion(p, js.get(y.equipo) || []) : ['No se puede leer.'] }); }
+      for (const y of r.alineaciones) { const p = await A.abrirAlineacion(k, { t, ronda: pedida, equipo: y.equipo }, y.sobre); alin.set(y.equipo, { parejas: p, sobre: y.sobre, version: y.version, hora: y.hora, quien: y.quien, fallos: p ? A.fallosAlineacion(p, js.get(y.equipo) || []) : ['No se puede leer.'] }); }
       if (P !== yo || pedida !== n) return;
       ronda = { estado: r.estado, encuentros: lista, alineaciones: [...alin] };
     }
@@ -159,6 +158,21 @@
       const previa = alineacionDe(equipo);
       await cliente.escribirAlineacion(n, equipo, previa ? previa.version : 0, await A.sobreAlineacion(k, { t, ronda: n, equipo }, parejas));
       abierto = null; await leerRonda();
+    }
+    // Aceptar es guardar como de la Mesa la misma alineación que se está viendo (con su versión): así el equipo ya no la puede cambiar. Si la ha cambiado entretanto, no se acepta.
+    async function aceptarAlineacion(equipo, al) {
+      try { await cliente.escribirAlineacion(n, equipo, al.version, al.sobre); } catch (e) {
+        if (e.estado === 409 && e.error === 'cambiado') throw new Error(`${nombre.get(equipo)} ha cambiado su alineación mientras la mirabas. No se ha aceptado: mira la nueva.`);
+        throw e;
+      }
+      await leerRonda();
+    }
+    // La que vale para el Excel: aceptada (o escrita) por la Mesa y sin fallos
+    const aceptada = (al) => !!al && al.quien === null && !al.fallos.length;
+    function copiarAlineacion(x, equipo, id, donde) {
+      const c = A.pegarAlineacion(x.grupo, equipo === x.local ? 'local' : 'visitante', alineacionDe(equipo).parejas);
+      return [el('p', null, `Alineación de ${nombre.get(equipo)}: hoja A.${n}, celda `, el('span', { class: 'eqm-celda' }, c.celda), '. Pegar valores.'),
+        el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', id, disabled: ocupado, 'aria-label': `Copiar la alineación de ${nombre.get(equipo)}`, onclick: () => copiar(c.texto, `pégalo en la hoja A.${n}, celda ${c.celda}, con «Pegar valores».`, donde) }, 'Copiar'))];
     }
     async function anular(x, lado) {
       const equipo = nombre.get(lado === 'i' ? x.local : x.visitante), suyas = x.filas.filter((f) => f.asiento && f.lado === lado && f.estado !== 'descartado');
@@ -270,9 +284,11 @@
         const al = alineacionDe(id), abierta = mio && mio.equipo === id ? mio.que : null, js = delEquipo(id);
         const nombreDe = (l) => { const p = js.find((y) => y.lic === l); return p ? A.largo(p) : '(no está en la plantilla)'; };
         const abre = (que) => () => { abierto = { que, grupo: x.grupo, equipo: id, valores: MESAS.map((m) => [0, 1].map((i) => { const l = al && al.parejas && al.parejas[m - 1] && al.parejas[m - 1][i], s = l ? js.findIndex((y) => y.lic === l) : -1; return s < 0 ? '' : String(s); })) }; nota = null; pintar(); };
-        return el('div', { class: 'eqm-alin', id: `alin-${id}` }, el('p', { class: 'nota' }, `Alineación de ${nombre.get(id)}: `, !al ? 'falta. ' : `${al.quien ? 'entregada' : 'escrita por la Mesa'}, ${instante(new Date(al.hora).toISOString())}. `,
+        return el('div', { class: 'eqm-alin', id: `alin-${id}` }, el('p', { class: 'nota' }, `Alineación de ${nombre.get(id)}: `, !al ? 'falta. ' : `${al.quien ? 'entregada' : 'aceptada por la Mesa de Control Informático'}, ${instante(new Date(al.hora).toISOString())}. `,
           al && !abierta ? enlace('Ver', abre('ver'), 'ver-alin-' + id) : null, ' ', abierta === 'alinear' ? null : enlace(al ? 'Corregir' : 'Escribir', abre('alinear'), 'alinear-' + id)),
           al && al.fallos.length ? el('p', { class: 'malo' }, al.fallos.join(' ')) : null,
+          al && al.quien !== null && !al.fallos.length ? el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', id: 'aceptar-alin-' + id, disabled: ocupado, 'aria-label': 'Aceptar la alineación de ' + nombre.get(id), onclick: () => hacer(() => aceptarAlineacion(id, al), `Alineación de ${nombre.get(id)} aceptada: el equipo ya no la puede cambiar.`) }, 'Aceptar')) : null,
+          aceptada(al) ? copiarAlineacion(x, id, 'copiar-alin-' + id, 'ronda') : null,
           al && (abierta || al.fallos.length) ? el('p', { class: 'nota' }, 'Una alineación falsa o que no se puede leer no se anula: escribe la buena con «Corregir» y la sustituye. Antes, habla con los dos capitanes.') : null,
           abierta === 'ver' && al && al.parejas ? el('ol', { class: 'eqm-ver' }, al.parejas.map((p) => el('li', null, p ? p.map(nombreDe).join(' y ') : 'Sin pareja'))) : null,
           abierta === 'alinear' ? el('form', { id: 'eqm-alinear', novalidate: true, onsubmit: (ev) => { ev.preventDefault(); const v = abierto.valores; hacer(() => alinear(id, v), 'Alineación guardada.'); } },
@@ -319,8 +335,8 @@
     }
 
     /* ---------- Excel ---------- */
-    async function copiar(texto, que) {
-      try { await raiz.navigator.clipboard.writeText(texto); nota = { txt: `Copiado: ${que}`, donde: 'excel' }; } catch (e) { nota = { txt: 'Este navegador no me deja copiar.', mal: true, donde: 'excel' }; }
+    async function copiar(texto, que, donde = 'excel') {
+      try { await raiz.navigator.clipboard.writeText(texto); nota = { txt: `Copiado: ${que}`, donde }; } catch (e) { nota = { txt: 'Este navegador no me deja copiar.', mal: true, donde }; }
       pintar();
     }
     function pasoExcel() {
@@ -329,19 +345,18 @@
         // Lo que ya está en la web salió del Excel: manda, para no pisar una corrección hecha allí.
         const pega = suyos.map((s, i) => x.web[i] || s), choca = MESAS.filter((m) => suyos[m - 1] && x.web[m - 1] && String(suyos[m - 1]) !== String(x.web[m - 1]));
         const nuevas = suyos.filter((s, i) => s && !x.web[i]).length, trozos = nuevas ? A.pegarTantos(x.grupo, pega) : [];
-        // Los jugadores: solo si la web no los tiene ya, y solo alineaciones sin fallos. Las licencias van al portapapeles; en la pantalla no salen.
-        const deLado = (id, lado) => { const al = alineacionDe(id); return al && !al.fallos.length && !x.publicados[lado] ? al.parejas : null; };
-        const quienes = [['local', x.local], ['visitante', x.visitante]].filter(([lado, id]) => deLado(id, lado)), licencias = quienes.length ? A.pegarLicencias(x.grupo, deLado(x.local, 'local'), deLado(x.visitante, 'visitante')) : null;
-        if (!suyos.some(Boolean) && !licencias) return null;
+        // Las alineaciones aceptadas. Las licencias van al portapapeles; en la pantalla no salen.
+        const alineadas = forma() === 'actas' ? [x.local, x.visitante].filter((id) => aceptada(alineacionDe(id))) : [];
+        if (!suyos.some(Boolean) && !alineadas.length) return null;
         return el('li', { id: 'excel-' + x.grupo }, el('p', null, el('b', null, `${L} – ${V}`)),
           choca.length ? el('p', { class: 'malo' }, `La web tiene otro resultado en ${choca.length === 1 ? 'la mesa ' + choca[0] : 'las mesas ' + choca.join(', ')}. Se copia el de la web. Si está mal, corrígelo en el Excel.`) : null,
           trozos.map((z) => { const que = z.desde === z.hasta ? `la mesa ${z.desde}` : `las mesas ${z.desde} a ${z.hasta}`; return el('div', null, el('p', null, `Tantos de ${que}, en la celda `, el('span', { class: 'eqm-celda' }, z.celda)), el('div', { class: 'acciones' }, boton('Copiar los tantos', () => copiar(z.texto, `pégalo en la hoja R.${n}, celda ${z.celda}.`), { id: 'copiar-' + z.celda }))); }),
           [[0, V], [1, L]].map(([g, eq]) => (suyos.every((y) => y && y[g] === A.AUSENCIA && y[1 - g] === 0) ? el('p', { class: 'nota caja' }, `7 a 0 sin jugar. Si ${eq} no llegaba a 4 parejas, marca SÍ en su «no presentado», en la cabecera del encuentro.`) : null)),
-          licencias ? el('div', null, el('p', null, quienes.length === 2 ? 'Jugadores de los dos equipos, en la celda ' : `Jugadores de ${nombre.get(quienes[0][1])}, en la celda `, el('span', { class: 'eqm-celda' }, licencias.celda)), el('div', { class: 'acciones' }, boton('Copiar los jugadores', () => copiar(licencias.texto, `pégalo en la hoja R.${n}, celda ${licencias.celda}.`), { id: 'copiar-' + licencias.celda }))) : null,
+          alineadas.map((id) => el('div', null, copiarAlineacion(x, id, 'excel-alin-' + id, 'excel'))),
           nuevas || !suyos.some(Boolean) ? null : el('p', { class: 'nota' }, 'Los tantos ya están en la web.'),
           suyos.filter(Boolean).length < 7 && nuevas ? el('p', { class: 'nota' }, `Por aceptar: ${mesasDe(7 - suyos.filter(Boolean).length)}.`) : null);
       }).filter(Boolean);
-      return paso('eqm-excel', '5. Para el Excel', el('p', { class: 'nota' }, `Va a la hoja R.${n}. Copia, haz clic en la celda que se dice y pega solo los valores. De los tantos, aquí solo sale lo que has aceptado o escrito tú.`),
+      return paso('eqm-excel', '5. Para el Excel', el('p', { class: 'nota' }, `Los tantos van a la hoja R.${n}${forma() === 'actas' ? ` y cada alineación aceptada, a la hoja A.${n} (hace falta el Excel de equipos del 28/12 o posterior)` : ''}. Copia, haz clic en la celda que se dice y pega solo los valores. De los tantos, aquí solo sale lo que has aceptado o escrito tú.`),
         items.length ? el('ul', { class: 'eqm-excel' }, items) : el('p', null, 'Todavía no hay nada que copiar en esta ronda.'), aviso('excel'));
     }
 

@@ -204,18 +204,71 @@ const envian = (w, equipo) => w.db.crudo.prepare('SELECT COUNT(*) n FROM entrada
       const s = await panel(b, w), { pg } = s, n1 = (i) => A.largo(w.J.equipos[0].jugadores[i]), n2 = (i) => A.largo(w.J.equipos[1].jugadores[i]);
       assert.match(await texto(pg, '#alin-1'), /entregada/); assert.match(await texto(pg, '#alin-2'), /falta/);
       await pg.click('#ver-alin-1'); igual(await pg.$$eval('.eqm-ver li', (l) => l.map((x) => x.textContent)).then((l) => [l[0], l.length]), [`${n1(0)} y ${n1(1)}`, 7]); assert.match(await texto(pg, '#alin-1'), /no se anula: escribe la buena/); await s.mirar('ver alineación');
+      igual(await pg.locator('#copiar-alin-1, #excel-alin-1').count(), 0);                                          // sin aceptar no se copia
+      bien('la Mesa ve las alineaciones recibidas; sin aceptar no hay nada que copiar');
+
+      // Aceptar lo que se está viendo: si el equipo la cambia entretanto, no se acepta.
+      const lic = (e, i) => w.J.equipos[e].jugadores[i].lic;
+      await w.alinear(1, w.parejas(1, 2), { version: 1 }); await pg.click('#aceptar-alin-1'); await s.nota(/Peña Alerce ha cambiado su alineación mientras la mirabas\. No se ha aceptado/);
+      igual({ ...w.db.crudo.prepare('SELECT version, quien IS NULL AS mesa FROM alineaciones WHERE equipo = 1').get() }, { version: 2, mesa: 0 });
+      await pg.click('#aceptar-alin-1'); await s.nota(/Alineación de Peña Alerce aceptada/);
+      assert.match(await texto(pg, '#alin-1'), /aceptada por la Mesa de Control Informático/); igual(await pg.locator('#aceptar-alin-1').count(), 0);
+      igual(await A.abrirAlineacion(w.k, { t: T, ronda: 1, equipo: 1 }, (await w.ver(1)).detalle.alineacion.sobre), w.parejas(1, 2));        // la misma que envió
+      bien('«Aceptar» guarda como buena la que la Mesa está viendo; si el equipo la ha cambiado, avisa y no la acepta');
+
+      igual((await w.alinear(1, w.parejas(1), { version: 3 })).error, 'alineacion_cerrada');
+      const rival = (await w.ver(2)).detalle; igual([rival.rival_alineacion, rival.rival_alineada], [null, true]);                 // aceptar no enseña nada antes de tiempo
+      bien('aceptada, el equipo ya no la cambia; y el rival sigue sin verla mientras no entregue la suya');
+
       await pg.click('#alinear-2'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/al menos una pareja/);
       await pg.selectOption('#al-1-0', { label: n2(4) }); await pg.selectOption('#al-1-1', { label: n2(5) }); await pg.selectOption('#al-3-0', { label: n2(5) }); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/mesa 3 falta un jugador.*está en la mesa 1 y en la 3/);
-      await pg.selectOption('#al-3-0', { label: n2(0) }); await pg.selectOption('#al-3-1', { label: n2(1) }); await s.mirar('escribir alineación'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/Alineación guardada/); assert.match(await texto(pg, '#alin-2'), /escrita por la Mesa/);
-      bien('la Mesa ve las alineaciones y escribe la de un equipo que la mandó en papel; no deja repetir a nadie ni una pareja a medias');
-      const d = (await w.ver(1)).detalle; igual((await A.abrirAlineacion(w.k, { t: T, ronda: 1, equipo: 2 }, d.rival_alineacion.sobre)).map((x) => !!x), [true, false, true, false, false, false, false]);
+      await pg.selectOption('#al-3-0', { label: n2(0) }); await pg.selectOption('#al-3-1', { label: n2(1) });
+      for (const [m, a, c] of [[4, 2, 3], [5, 6, 7], [6, 8, 9]]) { await pg.selectOption(`#al-${m}-0`, { label: n2(a) }); await pg.selectOption(`#al-${m}-1`, { label: n2(c) }); }
+      await s.mirar('escribir alineación'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/Alineación guardada/); assert.match(await texto(pg, '#alin-2'), /aceptada por la Mesa de Control Informático/);
+      const d = (await w.ver(1)).detalle; igual((await A.abrirAlineacion(w.k, { t: T, ronda: 1, equipo: 2 }, d.rival_alineacion.sobre)).map((x) => !!x), [true, false, true, true, true, true, false]);
       igual((await w.alinear(2, w.parejas(2), { version: 1 })).error, 'alineacion_cerrada');
-      const lic = (e, i) => w.J.equipos[e].jugadores[i].lic;
-      await pg.click('#copiar-J8'); await s.nota(/celda J8/); const c = (await s.portapapeles()).split('\r\n'); igual([c.length, c[0], c[1]], [7, [lic(0, 0), lic(0, 1), lic(1, 4), lic(1, 5)].join('\t'), [lic(0, 2), lic(0, 3), '', ''].join('\t')]);
-      await s.mirar('Excel con jugadores');
-      bien('los jugadores se copian para el Excel; las licencias van al portapapeles y no salen en la pantalla');
-      await w.alinear(3, [[lic(0, 0), lic(0, 1)], ...Array(6).fill(null)]); await pg.click('#eqm-leer'); await pg.waitForSelector('#alin-3 .malo'); assert.match(await texto(pg, '#alin-3'), /no está en la plantilla/); igual(await pg.locator('#excel-E2').count(), 0);
-      bien('una alineación con alguien de otro equipo se señala y no se puede copiar');
+      bien('la Mesa escribe la de un equipo que la mandó en papel; no deja repetir a nadie ni una pareja a medias');
+
+      // Copiar para la hoja A.n: al lado de cada una y en «Para el Excel». 7 parejas el local (J9), 5 el visitante (J48).
+      assert.match(await texto(pg, '#alin-1'), /hoja A\.1, celda J9\. Pegar valores/); assert.match(await texto(pg, '#alin-2'), /hoja A\.1, celda J48\. Pegar valores/);
+      const hoja = async (boton, celda) => { await pg.click(boton); await s.nota(new RegExp(`hoja A\\.1, celda ${celda}, con «Pegar valores»`)); return (await s.portapapeles()).split('\r\n'); };
+      const siete7 = w.parejas(1, 2).flatMap((p, i) => p.map((l) => `${l}\t${i + 1}`));
+      igual(await hoja('#copiar-alin-1', 'J9'), siete7); igual(siete7.length, 14);
+      const cinco = [[4, 5], null, [0, 1], [2, 3], [6, 7], [8, 9]].flatMap((p, i) => (p ? p.map((j) => `${lic(1, j)}\t${i + 1}`) : [])).concat(Array(4).fill('\t'));
+      igual(await hoja('#copiar-alin-2', 'J48'), cinco);
+      assert.match(await texto(pg, '#eqm-excel'), /del 28\/12 o posterior/);
+      assert.match(await texto(pg, '#excel-E1'), /Alineación de Peña Alerce: hoja A\.1, celda J9\. Pegar valores[^]*Alineación de Peña Boj: hoja A\.1, celda J48\. Pegar valores/);
+      await pg.evaluate(() => navigator.clipboard.writeText('')); igual(await hoja('#excel-alin-1', 'J9'), siete7); igual(await hoja('#excel-alin-2', 'J48'), cinco);
+      igual(await pg.locator('text=Copiar los jugadores').count(), 0);
+      await s.mirar('Excel con alineaciones');
+      bien('cada alineación aceptada se copia para la hoja A.n, con su celda; las licencias van al portapapeles y no salen en la pantalla');
+      await w.alinear(3, [[lic(0, 0), lic(0, 1)], ...Array(6).fill(null)]); await pg.click('#eqm-leer'); await pg.waitForSelector('#alin-3 .malo'); assert.match(await texto(pg, '#alin-3'), /no está en la plantilla/);
+      igual(await pg.locator('#aceptar-alin-3, #copiar-alin-3, #excel-E2').count(), 0);
+      bien('una alineación con alguien de otro equipo se señala y no se puede aceptar ni copiar');
+      await s.ctx.close();
+    },
+    /* ---- aceptar con el móvil del equipo delante, y el quinto encuentro ---- */
+    async () => {
+      const w = await crear({ forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1));
+      const m = await abrir(b, w, `resultado.html?t=${T}`); await m.pg.fill('#licencia', w.J.equipos[0].jugadores[0].lic.slice(-4)); await m.pg.click('#form-licencia button');
+      await m.pg.click('#cambiar-alineacion'); await m.pg.waitForSelector('#hoja-alineacion');
+      const s = await panel(b, w), { pg } = s; await pg.click('#aceptar-alin-1'); await s.nota(/aceptada/);
+      await m.pg.selectOption('#mesa-de-0', ''); await m.pg.selectOption('#mesa-de-1', ''); await m.pg.click('#entregar'); await m.pg.click('#si-entregar');
+      await m.pg.waitForFunction(() => /ya ha aceptado vuestra alineación/.test(document.querySelector('#app').innerText));
+      assert.match(await texto(m.pg, '#app'), /aceptada por la Mesa de Control Informático/); igual(await m.pg.locator('#hoja-alineacion, #cambiar-alineacion').count(), 0);
+      igual(w.db.crudo.prepare('SELECT version FROM alineaciones WHERE equipo = 1').get().version, 2);
+      await m.mirar('aceptada, en el móvil'); await m.ctx.close(); await s.ctx.close();
+      bien('si la Mesa la acepta mientras el equipo la está cambiando, el cambio no entra y el móvil dice que está aceptada');
+    },
+    async () => {
+      const J = X.campeonato({ n: 10, jugadas: 0, sinJugar: 0 }), w = await crear({ J, forma: 'actas' }); await w.abrirRonda(1);
+      const x = A.encuentrosDe(J, 1)[4]; await w.alinear(x.local, w.parejas(x.local)); await w.alinear(x.visitante, w.parejas(x.visitante));
+      const s = await panel(b, w), { pg } = s;
+      for (const [id, celda] of [[x.local, 'J321'], [x.visitante, 'J360']]) {
+        await pg.click('#aceptar-alin-' + id); await s.nota(/aceptada/); await pg.click('#copiar-alin-' + id); await s.nota(new RegExp('celda ' + celda));
+        igual((await s.portapapeles()).split('\r\n'), w.parejas(id).flatMap((p, i) => p.map((l) => `${l}\t${i + 1}`)));
+      }
+      bien('en el quinto encuentro de la ronda, las celdas son J321 y J360');
       await s.ctx.close();
     },
     /* ---- otro cambia algo mientras se mira; suplantación; cerrar y reabrir ---- */

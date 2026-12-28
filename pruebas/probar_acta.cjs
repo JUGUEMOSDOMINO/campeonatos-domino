@@ -83,9 +83,13 @@ const T = 'equipos-inventado-2027', igual = assert.deepStrictEqual;
   igual(A.pegarTantos('E1', siete), [{ celda: 'E8', desde: 1, hasta: 7, texto: siete.map((t) => t.join('\t')).join('\r\n') }]);
   igual(A.pegarTantos('E4', siete.map((t, i) => (i === 2 ? null : t))).map((x) => [x.celda, x.desde, x.hasta]), [['E44', 1, 2], ['E47', 4, 7]]);
   igual(A.pegarTantos('E2', Array(7).fill(null)), []);
-  const ls = A.pegarLicencias('E2', buena, Array(7).fill(['a', 'b']));
-  igual([ls.celda, ls.texto.split('\r\n')[0], ls.texto.split('\r\n')[2]], ['J20', [js[0], js[1], 'a', 'b'].join('\t'), ['', '', 'a', 'b'].join('\t')]);
-  igual([A.pegarLicencias('E3', null, buena).celda, A.pegarLicencias('E3', null, buena).texto.split('\r\n')[2], A.pegarLicencias('E3', buena, null).celda, A.pegarLicencias('E3', null, null)], ['L32', '\t', 'J32', null]);
-  bien('pegar: E8/E20/E32/E44 y J o L; una mesa sin decidir parte el bloque y nunca va en blanco');
+  // La hoja A.n: 14 filas siempre, licencia ⇥ mesa, por mesas; el local y el visitante de cada encuentro, en su página de 39 filas.
+  const celdas = [1, 2, 3, 4, 5].flatMap((e) => ['local', 'visitante'].map((l) => A.pegarAlineacion('E' + e, l, buena).celda));
+  igual(celdas, ['J9', 'J48', 'J87', 'J126', 'J165', 'J204', 'J243', 'J282', 'J321', 'J360']);
+  const par = (m) => [`L${m}a`, `L${m}b`], filasDe = (parejas) => A.pegarAlineacion('E1', 'local', parejas).texto.split('\r\n');
+  igual(filasDe([1, 2, 3, 4, 5, 6, 7].map(par)), [1, 2, 3, 4, 5, 6, 7].flatMap((m) => [`L${m}a\t${m}`, `L${m}b\t${m}`]));
+  igual(filasDe([par(1), null, par(3), par(4), null, par(6), par(7)]), ['L1a\t1', 'L1b\t1', 'L3a\t3', 'L3b\t3', 'L4a\t4', 'L4b\t4', 'L6a\t6', 'L6b\t6', 'L7a\t7', 'L7b\t7', '\t', '\t', '\t', '\t']);
+  igual(filasDe(Array(7).fill(null)), Array(14).fill('\t'));
+  bien('pegar: los tantos en E8/E20/E32/E44 (una mesa sin decidir parte el bloque y nunca va en blanco) y cada alineación en J9, J48… J360, 14 filas con 7, 5 o ninguna pareja');
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 14).join('\n'), (e.stack || '').split('\n').find((l) => /probar_acta/.test(l))); process.exit(1); });
