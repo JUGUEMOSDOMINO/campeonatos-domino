@@ -193,7 +193,9 @@
     const partes = [sinTotal ? `${tp.jornada} ${t.jornada_actual}` : `${tp.jornada} ${t.jornada_actual} de ${t.n_jornadas}`, `${t.n_participantes} ${tp.unidades}`];
     if (t.estado === 'terminado' && t.ganador) partes.push(`ganó ${t.ganador.corto}`);
     const enviar = (t.estado === 'en_juego' || (t.tipo === 'equipos' && t.estado === 'proximo')) && TIPOS_CON_ENVIOS.includes(t.tipo);   // el botón va junto a la tarjeta, no dentro: un enlace dentro de otro no vale
-    const boton = () => el('a', { class: 'boton sec boton-enviar', href: url('resultado.html', { t: t.id }) }, 'Enviar resultado');
+    const boton = (texto = 'Enviar resultado', parte) => el('a', { class: 'boton sec boton-enviar', href: url('resultado.html', { t: t.id, parte }) }, texto);
+    // Equipos: la alineación y el resultado, cada uno con su botón (los dos abren resultado.html en su parte)
+    const botones = () => (t.tipo === 'equipos' ? el('div', { class: 'acciones' }, boton('Enviar alineación', 'alineacion'), boton('Enviar resultado', 'resultado')) : boton());
     const li = el('li', null, el('a', { class: 'tarjeta', href: url('torneo.html', { t: t.id }) },
       el('div', null,
         el('h3', null, t.nombre),
@@ -201,7 +203,7 @@
           el('span', { class: 'etiqueta ' + (t.estado === 'en_juego' ? 'vivo' : t.estado === 'terminado' ? 'fin' : '') }, ESTADOS[t.estado] || t.estado),
           tp.nombre + (t.temporada ? ' ' + t.temporada : '') + ' · ' + partes.join(' · ')))),
       enviar && t.tipo === 'sp' ? boton() : null);
-    if (enviar && t.tipo !== 'sp') hayEnvios(t.id).then((si) => { if (si) li.append(boton()); });   // parejas y equipos: el botón sale cuando la mesa abre los envíos de ese campeonato
+    if (enviar && t.tipo !== 'sp') hayEnvios(t.id).then((si) => { if (si) li.append(botones()); });   // parejas y equipos: el botón sale cuando la mesa abre los envíos de ese campeonato
     return li;
   }
   function tarjetaRanking(t) {
@@ -995,7 +997,8 @@ lista.after(bannerCal, btnLibro, libro);
       const envios = E.ver === 'resumen' && await hayEnvios(E.id);
       if (marca !== pintando) return;
       window.EquiposWeb.pintar(cont, { E, el, poner, url, irA, fechaLarga });
-      if (envios) cont.append(el('p', { class: 'enlace-envios-torneo' }, el('a', { class: 'boton sec', href: url('resultado.html', { t: E.id }) }, 'Enviar resultados de mi equipo')));
+      const boton = (texto, parte) => el('a', { class: 'boton sec', href: url('resultado.html', { t: E.id, parte }) }, texto);
+      if (envios) cont.append(el('p', { class: 'enlace-envios-torneo acciones' }, boton('Enviar alineación', 'alineacion'), boton('Enviar resultado', 'resultado')));
     }
     else if (E.ver === 'resumen') await pintarResumen(cont);
     else if (E.ver === 'clasificacion') await pintarClasificacion(cont);

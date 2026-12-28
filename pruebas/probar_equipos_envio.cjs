@@ -20,6 +20,8 @@ async function rellenar(pg, n, { g, p, t, c, d }) {
   if (t) { await pg.check('#t' + n); await pg.fill('#c' + n, String(c)); }
 }
 
+const poner2 = async (pg, n) => { await pg.check(`#g${n}n`); await pg.fill('#p' + n, String(10 * n)); };
+
 // Pasan esos segundos. A trozos y con una pausa de verdad en cada uno: las peticiones van fuera del reloj simulado y, de golpe, caducarían.
 const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(Math.min(s, 5) * 1000); await pg.waitForTimeout(40); } };
 
@@ -270,12 +272,57 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
     async () => {
       const w = await crear({ forma: 'mesas' });
       const s = await abrir(b, w, 'index.html'), { pg } = s;
-      igual(await (await pg.waitForSelector('a.boton-enviar')).getAttribute('href'), `resultado.html?t=${T}&d=datos%2F_prueba`);
-      await pg.goto(`${new URL(pg.url()).origin}/torneo.html?t=${T}&d=datos/_prueba`); await pg.click('.enlace-envios-torneo a'); await pg.waitForSelector('#licencia');
+      const botones = (sel) => pg.$$eval(sel, (l) => l.map((x) => [x.textContent, x.getAttribute('href')]));
+      const dos = [['Enviar alineación', `resultado.html?t=${T}&parte=alineacion&d=datos%2F_prueba`], ['Enviar resultado', `resultado.html?t=${T}&parte=resultado&d=datos%2F_prueba`]];
+      await pg.waitForSelector('a.boton-enviar'); igual(await botones('a.boton-enviar'), dos); await s.mirar('portada a 320 px');
+      await pg.goto(`${new URL(pg.url()).origin}/torneo.html?t=${T}&d=datos/_prueba`); await pg.waitForSelector('.enlace-envios-torneo a'); igual(await botones('.enlace-envios-torneo a'), dos); await s.mirar('resumen a 320 px');
+      await pg.click('.enlace-envios-torneo a >> nth=1'); await pg.waitForSelector('#licencia'); igual([await pg.textContent('.cab h1'), await pg.title()], ['Enviar resultado', 'Enviar resultado']);
       const sin = await crear({ forma: null }); sin.conEnvios = false;
       const s2 = await abrir(b, sin, `torneo.html?t=${T}`); await s2.pg.waitForSelector('#contenido > *:not(.vacio)'); igual(await s2.pg.locator('.enlace-envios-torneo').count(), 0);
-      bien('el botón sale en la portada y en la página del campeonato solo si los envíos están abiertos');
+      bien('en la portada y en el Resumen, «Enviar alineación» y «Enviar resultado», solo si los envíos están abiertos; cada uno abre la misma página en su parte');
       await s.ctx.close(); await s2.ctx.close();
+    },
+    /* ---- alineación y resultado, dos apartados ---- */
+    async () => {
+      const w = await crear({ forma: 'actas' }); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_ + '&parte=resultado'), { pg } = s;
+      const partes = () => pg.$$eval('.eq-parte', (l) => l.map((x) => `${x.querySelector('b').textContent}: ${x.querySelector('span').textContent}${x.getAttribute('aria-current') ? ' *' : ''}`));
+      const titulo = async () => [await pg.textContent('.cab h1'), await pg.title()], es = (t) => [t, t];
+      await pg.waitForSelector('#licencia'); await entrar(pg, 1); await pg.waitForSelector('#revisar');
+      igual(await partes(), ['Alineación: sin entregar', 'Resultado: sin enviar *']); igual(await titulo(), es('Enviar resultado'));
+      await pg.check('#g1n'); await pg.fill('#p1', '120');
+      await pg.click('#parte-alineacion'); await pg.waitForSelector('#hoja-alineacion');
+      igual(await partes(), ['Alineación: sin entregar *', 'Resultado: sin enviar']); igual(await titulo(), es('Enviar alineación'));
+      await pg.selectOption('#mesa-de-0', '1');
+      await pg.click('#parte-resultado'); igual(await pg.inputValue('#p1'), '120');
+      await pg.click('#parte-alineacion'); igual(await pg.inputValue('#mesa-de-0'), '1');
+      await pg.waitForTimeout(80); await pg.reload(); await pg.waitForSelector('#hoja-alineacion'); igual(await pg.inputValue('#mesa-de-0'), '1');   // al recargar, el mismo apartado
+      await s.mirar('dos apartados a 320 px');
+      bien('las dos partes siempre a la vista, con su estado; se pasa de una a otra sin perder lo escrito y el título dice en cuál se está');
+      await pg.selectOption('#mesa-de-1', '1'); await pg.click('#entregar'); await pg.click('#si-entregar'); await pg.waitForSelector('text=Alineación entregada.');
+      igual(await partes(), ['Alineación: entregada *', 'Resultado: sin enviar']); igual(await pg.locator('#hoja-alineacion').count(), 0);
+      assert.match(await texto(pg), /Puedes cambiarla hasta que/); assert.match(await texto(pg), /Alba Alcor Arce/);
+      await w.admin('PUT', '/j/1/alineacion', { equipo: 1, version: 1, sobre: (await w.ver(1)).detalle.alineacion.sobre });
+      await pg.reload(); await pg.waitForSelector('text=está aceptada por la Mesa de Control Informático'); igual(await partes(), ['Alineación: aceptada *', 'Resultado: sin enviar']); igual(await pg.locator('#cambiar-alineacion').count(), 0);
+      await s.mirar('alineación aceptada');
+      await pg.click('#ir-resultado'); await pg.waitForSelector('#revisar'); assert.match(await texto(pg, '#alin-aceptada'), /aceptada por la Mesa de Control Informático/);
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) await poner2(pg, n);
+      await pg.click('#revisar'); await pg.click('#enviar-acta'); await pg.waitForSelector('text=Falta el acta de Peña Boj.'); igual(await partes(), ['Alineación: aceptada', 'Resultado: enviado *']);
+      await w.enviar(2, Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((m) => [m, [350, 10 * m]]))); await pg.reload(); await pg.waitForSelector('text=Encuentro validado.'); igual(await partes(), ['Alineación: aceptada', 'Resultado: validado *']);
+      bien('el estado pasa de sin entregar a entregada y aceptada, y de sin enviar a enviado y validado');
+      await s.ctx.close();
+    },
+    /* ---- «por mesas»: la alineación no va por la web ---- */
+    async () => {
+      const w = await crear({ forma: 'mesas' }); await w.abrirRonda(1);
+      const s = await abrir(b, w, URL_ + '&parte=alineacion'), { pg } = s;
+      await pg.waitForSelector('#licencia'); igual(await pg.textContent('.cab h1'), 'Enviar alineación'); await entrar(pg, 1);
+      await pg.waitForSelector('#ir-resultado');
+      assert.match(await texto(pg), /En este campeonato la alineación no se entrega por la web\. Dásela en la sala a la Mesa de Control Informático, en la hoja de alineaciones\./);
+      igual(await pg.locator('#hoja-alineacion, #entregar').count(), 0); await s.mirar('por mesas, alineación');
+      await pg.click('#ir-resultado'); await pg.waitForSelector('#abrir-1'); igual(await pg.textContent('.cab h1'), 'Enviar resultado');
+      bien('«por mesas»: quien entra a la alineación lee que no va por la web y qué hacer, y pasa a los resultados');
+      await s.ctx.close();
     },
     /* ---- sin envíos abiertos ---- */
     async () => {

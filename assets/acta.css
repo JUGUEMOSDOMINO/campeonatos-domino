@@ -41,6 +41,13 @@
 .eq-par b, .eq-par span { display: block; }
 .eq-parejas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 10px; min-width: 0; }
 .eq-paso { font-weight: 700; font-size: 1.1rem; margin: 0 0 4px; }
+/* Los dos apartados, siempre a la vista: alineación y resultado, con su estado. */
+.eq-partes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 560px; margin: 0 0 12px; }
+.eq-parte { min-width: 0; min-height: 56px; padding: 6px; border: 2px solid var(--tinta); border-radius: 8px; background: transparent; color: var(--tinta); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.eq-parte b, .eq-parte span { display: block; }
+.eq-parte span { font-size: .85rem; }
+.eq-parte[aria-current] { background: var(--tinta); color: var(--papel); }
+
 /* La hoja de alineaciones, como la de papel: número, jugador, licencia y mesa. En el móvil la licencia va debajo del nombre. */
 .eq-hoja-datos { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0 0 10px; }
 .eq-hoja-datos dt { color: var(--tinta2); }
