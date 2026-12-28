@@ -46,7 +46,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     bien('sin tokens: los dos campos están en el apartado 1 y el aviso rojo (color rojo, sin style) va debajo de ambos');
     // el del intermediario: validación, guardado y que no se llama a nada
     const texto = await pg.textContent('#token-env-estado');
-    assert(/intermediario/i.test(texto) && /envios\.html|paso 9/.test(texto) && /ningún chat ni correo/.test(texto), texto);
+    assert(/intermediario/i.test(texto) && /envios\.html|paso 7/.test(texto) && /ningún chat ni correo/.test(texto), texto);
     await pg.fill('#token-env', 'con espacios y cosas raras'); await pg.click('#token-env-guardar');
     assert(/no tiene la forma/.test(await pg.textContent('#token-env-estado')), 'avisa de un token que no vale');
     assert.strictEqual(await ls(pg, 'tumesa.tokenenv'), null);

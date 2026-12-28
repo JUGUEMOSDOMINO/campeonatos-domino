@@ -85,6 +85,12 @@ const poner = (api, docs) => {
     await pg.close();
     return { hs, cards };
   };
+  // Ni un código de persona ni la palabra «código» en la revisión de nombres.
+  const sinCodigos = async (pg, cuando) => {
+    const t = await pg.textContent('#paso-nombres');
+    assert(!/c[óo]digo/i.test(t), `${cuando}: sale «código»: ${t.match(/.{0,80}c[óo]digo.{0,80}/i)}`);
+    assert(!/[0-9A-Z]{3}-[0-9A-Z]{3}-[0-9A-Z]{3}/.test(t), `${cuando}: sale algo con forma de código`);
+  };
   const nombresDe = (api) => NM.leer(api.repos.prog.get(RUTA).texto.toString()).datos;
   const personasDe = (api) => P.leer(api.json('web', 'datos/personas.json')).datos;
 
@@ -97,7 +103,7 @@ const poner = (api, docs) => {
   bien(`antes de revisar, Matilde sale en ${nAntes} tarjetas distintas (${antes.hs.join(' · ')})`);
   await abrir(pg);
   assert.strictEqual(await pg.locator('#paso-nombres h2').textContent(), '6. Nombres y jugadores');
-  assert.deepStrictEqual(await pg.$$eval('section.paso h2', (l) => l.map((x) => x.textContent).slice(0, 6)), ['1. Conexión', '2. Contraseña de la web', '3. Campeonatos', '4. Subir archivo', '5. Archivos para descargar', '6. Nombres y jugadores']);
+  assert.deepStrictEqual(await pg.$$eval('section.paso:not([hidden]) h2', (l) => l.map((x) => x.textContent).slice(0, 6)), ['1. Conexión', '2. Contraseña de la web', '3. Campeonatos', '4. Subir archivo', '5. Archivos para descargar', '6. Nombres y jugadores']);
   await revisar(pg);
   let t = await pg.textContent('#revision-nombres');
   assert(/He mirado 2 campeonatos y el ranking de la web: 8 jugadores/.test(t), t.slice(0, 400));
@@ -131,9 +137,11 @@ const poner = (api, docs) => {
   await pg.setViewportSize({ width: 1000, height: 1100 });
   await pg.click('#revision-nombres button:text-is("Confirmar las 2 propuestas: la misma persona")');
   assert(/Contestado: es la misma persona/.test(await pg.locator('.dudas-nf[data-nombre="rosa gil"]').textContent()));
-  assert(/Se da código a/.test(await pg.textContent('#rev-plan')), await pg.textContent('#rev-plan'));
+  assert(/Se guardan?|Se crea/.test(await pg.textContent('#rev-plan')), await pg.textContent('#rev-plan'));
+  await sinCodigos(pg, 'revisar');
   await pg.click('#rev-aplicar');
-  await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(pg);
+  await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados. La web")', { timeout: 60000 }); await sinEspera(pg);
+  await sinCodigos(pg, 'revisión guardada');
   const d1 = nombresDe(api), pj = personasDe(api);
   const cM = NM.codigoDeJ(d1, 'J0001');
   assert(P.esCodigo(cM));
@@ -172,7 +180,7 @@ const poner = (api, docs) => {
   assert(/Todos los jugadores están identificados/.test(t), t);
   assert(/No hay (nombres|formas) nuev[oa]s/.test(await pg.textContent('#rev-plan')), await pg.textContent('#rev-plan'));
   await pg.click('#rev-aplicar');
-  await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(pg);
+  await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados. La web")', { timeout: 60000 }); await sinEspera(pg);
   assert.deepStrictEqual([api.putsProg.length, api.puts.length], [putsAntes, webAntes], 'repetir la revisión no escribe nada: ni archivo de nombres, ni personas.json, ni ranking');
   assert.deepStrictEqual(nombresDe(api), d1); assert.deepStrictEqual(personasDe(api), pj);
   bien('repetir la revisión no pregunta nada ni escribe nada: los códigos son los mismos');
@@ -186,7 +194,7 @@ const poner = (api, docs) => {
   assert.deepStrictEqual(await pg.locator('#revision-nombres .dudas-nf').evaluateAll((l) => l.map((x) => x.dataset.nombre)), ['pepe gil'], 'el «Pepe Gil» del campeonato nuevo: ¿es el de antes? Se pregunta (y «Rosa Gil», ya contestada, no)');
   await pg.click('#revision-nombres button:text-is("Confirmar la propuesta: la misma persona")');
   await pg.click('#rev-aplicar');
-  await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(pg);
+  await pg.waitForSelector('#nombres-registro:has-text("Nombres guardados. La web")', { timeout: 60000 }); await sinEspera(pg);
   const d2 = nombresDe(api), pj2 = personasDe(api), tC = pj2.torneos['torneo-c-2026-12-05'];
   assert.deepStrictEqual([tC['1'][0], tC['2'][0], tC['2'][1]], [cM, pj.torneos['torneo-a-2026-10-10']['1'][1], NM.codigoDeJ(d2, 'J0003')]);
   assert(P.esCodigo(tC['1'][1]) && ![cM, tC['2'][0], tC['2'][1]].includes(tC['1'][1]), 'Tomás recibe un código nuevo');
@@ -203,13 +211,13 @@ const poner = (api, docs) => {
   await e3.pg.click('#rev-aplicar');
   await e3.pg.waitForSelector('#nombres-reintento button:text-is("Reintentar")', { timeout: 60000 }); await sinEspera(e3.pg);
   const reg = await e3.pg.textContent('#nombres-registro');
-  assert(/✖/.test(reg) && /Quedó hecho: Guardar los nombres y los códigos en programas-domino/.test(reg) && /Falta: Actualizar los códigos de personas \(personas\.json\); Dar códigos al ranking/.test(reg), reg);
+  assert(/✖/.test(reg) && /Quedó hecho: Guardar los nombres en programas-domino/.test(reg) && /Falta: Poner al día las personas de la web \(personas\.json\); Poner al día el ranking/.test(reg), reg);
   const dMedio = nombresDe(e3.api);
   assert(!e3.api.repos.web.has('datos/personas.json'), 'personas.json aún no existe');
   assert.strictEqual(e3.api.json('web', `datos/${RK.torneo.id}/actual.json`).version, '1.4', 'el ranking tampoco ha cambiado');
   e3.api.fallar = null;
   await e3.pg.click('#nombres-reintento button:text-is("Reintentar")');
-  await e3.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(e3.pg);
+  await e3.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados. La web")', { timeout: 60000 }); await sinEspera(e3.pg);
   assert.deepStrictEqual(nombresDe(e3.api), dMedio, 'reintentar no cambia el archivo de nombres: ningún código se repite ni se renueva');
   const pjR = personasDe(e3.api), cod = (j) => NM.codigoDeJ(dMedio, j);
   assert.strictEqual(pjR.torneos['torneo-a-2026-10-10']['1'][0], cod('J0001'));
@@ -229,7 +237,7 @@ const poner = (api, docs) => {
   await e5.pg.click('.dudas-nf[data-nombre="rosa gil"] button:text-is("Es la misma persona")');
   assert(/Contestado: son personas distintas/.test(await e5.pg.locator('.dudas-nf[data-nombre="pepe gil"]').textContent()));
   await e5.pg.click('#rev-aplicar');
-  await e5.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(e5.pg);
+  await e5.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados. La web")', { timeout: 60000 }); await sinEspera(e5.pg);
   const pj5 = personasDe(e5.api), tA5 = pj5.torneos['torneo-a-2026-10-10'], tB5 = pj5.torneos['torneo-b-2026-11-21'];
   assert.notStrictEqual(tA5['1'][1], tB5['1'][1], 'los dos «Pepe Gil» siguen siendo dos personas, cada una con su código');
   assert.strictEqual(tA5['2'][1], tB5['2'][1], 'y «Rosa Gil» es una sola');
@@ -240,7 +248,7 @@ const poner = (api, docs) => {
   await revisar(e5.pg);
   assert.strictEqual(await e5.pg.locator('#revision-nombres .pend, #revision-nombres .dudas-nf').count(), 0, 'lo contestado no se vuelve a preguntar');
   await e5.pg.click('#rev-aplicar');
-  await e5.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(e5.pg);
+  await e5.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados. La web")', { timeout: 60000 }); await sinEspera(e5.pg);
   assert.deepStrictEqual([e5.api.putsProg.length, e5.api.puts.length], puts5, 'repetir no escribe nada');
   assert.deepStrictEqual(e5.errores, []);
   bien('«Son personas distintas»: cada «Pepe Gil» conserva su código, «Rosa Gil» se une, y al volver a revisar no se pregunta nada');
@@ -258,7 +266,7 @@ const poner = (api, docs) => {
     return null;
   };
   await e6.pg.click('#rev-aplicar');
-  await e6.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados y códigos repartidos")', { timeout: 60000 }); await sinEspera(e6.pg);
+  await e6.pg.waitForSelector('#nombres-registro:has-text("Nombres guardados. La web")', { timeout: 60000 }); await sinEspera(e6.pg);
   const rk6 = e6.api.json('web', rutaRk);
   assert.strictEqual(cambiado, 1, 'la prueba cambió el ranking en medio');
   assert.strictEqual(rk6.torneo.nombre, 'Ranking cambiado por otra mesa', 'lo que escribió la otra mesa sigue ahí: el panel releyó y volvió a calcular, no escribió lo viejo');

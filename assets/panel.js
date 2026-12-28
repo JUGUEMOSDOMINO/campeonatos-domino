@@ -1,5 +1,5 @@
 /* Panel de envíos de los jugadores (envios.html), para la mesa de control. Habla SOLO con el intermediario de resultados (assets/buzon.js, en la dirección de <meta name="intermediario">: la CSP no deja otra)
-   y lee lo publicado en la web con la función `leer` de web.js (ya descifrada con la clave de la web). No escribe nada en la web ni en GitHub: K_env la crea publicar.html (paso 9).
+   y lee lo publicado en la web con la función `leer` de web.js (ya descifrada con la clave de la web). No escribe nada en la web ni en GitHub: K_env la crea publicar.html (paso 7).
    El token del intermediario lo guarda publicar.html (Conexión); aquí solo se lee, y se borra si el Worker lo rechaza (401) o si la persona pulsa «Quitar».
 
    LAS ENTRADAS DE LOS JUGADORES: el jugador entra con las 4 últimas cifras de su licencia. Aquí se registran (botón «Registrar licencias»): sale de la hoja WEB ya publicada y al intermediario solo llega la clave
@@ -14,7 +14,7 @@
     sinToken: 'Falta el token del intermediario. Pégalo en publicar.html (paso 1, Conexión) y vuelve a esta página.',
     tokenOk: 'Hay un token del intermediario guardado en este navegador. Se comprueba al elegir el campeonato.',
     funciona: 'La conexión con el intermediario funciona.',
-    sinAbrir: 'Los envíos de este campeonato todavía no están abiertos. Ábrelos en publicar.html (paso 9).',
+    sinAbrir: 'Los envíos de este campeonato todavía no están abiertos. Ábrelos en publicar.html (paso 7).',
     sinSp: 'No hay ningún campeonato de Super-Prestigio publicado. Solo ellos reciben envíos desde el móvil.',
     sinPersonas: 'Sin código de persona: identifícalo en el paso 6 de la mesa de control',
     sinLicencia: 'Sin licencia en los datos: no puede enviar (envía su compañero o la otra pareja)',

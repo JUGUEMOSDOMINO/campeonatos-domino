@@ -197,7 +197,7 @@ ok('cuenta los nombres nuevos, y no cuenta como nuevos los que ya estaban en otr
     { op: 'fijar', cod: 'J0001', n: 'Matilde', a: 'Ruiz' }];                                  // ya no hace nada
   const c = N.resumenCambios(antes, N.aplicar(antes, ops));
   assert.deepStrictEqual([c.nuevos, c.registros, c.fijados], [3, 1, undefined]);
-  assert.deepStrictEqual(N.textoPlan(c, null), ['Se guardan 3 nombres nuevos.', 'Se anota el campeonato de 1 nombre que ya estaba.', 'Se da código a 2 personas.']);
+  assert.deepStrictEqual(N.textoPlan(c, null), ['Se guardan 3 nombres nuevos.', 'Se anota el campeonato de 1 nombre que ya estaba.']);
   assert.deepStrictEqual(N.textoPlan(N.resumenCambios(antes, antes), null), ['No hay nombres nuevos que guardar.']);
   assert.deepStrictEqual(N.textoPlan({ nuevos: 1, registros: 0, fijados: 0 }, null), ['Se guarda 1 nombre nuevo.']);
 });

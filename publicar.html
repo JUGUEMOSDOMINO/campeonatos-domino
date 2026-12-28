@@ -30,7 +30,7 @@
 <script src="assets/detector.js?v=20261214c" defer></script>
 <script src="assets/libro.js?v=20261214c" defer></script>
 <script src="assets/leerpdf.js?v=20261128c" defer></script>
-<script src="assets/nombres.js?v=20261222a" defer></script>
+<script src="assets/nombres.js?v=20261228a" defer></script>
 <script src="assets/partidas.js?v=20261128c" defer></script>
 <script src="assets/palabras.js?v=20261128c" defer></script>
 <script src="assets/cifra.js?v=20261205h" defer></script>
@@ -39,7 +39,7 @@
 <script src="assets/web.js?v=20261225a" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
 <script src="assets/archivos.js?v=20261223d" defer></script>
-<script src="assets/publicar.js?v=20261224a" defer></script>
+<script src="assets/publicar.js?v=20261228a" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -100,6 +100,22 @@
     <div id="lectura" aria-live="polite"></div>
   </section>
 
+  <section class="paso" id="paso-revision" aria-labelledby="t-rev" hidden>
+    <h2 id="t-rev">4.1 Destino y revisión</h2>
+    <fieldset class="destino" id="destino"></fieldset>
+    <div id="revision"></div>
+  </section>
+
+  <section class="paso" id="paso-publicar" aria-labelledby="t-pub" hidden>
+    <h2 id="t-pub">4.2 Confirmar</h2>
+    <div id="copia"></div>
+    <div id="nombres-plan" aria-live="polite"></div>
+    <div class="acciones"><button class="boton" id="publicar" type="button" disabled>Publicar en la web</button><button class="boton sec" id="guardar-solo" type="button" hidden>Guardar solo el archivo</button><button class="boton sec" id="cancelar" type="button">Cancelar</button><span id="pub-nota" class="nota sin-margen"></span></div>
+    <pre class="registro" id="registro" hidden></pre>
+    <div class="acciones" id="reintento" hidden></div>
+    <p class="nota sep-10" id="resultado" hidden></p>
+  </section>
+
   <section class="paso" id="paso-archivos" aria-labelledby="t-archivos">
     <details class="categoria plegable" id="plegar-archivos">
       <summary><h2 class="cat-nombre" id="t-archivos">5. Archivos para descargar</h2><span class="cat-n"></span></summary>
@@ -113,12 +129,12 @@
   <section class="paso" id="paso-nombres" aria-labelledby="t-nombres">
     <details class="categoria plegable" id="plegar-nombres">
       <summary><h2 class="cat-nombre" id="t-nombres">6. Nombres y jugadores</h2></summary>
-      <p class="nota">Cada persona tiene un código. Aquí buscas a una persona para ver su código, cambiar cómo sale su nombre en cada campeonato o en el ranking, unirla con otra o separarla.</p>
-      <div class="acciones sin-margen"><input type="text" id="persona-buscar" aria-label="Buscar a una persona" placeholder="Nombre, licencia o código" autocomplete="off"><button class="boton" id="persona-buscar-boton" type="button">Buscar</button></div>
+      <p class="nota">Aquí buscas a una persona para cambiar cómo sale su nombre en cada campeonato o en el ranking, unirla con otra o separarla.</p>
+      <div class="acciones sin-margen"><input type="text" id="persona-buscar" aria-label="Buscar a una persona" placeholder="Nombre o licencia" autocomplete="off"><button class="boton" id="persona-buscar-boton" type="button">Buscar</button></div>
       <div id="persona-lista" class="sep-10" aria-live="polite"></div>
       <div id="persona-ficha" class="sep-10"></div>
       <h3 class="subtitulo">Revisar todo lo publicado</h3>
-      <p class="nota">Mira los campeonatos que ya están en la web y da su código a cada jugador. Sirve la primera vez, o si hay jugadores sin identificar.</p>
+      <p class="nota">Mira los campeonatos que ya están en la web e identifica a cada jugador. Sirve la primera vez, o si hay jugadores sin identificar.</p>
       <div class="acciones sin-margen"><button class="boton sec" id="revisar-publicados" type="button">Revisar nombres de los campeonatos publicados</button></div>
       <div id="revision-nombres" class="sep-10" aria-live="polite"></div>
       <pre class="registro" id="nombres-registro" hidden></pre>
@@ -126,25 +142,9 @@
     </details>
   </section>
 
-  <section class="paso" id="paso-revision" aria-labelledby="t-rev" hidden>
-    <h2 id="t-rev">7. Destino y revisión</h2>
-    <fieldset class="destino" id="destino"></fieldset>
-    <div id="revision"></div>
-  </section>
-
-  <section class="paso" id="paso-publicar" aria-labelledby="t-pub" hidden>
-    <h2 id="t-pub">8. Confirmar</h2>
-    <div id="copia"></div>
-    <div id="nombres-plan" aria-live="polite"></div>
-    <div class="acciones"><button class="boton" id="publicar" type="button" disabled>Publicar en la web</button><button class="boton sec" id="guardar-solo" type="button" hidden>Guardar solo el archivo</button><button class="boton sec" id="cancelar" type="button">Cancelar</button><span id="pub-nota" class="nota sin-margen"></span></div>
-    <pre class="registro" id="registro" hidden></pre>
-    <div class="acciones" id="reintento" hidden></div>
-    <p class="nota sep-10" id="resultado" hidden></p>
-  </section>
-
   <section class="paso" id="paso-envios" aria-labelledby="t-envios">
     <details class="categoria plegable" id="plegar-envios">
-      <summary><h2 class="cat-nombre" id="t-envios">9. Envíos de los jugadores</h2></summary>
+      <summary><h2 class="cat-nombre" id="t-envios">7. Envíos de los jugadores</h2></summary>
       <p class="nota">Para los campeonatos de Super-Prestigio, los de parejas en juego y el de equipos. Abrir los envíos crea, una sola vez, la clave que protege lo que mandan los jugadores. Después, el panel de envíos reparte los códigos y revisa lo que llega. Cerrar o reabrir los envíos de un campeonato se hace allí (apartado 6), porque esta página no habla con el intermediario.</p>
       <div id="envios-caja"></div>
     </details>
