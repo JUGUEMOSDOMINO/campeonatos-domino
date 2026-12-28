@@ -117,7 +117,8 @@
     parejas.forEach((p, i) => {
       if (p === null) return;
       const de = Array.isArray(p) ? p.filter(Boolean) : [];
-      if (de.length !== 2) r.push(`En la mesa ${i + 1} falta un jugador. Pon dos, o deja la mesa sin pareja.`);
+      if (de.length > 2) r.push(`En la mesa ${i + 1} hay ${de.length} jugadores. Solo pueden ser dos.`);
+      else if (de.length < 2) r.push(`En la mesa ${i + 1} falta un jugador. Pon dos, o deja la mesa sin pareja.`);
       for (const l of de) {
         if (!nombre.has(l)) r.push(`En la mesa ${i + 1} hay alguien que no está en la plantilla.`);
         else if (vistos.has(l)) r.push(vistos.get(l) === i + 1 ? `${nombre.get(l)} está dos veces en la mesa ${i + 1}.` : `${nombre.get(l)} está en la mesa ${vistos.get(l)} y en la ${i + 1}.`);

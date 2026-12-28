@@ -41,14 +41,30 @@
 .eq-par b, .eq-par span { display: block; }
 .eq-parejas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 10px; min-width: 0; }
 .eq-paso { font-weight: 700; font-size: 1.1rem; margin: 0 0 4px; }
-.eq-mesas > .ahora > .eq-num { background: var(--tinta); color: var(--papel); align-self: start; padding: 8px 0; border-radius: 6px; border: 0; }
-.eq-plantilla { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
-.eq-mesas .eq-plantilla .boton { width: 100%; margin: 0; min-height: 48px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 10px; text-align: left; padding: 8px 12px; overflow-wrap: anywhere; }
-.eq-plantilla .boton small { font-weight: 400; }
-.eq-plantilla .puesto { background: var(--fondo); border-style: dashed; }
-.eq-plantilla .boton[aria-pressed="true"] { background: var(--tinta); color: var(--papel); border-style: solid; }
+/* La hoja de alineaciones, como la de papel: número, jugador, licencia y mesa. En el móvil la licencia va debajo del nombre. */
+.eq-hoja-datos { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0 0 10px; }
+.eq-hoja-datos dt { color: var(--tinta2); }
+.eq-hoja-datos dd { margin: 0; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+/* Cuántos hay en cada mesa: se queda arriba al bajar por la plantilla. */
+.eq-cuentas { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; list-style: none; margin: 0 0 6px; padding: 6px 0; background: var(--papel); border-bottom: 2px solid var(--tinta); }
+.eq-cuentas li { border: 2px solid var(--linea); border-radius: 6px; text-align: center; font-size: .8rem; padding: 2px 0; }
+.eq-cuentas b { display: block; font-size: 1.2rem; line-height: 1.2; }
+.eq-cuentas .bien { background: var(--tinta); border-color: var(--tinta); color: var(--papel); }
+.eq-cuentas .mal { border-color: var(--marca); color: var(--marca); border-style: dashed; }
+.eq-hoja { list-style: none; margin: 0 0 10px; padding: 0; }
+.eq-hoja-cab, .eq-hoja li { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) 4.2rem; grid-template-areas: 'num nombre mesa' 'num lic mesa'; align-items: center; gap: 0 8px; padding: 6px 0; border-bottom: 1px solid var(--linea); }
+.eq-hoja-cab { font-size: .72rem; font-weight: 700; text-transform: uppercase; color: var(--tinta2); }
+.h-num { grid-area: num; text-align: center; font-weight: 800; }
+.h-nombre { grid-area: nombre; min-width: 0; overflow-wrap: anywhere; }
+.h-lic { grid-area: lic; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; color: var(--tinta2); font-variant-numeric: tabular-nums; }
+.h-mesa { grid-area: mesa; }
+.eq-hoja select { width: 100%; min-height: 48px; font: inherit; font-size: 1.2rem; font-weight: 700; padding: 4px; border: 2px solid var(--tinta); border-radius: 8px; background: var(--fondo); color: var(--tinta); }
+.eq-confirmar { border: 2px solid var(--tinta); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; }
+.eq-confirmar p { font-weight: 700; }
+@media (min-width: 560px) {
+  .eq-hoja-cab, .eq-hoja li { grid-template-columns: 1.8rem minmax(0, 1fr) 6rem 4.5rem; grid-template-areas: 'num nombre lic mesa'; }
+}
 #igual-que { width: 100%; margin: 0 0 12px; }
-.eq-elegir p { margin: 0 0 6px; font-weight: 700; }
 
 /* El acta: rellenarla */
 .eq-mesas > li > div { min-width: 0; }
