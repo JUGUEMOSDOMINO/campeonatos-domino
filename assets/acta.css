@@ -195,6 +195,11 @@
 .eqm-dos { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 6px 0; }
 .eqm-dos .campo-panel { padding: 8px; min-width: 0; }
 .eqm-dos .eqm-cab { font-size: .85rem; font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+/* Una alineación que se escribe: un jugador por renglón, que la licencia y el nombre son largos. */
+.eqm-par { grid-template-columns: 1.8rem minmax(0, 1fr); }
+.eqm-par select { width: 100%; margin: 0 0 4px; }
+.eqm-elegido { display: block; margin: 0 0 6px; font-size: .9rem; overflow-wrap: anywhere; }
+@media (min-width: 560px) { .eqm-elegido { display: none; } }
 .eqm-excel { list-style: none; margin: 0; padding: 0; }
 .eqm-excel > li { padding: 10px 0; border-top: 1px solid var(--linea); overflow-wrap: anywhere; }
 .eqm-excel p { margin: 0 0 4px; }

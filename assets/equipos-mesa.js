@@ -1,6 +1,6 @@
 /* Los apartados del campeonato por equipos en el panel de envíos (envios.html): cómo se envía y quién, la ronda y sus encuentros, lo que se pega en el Excel y el cierre.
    Lo abre panel.js con el suceso «panel-equipos» y habla solo por su cliente (buzon.js). No se fía del intermediario: abre cada sobre, comprueba su marca y su asiento y cruza las dos actas aquí
-   (acta.js). Nada llega al Excel sin que la Mesa lo acepte o lo escriba, y nada se publica desde aquí. Las licencias solo se enseñan en «quién envía». */
+   (acta.js). Nada llega al Excel sin que la Mesa lo acepte o lo escriba, y nada se publica desde aquí. Las licencias solo se enseñan en «quién envía» y en las alineaciones (al verlas y al escribirlas). */
 (function (raiz) {
   'use strict';
   if (!raiz.document) return;
@@ -282,7 +282,7 @@
       if (forma() !== 'actas') return null;
       return [x.local, x.visitante].map((id) => {
         const al = alineacionDe(id), abierta = mio && mio.equipo === id ? mio.que : null, js = delEquipo(id);
-        const nombreDe = (l) => { const p = js.find((y) => y.lic === l); return p ? A.largo(p) : '(no está en la plantilla)'; };
+        const nombreDe = (l) => { const p = js.find((y) => y.lic === l); return p ? ficha(p) : '(no está en la plantilla)'; };
         const abre = (que) => () => { abierto = { que, grupo: x.grupo, equipo: id, valores: MESAS.map((m) => [0, 1].map((i) => { const l = al && al.parejas && al.parejas[m - 1] && al.parejas[m - 1][i], s = l ? js.findIndex((y) => y.lic === l) : -1; return s < 0 ? '' : String(s); })) }; nota = null; pintar(); };
         return el('div', { class: 'eqm-alin', id: `alin-${id}` }, el('p', { class: 'nota' }, `Alineación de ${nombre.get(id)}: `, !al ? 'falta. ' : `${al.quien ? 'entregada' : 'aceptada por la Mesa de Control Informático'}, ${instante(new Date(al.hora).toISOString())}. `,
           al && !abierta ? enlace('Ver', abre('ver'), 'ver-alin-' + id) : null, ' ', abierta === 'alinear' ? null : enlace(al ? 'Corregir' : 'Escribir', abre('alinear'), 'alinear-' + id)),
@@ -292,10 +292,17 @@
           al && (abierta || al.fallos.length) ? el('p', { class: 'nota' }, 'Una alineación falsa o que no se puede leer no se anula: escribe la buena con «Corregir» y la sustituye. Antes, habla con los dos capitanes.') : null,
           abierta === 'ver' && al && al.parejas ? el('ol', { class: 'eqm-ver' }, al.parejas.map((p) => el('li', null, p ? p.map(nombreDe).join(' y ') : 'Sin pareja'))) : null,
           abierta === 'alinear' ? el('form', { id: 'eqm-alinear', novalidate: true, onsubmit: (ev) => { ev.preventDefault(); const v = abierto.valores; hacer(() => alinear(id, v), 'Alineación guardada.'); } },
-            MESAS.map((m) => el('div', { class: 'eqm-dos' }, el('span', { class: 'eqm-num' }, String(m)), [0, 1].map((i) => el('select', { class: 'campo-panel', id: `al-${m}-${i}`, 'aria-label': `Mesa ${m}, jugador ${i + 1}`, disabled: ocupado, onchange: (ev) => { mio.valores[m - 1][i] = ev.target.value; } }, el('option', { value: '' }, '—'), js.map((p, j) => el('option', { value: String(j), selected: mio.valores[m - 1][i] === String(j) }, A.largo(p))))))),
+            MESAS.map((m) => el('div', { class: 'eqm-dos eqm-par' }, el('span', { class: 'eqm-num' }, String(m)), el('div', null, [0, 1].map((i) => elector(m, i, mio.valores[m - 1], js))))),
             el('p', { class: 'nota' }, 'Si no hay pareja, deja la mesa en blanco. Lo que guardes aquí ya no lo cambia el capitán.'),
             el('div', { class: 'acciones' }, el('button', { type: 'submit', class: 'boton', disabled: ocupado }, 'Guardar la alineación'), boton('Dejarlo', () => { abierto = null; nota = null; pintar(); }))) : null);
       });
+    }
+    // Un jugador de una mesa. El desplegable cerrado recorta un nombre largo: en el móvil, el elegido va entero debajo.
+    function elector(m, i, valores, js) {
+      const entero = () => (valores[i] === '' ? '' : ficha(js[+valores[i]]));
+      const debajo = el('span', { class: 'eqm-elegido', id: `al-${m}-${i}-elegido` }, entero());
+      return [el('select', { class: 'campo-panel', id: `al-${m}-${i}`, 'aria-label': `Mesa ${m}, jugador ${i + 1}`, disabled: ocupado, onchange: (ev) => { valores[i] = ev.target.value; debajo.textContent = entero(); } },
+        el('option', { value: '' }, '—'), js.map((p, j) => el('option', { value: String(j), selected: valores[i] === String(j) }, ficha(p)))), debajo];
     }
     const guion = (tt) => (tt ? tt.join(' – ') : '');
     function encuentro(x) {
