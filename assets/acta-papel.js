@@ -1,35 +1,45 @@
-/* El acta del encuentro para ver, guardar como imagen e imprimir (o guardar en PDF), con el mismo orden que la de papel. Sin red y sin licencias: solo nombres.
-   doc: { campeonato, linea, local, visitante, mesas: [{ local: [nombres] | null | undefined, visitante, tantos }], incidencias: [[equipo, texto]], conforme: [texto, texto], validada }
-        en local y visitante: null, «sin pareja»; sin dato, se deja en blanco. */
+/* El acta del encuentro, con la forma de la de papel: para revisarla antes de enviar, verla, guardarla como imagen e imprimirla (o guardar en PDF). Sin red y sin licencias: solo nombres.
+   doc: { campeonato, ronda, jornada, local, visitante, lugar, fecha, mesas: [{ local: [nombres] | null | undefined, visitante, tantos }], incidencias: [[equipo, texto]],
+          firmas: [{ quien, nota }, { quien, nota }] (local y visitante), validada }
+        en local y visitante de una mesa: null, «sin pareja»; sin dato, las casillas en blanco. P. G., P. P., T. F. y T. C. son siempre las del equipo local. */
 (function (raiz) {
   'use strict';
   const { el } = raiz.TuMesa || {}, A = raiz.Acta;
-  const TITULO = 'ACTA DEL ENCUENTRO', SELLO = { si: 'VALIDADA', no: 'SIN VALIDAR' };
-  const pareja = (p) => (p === null ? ['(sin pareja)'] : p || []);
+  const TITULO = 'ACTA DEL ENCUENTRO', SELLO = { si: 'VALIDADA', no: 'SIN VALIDAR' }, CAPITAN = ['Capitán Equipo Local', 'Capitán Equipo Visitante'];
+  // Sin partir «P. G.» y las demás en dos líneas
+  const CIFRAS = ['P.\u00a0G.', 'P.\u00a0P.', 'T.\u00a0F.', 'T.\u00a0C.'];
+  const pareja = (p) => (p === null ? ['(sin pareja)', ''] : p || ['', '']);
+  const como = (t) => (!t ? '' : A.esAusencia(t) ? 'sin pareja' : A.porTiempo(t) ? 'por tiempo' : '');
+  const cifras = (t) => (t ? [A.gana(t) === 0 ? 1 : 0, A.gana(t) === 1 ? 1 : 0, t[0], t[1]] : ['', '', '', '']);
   function totales(doc) {
     const r = A.resumen(doc.mesas.map((m) => m.tantos));
-    return { r, filas: [0, 1].map((i) => [i ? doc.visitante : doc.local, r.partidas[i], r.partidas[1 - i], r.tantos[i], r.tantos[1 - i], r.completa ? (r.ganador === i ? '1' : '0') : '']) , ganador: r.completa ? (r.ganador ? doc.visitante : doc.local) : '' };
+    return { suma: r.mesas ? [r.partidas[0], r.partidas[1], r.tantos[0], r.tantos[1]] : ['', '', '', ''], ganador: r.completa ? (r.ganador ? doc.visitante : doc.local) : '' };
   }
-  const CAB = ['Equipo', 'Ganadas', 'Perdidas', 'Tantos a favor', 'En contra', 'Puntos'];
+  const cuando = (doc) => [doc.lugar && `En ${doc.lugar}`, doc.fecha && `a ${doc.fecha}`].filter(Boolean).join(', ');
+  const nota = (doc) => `P. G., P. P., T. F. y T. C. son del equipo local, ${doc.local}.`;
 
   function nodo(doc) {
-    const { filas, ganador } = totales(doc), g = (m, i) => (m.tantos ? (A.gana(m.tantos) === i ? '1' : '0') : '');
-    const gente = (p) => el('td', { class: 'ap-gente' }, pareja(p).map((x) => el('span', null, x)));
-    const cifra = (m, i) => el('td', { class: 'ap-tantos' + (g(m, i) === '1' ? ' gana' : '') }, m.tantos ? String(m.tantos[i]) : '');
+    const { suma, ganador } = totales(doc), equipo = [['Local', doc.local], ['Visitante', doc.visitante]];
+    // data-l: en el móvil la tabla se reordena y cada casilla dice de quién es
+    const casillas = (p, de) => pareja(p).map((x) => el('td', { class: 'ap-jug ap-' + de.toLowerCase(), 'data-l': de }, x));
+    const numeros = (v) => v.map((x, i) => el('td', { class: 'ap-n', 'data-l': CIFRAS[i] }, String(x)));
     return el('article', { class: 'acta-papel', id: 'acta-papel', 'aria-label': 'Acta del encuentro' },
-      el('p', { class: 'ap-camp' }, doc.campeonato), el('h2', null, TITULO), el('p', { class: 'ap-linea' }, doc.linea),
+      el('p', { class: 'ap-camp' }, doc.campeonato), el('h2', null, TITULO), el('p', { class: 'ap-linea' }, `Ronda ${doc.ronda} · JORNADA ${doc.jornada}`),
       el('p', { class: 'ap-sello' + (doc.validada ? ' si' : '') }, doc.validada ? SELLO.si : SELLO.no),
-      el('table', { class: 'ap-mesas' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Mesa'), el('th', { scope: 'col' }, el('small', null, 'Local'), doc.local), el('th', { scope: 'col', class: 'ap-gana' }, 'Gana'), el('th', { scope: 'col', colspan: '2' }, 'Tantos'), el('th', { scope: 'col', class: 'ap-gana' }, 'Gana'), el('th', { scope: 'col' }, el('small', null, 'Visitante'), doc.visitante))),
-        el('tbody', null, doc.mesas.map((m, i) => el('tr', null, el('th', { scope: 'row' }, String(i + 1)), gente(m.local), el('td', { class: 'ap-gana' }, g(m, 0)), cifra(m, 0), cifra(m, 1), el('td', { class: 'ap-gana' }, g(m, 1)), gente(m.visitante))))),
-      el('table', { class: 'ap-totales' }, el('thead', null, el('tr', null, CAB.map((c) => el('th', { scope: 'col' }, c)))), el('tbody', null, filas.map((f) => el('tr', null, f.map((x, i) => (i ? el('td', null, String(x)) : el('th', { scope: 'row' }, x))))))),
-      el('p', { class: 'ap-ganador' }, 'Equipo ganador: ', el('b', null, ganador)),
-      el('p', null, el('b', null, 'Incidencias: '), doc.incidencias.length ? null : 'ninguna.'), doc.incidencias.map(([q, txt]) => el('p', { class: 'ap-inc' }, el('b', null, q + ': '), txt)),
-      el('div', { class: 'ap-firmas' }, doc.conforme.map((x) => el('p', null, x))));
+      el('table', { class: 'ap-mesas' },
+        el('thead', null, el('tr', null, el('th', { scope: 'col', class: 'ap-num' }, 'MESAS'), equipo.map(([de, n]) => el('th', { scope: 'colgroup', colspan: '2', class: 'ap-eq' }, `EQUIPO ${de.toUpperCase()}`, el('span', null, n))), CIFRAS.map((c, i) => el('th', { scope: 'col', class: i < 2 ? 'ap-g' : 'ap-t' }, c)))),
+        el('tbody', null, doc.mesas.map((m, i) => el('tr', null, el('th', { scope: 'row' }, `${i + 1}ª`, como(m.tantos) ? el('small', null, como(m.tantos)) : null), casillas(m.local, 'Local'), casillas(m.visitante, 'Visitante'), numeros(cifras(m.tantos))))),
+        el('tfoot', null, el('tr', null, el('th', { scope: 'row', colspan: '5' }, 'TOTALES'), numeros(suma)))),
+      el('p', { class: 'ap-nota' }, nota(doc)),
+      el('p', { class: 'ap-ganador' }, el('span', null, 'EQUIPO GANADOR '), el('b', null, ganador)),
+      el('p', { class: 'ap-rotulo' }, 'INCIDENCIAS'), el('div', { class: 'ap-renglones' }, doc.incidencias.map(([q, txt]) => el('p', null, el('b', null, q + ': '), txt))),
+      el('p', { class: 'ap-lugar' }, cuando(doc)),
+      el('div', { class: 'ap-firmas' }, doc.firmas.map((f, i) => el('div', null, el('p', null, el('b', null, CAPITAN[i])), el('p', null, equipo[i][1]), el('p', { class: 'ap-fdo' }, 'Fdo.: ', f.quien), f.nota ? el('p', null, f.nota) : null))));
   }
 
-  // La misma acta en un lienzo A4 (1240 × 1754), con el alto que haga falta. Los textos largos parten en varias líneas.
+  // La misma acta en un A4 (1240 × 1754). Los textos largos parten en varias líneas y, si aun así no cabe en la hoja, se encoge entera.
   async function imagen(doc) {
-    const W = 1240, M = 60, F = 'Inter, "Helvetica Neue", Arial, sans-serif', lienzo = raiz.document.createElement('canvas'), c = lienzo.getContext('2d');
+    const W = 1240, H = 1754, M = 60, F = 'Inter, "Helvetica Neue", Arial, sans-serif', nuevo = () => raiz.document.createElement('canvas'), lienzo = nuevo(), c = lienzo.getContext('2d');
     if (raiz.document.fonts) await Promise.all(['400 20px Inter', '700 20px Inter'].map((f) => raiz.document.fonts.load(f).catch(() => {})));
     const letra = (n, gorda) => { c.font = `${gorda ? 700 : 400} ${n}px ${F}`; };
     const partir = (txt, ancho) => {
@@ -43,7 +53,15 @@
     function dibuja() {
       c.fillStyle = '#fff'; c.fillRect(0, 0, W, lienzo.height); c.fillStyle = c.strokeStyle = '#111'; c.lineWidth = 2; c.textBaseline = 'middle';
       let y = M;
-      const texto = (txt, n, gorda, centro, x = M, ancho = W - 2 * M) => { letra(n, gorda); c.textAlign = centro ? 'center' : 'left'; for (const l of partir(txt, ancho)) { c.fillText(l, centro ? x + ancho / 2 : x, y + n * 0.65); y += n * 1.3; } };
+      const texto = (txt, n, gorda, centro, x = M, ancho = W - 2 * M, raya = false) => {
+        letra(n, gorda); c.textAlign = centro ? 'center' : 'left';
+        for (const l of partir(txt, ancho)) {
+          const en = centro ? x + ancho / 2 : x, largo = c.measureText(l).width;
+          c.fillText(l, en, y + n * 0.65);
+          if (raya) c.fillRect(centro ? en - largo / 2 : en, y + n * 1.2, largo, 2);
+          y += n * 1.3;
+        }
+      };
       // Una fila de casillas: [ancho, líneas o texto, { gorda, centro, fondo, n }]. El alto, el de la casilla más llena.
       const fila = (celdas, min) => {
         const h = celdas.map(([w, t, o]) => { letra(o.n, o.gorda); return (Array.isArray(t) ? t : [t]).flatMap((x) => partir(x, w - 16)); }), alto = Math.max(min, ...h.map((l, i) => l.length * celdas[i][2].n * 1.3 + 14));
@@ -55,25 +73,38 @@
         });
         y += alto;
       };
-      texto(doc.campeonato, 34, true, true); texto(TITULO, 28, true, true); texto(doc.linea, 24, false, true); y += 8;
-      texto(doc.validada ? SELLO.si : SELLO.no, 26, true, true); y += 16;
-      const K = { n: 20, gorda: true, centro: true, fondo: '#e6e9eb' }, N = { n: 22 }, D = { n: 30, gorda: true, centro: true }, w = [80, 350, 80, 100, 100, 80, 330], g = (m, i) => (m.tantos ? (A.gana(m.tantos) === i ? '1' : '0') : '');
-      fila([[w[0], 'MESA', K], [w[1], ['LOCAL', doc.local], K], [w[2], 'GANA', K], [w[3], 'TANTOS LOCAL', K], [w[4], 'TANTOS VISIT.', K], [w[5], 'GANA', K], [w[6], ['VISITANTE', doc.visitante], K]], 50);
-      doc.mesas.forEach((m, i) => fila([[w[0], String(i + 1), D], [w[1], pareja(m.local), N], [w[2], g(m, 0), D], [w[3], m.tantos ? String(m.tantos[0]) : '', D], [w[4], m.tantos ? String(m.tantos[1]) : '', D], [w[5], g(m, 1), D], [w[6], pareja(m.visitante), N]], 78));
-      y += 24;
-      const { filas, ganador } = totales(doc), t = [370, 150, 150, 160, 160, 130];
-      fila(CAB.map((x, i) => [t[i], x.toUpperCase(), K]), 44); filas.forEach((f) => fila(f.map((x, i) => [t[i], String(x), i ? { ...D, n: 26 } : { n: 24, gorda: true }]), 52));
-      y += 24; texto('EQUIPO GANADOR: ' + ganador, 28, true); y += 16;
-      texto('Incidencias:' + (doc.incidencias.length ? '' : ' ninguna.'), 24, true); for (const [q, x] of doc.incidencias) { texto(`${q}: ${x}`, 22); y += 6; }
-      y += 30;
+      texto(doc.campeonato, 34, true, true, M, W - 2 * M, true); y += 6; texto(TITULO, 30, true, true); texto(`Ronda ${doc.ronda} · JORNADA ${doc.jornada}`, 24, false, true); y += 8;
+      texto(doc.validada ? SELLO.si : SELLO.no, 24, true, true); y += 14;
+      const K = { n: 18, gorda: true, centro: true, fondo: '#e6e9eb' }, N = { n: 20 }, D = { n: 28, gorda: true, centro: true }, MESA = { n: 20, gorda: true, centro: true };
+      const mesa = 96, jug = 180, anchos = [64, 64, 88, 88], { suma, ganador } = totales(doc), numeros = (v, o) => v.map((x, i) => [anchos[i], String(x), o]);
+      fila([[mesa, 'MESAS', K], [2 * jug, ['EQUIPO LOCAL', doc.local], K], [2 * jug, ['EQUIPO VISITANTE', doc.visitante], K], ...numeros(CIFRAS, K)], 56);
+      doc.mesas.forEach((m, i) => fila([[mesa, [`${i + 1}ª`, como(m.tantos)].filter(Boolean), MESA], ...[...pareja(m.local), ...pareja(m.visitante)].map((x) => [jug, x, N]), ...numeros(cifras(m.tantos), D)], 80));
+      fila([[mesa + 4 * jug, 'TOTALES', { n: 24, gorda: true, fondo: '#e6e9eb' }], ...numeros(suma, D)], 56);
+      y += 8; texto(nota(doc), 18); y += 16;
+      fila([[W - 2 * M, 'EQUIPO GANADOR: ' + ganador, { n: 30, gorda: true, centro: true }]], 70);
+      y += 24; texto('INCIDENCIAS', 24, true);
+      // Los renglones: lo escrito encima de la raya y, como en papel, los que sobren en blanco (tres, al menos).
+      letra(22); const escritas = doc.incidencias.flatMap(([q, x]) => partir(`${q}: ${x}`, W - 2 * M));
+      for (let i = 0; i < Math.max(3, escritas.length); i++) { letra(22); c.textAlign = 'left'; if (escritas[i]) c.fillText(escritas[i], M, y + 20); c.fillRect(M, y + 36, W - 2 * M, 1); y += 38; }
+      y += 30; texto(cuando(doc), 24); y += 24;
       const arriba = y, medio = (W - 2 * M - 40) / 2; let fin = y;
-      doc.conforme.forEach((x, i) => { y = arriba; texto(x, 22, false, false, M + i * (medio + 40), medio); fin = Math.max(fin, y); });
+      doc.firmas.forEach((f, i) => {
+        y = arriba; const x = M + i * (medio + 40), t = (txt, n, gorda) => texto(txt, n, gorda, false, x, medio);
+        t(CAPITAN[i], 24, true); t(i ? doc.visitante : doc.local, 22); y += 18; t('Fdo.: ' + f.quien, 22); if (f.nota) t(f.nota, 22);
+        fin = Math.max(fin, y);
+      });
       return fin + M;
     }
     lienzo.width = W; lienzo.height = 10;
-    lienzo.height = Math.max(1754, Math.ceil(dibuja()));      // primero se mide y luego se dibuja (cambiar el alto borra el lienzo)
-    dibuja();
-    return new Promise((si, no) => lienzo.toBlob((b) => (b ? si(b) : no(new Error('sin imagen'))), 'image/png'));
+    const alto = Math.ceil(dibuja());                            // primero se mide y luego se dibuja (cambiar el alto borra el lienzo)
+    lienzo.height = Math.max(H, alto); dibuja();
+    let hoja = lienzo;
+    if (alto > H) {
+      hoja = nuevo(); hoja.width = W; hoja.height = H;
+      const x = hoja.getContext('2d'), f = H / alto;
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(lienzo, (W - W * f) / 2, 0, W * f, alto * f);
+    }
+    return new Promise((si, no) => hoja.toBlob((b) => (b ? si(b) : no(new Error('sin imagen'))), 'image/png'));
   }
   // En el móvil, el menú de compartir (de ahí se guarda en Fotos o se manda); si no lo hay, se descarga.
   async function guardar(doc, nombre) {
