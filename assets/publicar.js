@@ -60,7 +60,7 @@
     const caja = $('#token-env-estado');
     if (M.tokenEnv.obtener()) {
       poner(caja,
-        el('p', null, 'Hay un token del intermediario guardado en este navegador. Se comprueba en «Envíos de los jugadores» (paso 9).'),
+        el('p', null, 'Hay un token del intermediario guardado en este navegador. Se comprueba en «Envíos de los jugadores» (paso 7).'),
         msg ? el('p', { class: 'nota' + (malo ? ' caja' : '') }, msg) : null,
         el('div', { class: 'acciones' }, el('button', { type: 'button', id: 'token-env-quitar', class: 'boton sec', onclick: () => { M.tokenEnv.borrar(); pintarTokenEnv(); } }, 'Quitar el token del intermediario')));
       return;
@@ -75,7 +75,7 @@
       pintarTokenEnv(guardado ? 'Token guardado en este navegador.' : 'El navegador no deja guardar el token (¿ventana privada?). Se usará solo hasta que cierres esta pestaña.', !guardado);
     });
     poner(caja,
-      el('p', null, 'Para recibir los resultados de los jugadores del Súper Prestigio hace falta, además, el token del intermediario (el servicio de resultados). Aquí solo se guarda: se comprueba en la página «Envíos de los jugadores» (paso 9, envios.html). No lo escribas en ningún chat ni correo.'),
+      el('p', null, 'Para recibir los resultados de los jugadores del Súper Prestigio hace falta, además, el token del intermediario (el servicio de resultados). Aquí solo se guarda: se comprueba en la página «Envíos de los jugadores» (paso 7, envios.html). No lo escribas en ningún chat ni correo.'),
       campo, el('div', { class: 'acciones' }, boton), nota);
   }
 
@@ -180,7 +180,7 @@
     titular('web', null); titular('borr', null);
     $('#restos').hidden = true; pintarEnvios();
   }
-  /* Paso 9: abrir los envíos de un campeonato de Super-Prestigio, de parejas o por equipos (crea datos/<id>/envios.json con la K_env, una sola vez: assets/mesa.js, abrirEnvios). */
+  /* Paso 7: abrir los envíos de un campeonato de Super-Prestigio, de parejas o por equipos (crea datos/<id>/envios.json con la K_env, una sola vez: assets/mesa.js, abrirEnvios). */
   const YA_ABIERTOS = 'Los envíos de este campeonato ya están abiertos. No hace falta abrirlos otra vez: la clave no cambia. Para cerrarlos o reabrirlos, usa el apartado 6 del panel de envíos.';
   const ESTADO_ENVIOS = { creado: 'Envíos abiertos. Ya puedes abrir cada jornada o partida en el panel de envíos.', existente: YA_ABIERTOS, adoptado: 'Otra mesa de control los abrió a la vez: uso los suyos. No he cambiado nada.' };
   const SIN_SABER_ENVIOS = 'No sé si los envíos de este campeonato ya están abiertos, así que no dejo abrirlos. Comprueba el token (paso 1) y la conexión, y vuelve a elegir el campeonato.';
@@ -1185,7 +1185,7 @@
     if (E.dest === 'web' && !enWeb(id)) E.avisosTorneo.push({ cod: 'M02', gravedad: 'avisa', msg: 'Este campeonato todavía no está en la web: se publica ahora y lo ve todo el mundo.' });
   }
 
-  /* ---------- paso 4: destino y revisión ---------- */
+  /* ---------- paso 4.1: destino y revisión ---------- */
   function pintarDestino() {
     const sinBorr = !E.acceso.borr || !E.acceso.borr.ok;
     const opcion = (valor, rotulo, ayuda, desactivada) => {
@@ -1331,7 +1331,7 @@
     if (!ok) boton.disabled = !M.token.obtener();
   }
 
-  /* ---------- paso 5: guardar ---------- */
+  /* ---------- paso 4.2: guardar ---------- */
   // js: las partidas marcadas, de menor a mayor. Cada una escribe su archivo; actual.json e indice.json se escriben una vez, al final.
   function planExcel(clave, js, esReciente) {
     const id = js[0].torneo.id, nn = (j) => String(j.jornada.numero).padStart(2, '0');
@@ -1644,7 +1644,7 @@
   }
 
   /* ---------- los nombres de los jugadores (assets/nombres.js) ---------- */
-  // El archivo de nombres vive en programas-domino (privado) y nunca va a la web. Se lee al reconocer el archivo, el plan lo cuenta en el paso 7 y se guarda al confirmar, con todo lo demás.
+  // El archivo de nombres vive en programas-domino (privado) y nunca va a la web. Se lee al reconocer el archivo, el plan lo cuenta en el paso 4.2 y se guarda al confirmar, con todo lo demás.
   // Lo que el árbitro escribe a mano se pinta siempre como texto (el() usa nodos de texto) y nunca se evalúa.
   const isoDe = (f) => (/^\d{4}-\d{2}-\d{2}/.test(String(f == null ? '' : f)) ? String(f).slice(0, 10) : '');
   const nombreCompleto = (n, a, a2) => [n, a, a2].filter(Boolean).join(' ');
@@ -1781,7 +1781,7 @@
   }
   const nombresEscritosMal = () => { const n = E.nom; return !!n && Object.values(n.elegidos).some((e) => (e.otro ? !escritoValido(e) : false)); };
 
-  // El plan del paso 7: qué se guarda en el archivo de nombres. { texto, guardar, ops }.
+  // El plan del paso 4.2: qué se guarda en el archivo de nombres. { texto, guardar, ops }.
   function planNombres() {
     const n = E.nom;
     if (!n || (E.modo === 'resumen' && E.rs && (E.rs.final === false || E.rs.incompleto))) return null;      // en juego o incompleto: no se guardan nombres
@@ -1966,7 +1966,7 @@
     const plan = NM.textoPlan(c, R.ops0.length ? NM.contar(NM.aplicar(NM.vacio(), R.ops0)) : null, 'formas');
     const dudas = NM.dudasNoFederados(NM.aplicar(R.base, opsDeRevision(false)));
     if (Object.keys(R.mismos).length) plan.push('Se guarda lo que has contestado de los nombres sin licencia repetidos.');
-    const aplicarBtn = el('button', { type: 'button', class: 'boton', id: 'rev-aplicar', onclick: () => aplicarRevision() }, 'Guardar los nombres y dar códigos');
+    const aplicarBtn = el('button', { type: 'button', class: 'boton', id: 'rev-aplicar', onclick: () => aplicarRevision() }, 'Guardar los nombres');
     poner(caja, el('p', { class: 'nota', id: 'rev-resumen' }, resumen.join(' ')),
       sin ? [el('p', { class: 'nota sin-margen' }, 'Los que dejes sin identificar no se tocan: puedes volver a revisar cuando quieras.'), pendientesUI({ pendientes: r.pendientes }, CTX_REVISION)] : null,
       dudas.length ? dudasNfUI(dudas) : null,
@@ -1977,12 +1977,12 @@
     const ops = opsDeRevision(), boton = $('#rev-aplicar');
     boton.disabled = true;
     const pasos = [
-      { txt: 'Guardar los nombres y los códigos en programas-domino (privado)', fn: async () => {
+      { txt: 'Guardar los nombres en programas-domino (privado)', fn: async () => {
         if (!R.ops0.length && NM.aTexto(NM.aplicar(R.base, ops)) === NM.aTexto(R.base)) return;                     // nada que anotar: el archivo no se toca
         const x = await M.guardarNombres(ops); Object.assign(E.nom6, { datos: x.datos, nuevo: false, ops0: [] });
       } },
-      M.pasoPersonasLote(R.torneos.map((x) => ({ id: x.t.id, participantes: M.participantesDe(x.actual) })), msg, { limpiar: true }),
-      ...R.rankings.map((x) => ({ txt: `Dar códigos al ranking «${x.t.nombre || x.t.id}»`, fn: async () => {
+      sinCodigos(M.pasoPersonasLote(R.torneos.map((x) => ({ id: x.t.id, participantes: M.participantesDe(x.actual) })), msg, { limpiar: true })),
+      ...R.rankings.map((x) => ({ txt: `Poner al día el ranking «${x.t.nombre || x.t.id}»`, fn: async () => {
         const n = await M.leerNombres();
         if (!n) return;
         // Se escribe con el sha de lo que se acaba de leer; si otra mesa lo cambió entre medias, se vuelve a leer y a calcular (nunca se escribe lo calculado con una lectura vieja).
@@ -1992,10 +1992,10 @@
         }, msg);
       } })),
     ];
-    const ok = await correr(pasos, { pre: $('#nombres-registro'), acc: $('#nombres-reintento') }, 'Nombres guardados y códigos repartidos. La web los usará en uno o dos minutos.', async () => { await Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados); });
+    const ok = await correr(pasos, { pre: $('#nombres-registro'), acc: $('#nombres-reintento') }, 'Nombres guardados. La web los usará en uno o dos minutos.', async () => { await Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados); });
     if (!ok && $('#rev-aplicar')) $('#rev-aplicar').disabled = false;
   }
-  /* ---------- apartado 6: una persona (buscarla, ver su código y cambiar cómo sale) ---------- */
+  /* ---------- apartado 6: una persona (buscarla y cambiar cómo sale) ---------- */
   // Lo que hace falta antes de tocar nombres: token con permiso, contraseña abierta, el Excel del ranking y el archivo de nombres leído. `falla` pinta el motivo; devuelve true si se puede seguir.
   async function requisitosNombres(falla, reintentar) {
     if (!M.token.obtener()) { falla('Pega primero el token en el paso 1.'); return false; }
@@ -2014,6 +2014,8 @@
     if (E.nom6.estado !== 'ok') { falla(`No puedo leer el archivo de nombres: ${E.nom6.msg}`); return false; }
     return true;
   }
+  // mesa.js habla de códigos en el rótulo y en el error de su paso; en «Nombres y jugadores» no se enseñan.
+  const sinCodigos = (p) => ({ txt: 'Poner al día las personas de la web (personas.json)', fn: () => p.fn().catch((e) => { e.message = e.message.replace('dar los códigos a la web', 'poner al día las personas de la web'); throw e; }) });
   const parteNombre = (p, q) => (p && p[`j${q}_nombre`] ? { n: p[`j${q}_nombre`], a: p[`j${q}_apellido1`] || '', a2: p[`j${q}_apellido2`] || '' } : null);
   const publicadoComo = (json, u, q) => parteNombre(((json && json.participantes) || []).find((p) => p.id === u), q);
   const textoN = (x) => (x ? nombreCompleto(x.n, x.a, x.a2) : '');
@@ -2021,6 +2023,12 @@
   const soloN = (x) => ({ n: x.n, a: x.a || '', a2: x.a2 || '' });
   const aOp = (x) => ({ n: String(x.n || '').trim(), a: String(x.a || '').trim(), ...(String(x.a2 || '').trim() ? { a2: String(x.a2).trim() } : {}) });
   const etiquetaPersona = (x) => { const n = NM.torneosDe(E.nom6.datos, x.cod).length; return `${x.nombre || 'Sin nombre'} · ${x.lics.length ? 'licencia ' + String(x.lics[0]).padStart(4, '0') : 'sin licencia de la FVD'} · ${n === 1 ? '1 campeonato' : n + ' campeonatos'}`; };
+  // En qué campeonatos juega: para distinguir a dos personas que se llaman igual.
+  const dondeJuega = (x) => NM.torneosDe(E.nom6.datos, x.cod).map(dondeForma).join(', ') || 'en ningún campeonato de la web';
+  const botonesPersona = (r, clase, pulsar) => el('ul', { class: 'personas-lista', id: clase }, r.map((x) => {
+    const t = etiquetaPersona(x), repetida = r.filter((y) => etiquetaPersona(y) === t).length > 1;
+    return el('li', null, el('button', { type: 'button', class: 'boton sec persona-op', 'data-cod': x.cod, onclick: () => pulsar(x) }, repetida ? `${t}: ${dondeJuega(x)}` : t));
+  }));
   const cajaP = () => $('#persona-ficha');
   const avisoP = (t, id) => poner($('#persona-lista'), el('p', { class: 'nota caja', id: id || 'persona-aviso' }, t));
   E.per = null;
@@ -2029,14 +2037,14 @@
     const caja = $('#persona-lista'), q = $('#persona-buscar').value.trim();
     poner(cajaP());
     const falla = (t, extra) => poner(caja, el('p', { class: 'nota caja', id: 'persona-aviso' }, t), extra || null);
-    if (!q) { poner(caja, el('p', { class: 'nota', id: 'persona-aviso' }, 'Escribe un nombre, una licencia o un código.')); return; }
+    if (!q) { poner(caja, el('p', { class: 'nota', id: 'persona-aviso' }, 'Escribe un nombre o una licencia.')); return; }
     poner(caja, el('p', { class: 'nota' }, 'Buscando…'));
     try {
       if (!(await requisitosNombres(falla, buscarPersona))) return;
       const r = NM.buscarPersonas(E.nom6.datos, E.ix, q, 20);
-      if (!r.length) { poner(caja, el('p', { class: 'nota', id: 'persona-aviso' }, 'No encuentro a nadie con eso. Prueba con un apellido, con la licencia (por ejemplo 0921) o con el código.')); return; }
+      if (!r.length) { poner(caja, el('p', { class: 'nota', id: 'persona-aviso' }, 'No encuentro a nadie con eso. Prueba con un apellido o con la licencia (por ejemplo 0921).')); return; }
       poner(caja, el('p', { class: 'nota sin-margen', id: 'persona-aviso' }, r.length === 1 ? 'He encontrado a 1 persona.' : `He encontrado ${r.length} personas.`),
-        el('ul', { class: 'personas-lista', id: 'persona-resultados' }, r.map((x) => el('li', null, el('button', { type: 'button', class: 'boton sec persona-op', 'data-cod': x.cod, onclick: () => Espera.tarea('abrir-persona', 'Leyendo su ficha…', () => abrirPersona(x.cod)) }, etiquetaPersona(x))))));
+        botonesPersona(r, 'persona-resultados', (x) => Espera.tarea('abrir-persona', 'Leyendo su ficha…', () => abrirPersona(x.cod))));
       if (r.length === 1) await abrirPersona(r[0].cod);
     } catch (e) { if (!siCaduco(e)) falla(e.message); }
   }
@@ -2058,7 +2066,7 @@
       const torneos = NM.torneosDe(d, cod), pub = {};
       for (const t of torneos) { const a = await M.leer('web', `datos/${t.w}/actual.json`); pub[t.w] = a ? publicadoComo(a.json, t.u, t.q) : null; }
       const rk = await rankingsDe(cod, d);
-      E.per = { cod, x, torneos, pub, rk, form: {}, unir: null, sep: new Set(), sepAl: null, aviso: aviso || '' };
+      E.per = { cod, x, torneos, pub, rk, form: {}, unir: null, sep: new Set(), aviso: aviso || '' };
       pintarPersona();
     } catch (e) { if (!siCaduco(e)) poner(caja, el('p', { class: 'nota caja', id: 'persona-aviso' }, e.message)); }
   }
@@ -2084,12 +2092,8 @@
   }
   function pintarPersona(foco) {
     const S = E.per, caja = cajaP(), d = E.nom6.datos, fed = nombreFed(S);
-    const alias = S.x.p.alias || [];
-    const cab = el('div', { class: 'nom-tarjeta', id: 'persona-cabecera' }, el('h4', null, S.x.nombre || 'Sin nombre'),
+    const cab = el('div', { class: 'nom-tarjeta', id: 'persona-cabecera', 'data-cod': S.cod }, el('h4', null, S.x.nombre || 'Sin nombre'),
       el('p', { class: 'nota sin-margen' }, federada(S) ? 'Tiene licencia de la FVD: está en la lista del ranking.' : 'No tiene licencia de la FVD.'),
-      el('p', { class: 'sin-margen' }, 'Su código: ', el('b', { class: 'codigo', id: 'persona-codigo' }, window.Persona.mostrar(S.cod)), ' ', btn('Copiar el código', () => copiarCodigo(S.cod))),
-      el('p', { class: 'nota sin-margen', id: 'persona-copiado', 'aria-live': 'polite' }),
-      alias.length ? el('p', { class: 'nota sin-margen' }, `También valen: ${alias.map((a) => window.Persona.mostrar(a)).join(', ')} (eran de otra persona que se unió a esta).`) : null,
       S.aviso ? el('p', { class: 'nota caja', id: 'persona-hecho' }, S.aviso) : null);
     // licencias
     const l = S.x.p.lic || {}, inLic = (k, rot) => el('input', { type: 'text', inputmode: 'numeric', id: `persona-lic-${k}`, maxlength: 5, value: l[k] ? String(l[k]).padStart(4, '0') : '', 'aria-label': rot, placeholder: rot });
@@ -2119,19 +2123,14 @@
     const x = foco && document.getElementById(foco);
     if (x) x.focus();
   }
-  async function copiarCodigo(cod) {
-    const aviso = $('#persona-copiado'), t = window.Persona.mostrar(cod);
-    try { await navigator.clipboard.writeText(t); aviso.textContent = `Copiado: ${t}`; } catch (e) { aviso.textContent = `No he podido copiarlo. Es: ${t}`; }
-  }
-
   // Unir con otra persona
   function uiUnir(S) {
-    const campo = el('input', { type: 'text', id: 'persona-unir-buscar', 'aria-label': 'Buscar a la otra persona', placeholder: 'Nombre, licencia o código de la otra persona', autocomplete: 'off', value: S.unirQ || '' });
+    const campo = el('input', { type: 'text', id: 'persona-unir-buscar', 'aria-label': 'Buscar a la otra persona', placeholder: 'Nombre o licencia de la otra persona', autocomplete: 'off', value: S.unirQ || '' });
     const lista = el('div', { id: 'persona-unir-lista' });
     const buscar = () => {
       S.unirQ = campo.value.trim();
       const r = NM.buscarPersonas(E.nom6.datos, E.ix, S.unirQ, 8).filter((x) => x.cod !== S.cod);
-      poner(lista, !S.unirQ ? null : r.length ? el('ul', { class: 'personas-lista' }, r.map((x) => el('li', null, btn(etiquetaPersona(x), () => { S.unir = x.cod; pintarPersona('persona-unir-ok'); })))) : el('p', { class: 'nota' }, 'No encuentro a nadie con eso.'));
+      poner(lista, !S.unirQ ? null : r.length ? botonesPersona(r, 'persona-unir-resultados', (x) => { S.unir = x.cod; pintarPersona('persona-unir-ok'); }) : el('p', { class: 'nota' }, 'No encuentro a nadie con eso.'));
     };
     campo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); buscar(); } });
     let confirmar = null;
@@ -2139,10 +2138,10 @@
       const o = NM.listaPersonas(E.nom6.datos, E.ix).find((x) => x.cod === S.unir);
       if (o) {
         const dos = federada(S) && o.p.j !== undefined, op = { op: 'unir', a: S.cod, b: o.cod };
-        const queda = NM.codigoVigente(NM.aplicar(E.nom6.datos, [op]), S.cod);
         confirmar = el('div', { class: 'nom-tarjeta', id: 'persona-unir-confirmar' }, el('h4', null, 'Unir con ' + (o.nombre || 'otra persona')),
           dos ? el('p', { class: 'nota caja', id: 'persona-unir-no' }, 'Las dos tienen licencia de la FVD y están en la lista del ranking: son dos personas y no se pueden unir.')
-            : [el('p', { class: 'nota sin-margen' }, `Quedará una sola persona, con el código ${window.Persona.mostrar(queda)}. El otro código seguirá valiendo para quien lo tenga guardado. Los nombres de las dos pasan a la que queda.`),
+            : [el('p', { class: 'nota sin-margen' }, `Esta ficha: ${etiquetaPersona(S.x)}: ${dondeJuega(S.x)}.`), el('p', { class: 'nota sin-margen' }, `La otra: ${etiquetaPersona(o)}: ${dondeJuega(o)}.`),
+              el('p', { class: 'nota sin-margen' }, 'Quedará una sola persona, con los nombres y los campeonatos de las dos. Quien tenga guardada a cualquiera de las dos con «Soy yo» la seguirá encontrando.'),
               el('div', { class: 'acciones' }, btn('Unirlas', () => unirPersonas(op, o), true), btn('No unir', () => { S.unir = null; pintarPersona('persona-unir-buscar'); }))]);
       }
     }
@@ -2163,16 +2162,13 @@
       return el('div', { class: 'nom-op' }, c, el('div', { class: 'nom-op-texto' }, el('label', { for: id }, `${g.t} · ${g.items.length === 1 ? dondeForma(g.items[0]) : g.items.length + ' veces: ' + g.items.map((x) => `«${x.c || 'otro campeonato'}»`).join(', ')}`)));
     });
     const marcados = grupos.filter((g) => S.sep.has(g.k)), todos = marcados.length === grupos.length;
-    // Los códigos que se unieron a esta persona: quien guardó uno con «Soy yo» sigue a quien lo lleve. Por defecto se va con la persona nueva el último que se unió; el árbitro elige.
+    // Si aquí se unió a alguien, quien guardó a la última con «Soy yo» se va con la persona nueva (la opción por defecto de la orden «separar»).
     const viejos = S.x.p.alias || [];
-    if (viejos.length && !S.sepAl) S.sepAl = new Set(viejos.slice(-1));
-    const codigos = viejos.length ? el('div', { class: 'nom-tarjeta', id: 'persona-sep-codigos' }, el('h4', null, 'Códigos que se unieron a esta persona'),
-      el('p', { class: 'nota sin-margen' }, 'Quien guardó uno de estos códigos con «Soy yo» sigue a la persona que lo tenga. Marca los que se van con la persona nueva; los demás se quedan aquí.'),
-      viejos.map((c, i) => { const id = `persona-sep-codigo-${i}`, k = el('input', { type: 'checkbox', id, checked: S.sepAl.has(c) }); k.addEventListener('change', () => { k.checked ? S.sepAl.add(c) : S.sepAl.delete(c); }); return el('div', { class: 'nom-op' }, k, el('div', { class: 'nom-op-texto' }, el('label', { for: id }, window.Persona.mostrar(c)))); })) : null;
     return el('div', { class: 'nom-tarjeta', id: 'persona-separar' }, el('h4', null, 'Separar'),
-      el('p', { class: 'nota sin-margen' }, 'Si esta ficha mezcla a dos personas, marca los nombres que son de la otra. Pasarán a una persona nueva, con otro código.'),
-      lista, codigos, todos ? el('p', { class: 'nota caja', id: 'persona-sep-aviso' }, 'Deja al menos uno sin marcar: esta persona tiene que quedarse con alguno.') : null,
-      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'persona-separar-boton', disabled: !marcados.length || todos, onclick: () => separarPersona(marcados.flatMap((g) => g.items), S.sepAl ? [...S.sepAl] : []) }, marcados.length === 1 ? 'Separar el nombre marcado' : 'Separar los nombres marcados')));
+      el('p', { class: 'nota sin-margen' }, 'Si esta ficha mezcla a dos personas, marca los nombres que son de la otra. Pasarán a una persona nueva.'),
+      viejos.length ? el('p', { class: 'nota sin-margen', id: 'persona-sep-soyyo' }, 'Quien tenga guardada con «Soy yo» a la última persona que uniste aquí pasará a la persona nueva.') : null,
+      lista, todos ? el('p', { class: 'nota caja', id: 'persona-sep-aviso' }, 'Deja al menos uno sin marcar: esta persona tiene que quedarse con alguno.') : null,
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'persona-separar-boton', disabled: !marcados.length || todos, onclick: () => separarPersona(marcados.flatMap((g) => g.items), viejos.slice(-1)) }, marcados.length === 1 ? 'Separar el nombre marcado' : 'Separar los nombres marcados')));
   }
 
   // Lo que se hace al guardar: los pasos se pueden repetir, y al terminar se vuelve a leer la ficha.
@@ -2185,11 +2181,11 @@
       const pl = await M.planCambiarNombres(torneo.w, [{ u: torneo.u, q: torneo.q, de: textoN(torneo.de), a: torneo.a }], MSG_PERSONA);
       for (const p of pl.pasos) await p.fn();
     } });
-    if (torneos.length || alias) pasos.push(M.pasoPersonasLote(async () => {                // al unir o separar, también si no sale en ningún campeonato: los alias de personas.json se reescriben enteros
+    if (torneos.length || alias) pasos.push(sinCodigos(M.pasoPersonasLote(async () => {                // al unir o separar, también si no sale en ningún campeonato: los alias de personas.json se reescriben enteros
       const items = [];
       for (const w of torneos) { const a = await M.leer('web', `datos/${w}/actual.json`); if (a) items.push({ id: w, participantes: M.participantesDe(a.json) }); }
       return items;
-    }, MSG_PERSONA));
+    }, MSG_PERSONA)));
     if (ranking) pasos.push({ txt: 'Poner al día el ranking', fn: async () => {
       const n = await M.leerNombres(), web = await M.leer('web', 'datos/indice.json');
       if (!n) return;
@@ -2232,11 +2228,11 @@
   const campeonatosDe = (d, cods) => [...new Set(cods.flatMap((c) => (d.personas && d.personas[c] ? NM.torneosDe(d, c).map((t) => t.w) : [])))];
   async function unirPersonas(op, otra) {
     const S = E.per, ws = campeonatosDe(E.nom6.datos, [S.cod, otra.cod]);
-    await correrPersona(S.cod, pasosPersona({ ops: [op], torneos: ws, ranking: true, alias: true }), 'Listo: ahora es una sola persona. Los códigos que ya había guardados siguen valiendo.');
+    await correrPersona(S.cod, pasosPersona({ ops: [op], torneos: ws, ranking: true, alias: true }), 'Listo: ahora es una sola persona. Lo que había guardado con «Soy yo» sigue valiendo.');
   }
   async function separarPersona(formas, alias) {
     const S = E.per, ws = campeonatosDe(E.nom6.datos, [S.cod]);
-    await correrPersona(S.cod, pasosPersona({ ops: [{ op: 'separar', cod: S.cod, formas: formas.map((x) => ({ t: x.t, c: x.c, f: x.f })), alias }], torneos: ws, ranking: true, alias: true }), 'Listo: los nombres marcados son ahora otra persona, con su código.');
+    await correrPersona(S.cod, pasosPersona({ ops: [{ op: 'separar', cod: S.cod, formas: formas.map((x) => ({ t: x.t, c: x.c, f: x.f })), alias }], torneos: ws, ranking: true, alias: true }), 'Listo: los nombres marcados son ahora otra persona.');
   }
 
   // Al publicar un campeonato desde su Excel: lo que se reconoce solo se anota; lo dudoso se deja para el apartado 6 (no bloquea la publicación).

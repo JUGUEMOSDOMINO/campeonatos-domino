@@ -426,7 +426,7 @@ lista.after(bannerCal, btnLibro, libro);
   const soloClasificacion = (a) => Array.isArray(a.emparejamientos) && a.emparejamientos.length === 0;
   // ¿hay normativa? Se pregunta una vez (un 404 es lo normal: el campeonato no tiene)
   const hayNormativa = () => (E.normativa = E.normativa || (BORRADOR ? Promise.resolve(false) : fetch(`${BASE}/${E.id}/normativa.pdf.cifrado`, { method: 'HEAD', cache: 'no-cache' }).then((r) => r.ok, () => false)));
-  // ¿tiene este campeonato los envíos abiertos? Existe datos/<id>/envios.json (lo crea el paso 9 de la mesa de control). Un 404 es lo normal: no los usa.
+  // ¿tiene este campeonato los envíos abiertos? Existe datos/<id>/envios.json (lo crea el paso 7 de la mesa de control). Un 404 es lo normal: no los usa.
   const enviosAbiertos = {};
   const hayEnvios = (id) => (enviosAbiertos[id] = enviosAbiertos[id] || (BORRADOR ? Promise.resolve(false) : fetch(`${BASE}/${id}/envios.json`, { method: 'HEAD', cache: 'no-cache' }).then((r) => r.ok, () => false)));   // un borrador no pide nada a la web pública
   // Las pestañas con algo que enseñar. Se calcula antes de pintar porque Bases del campeonato necesita preguntar.

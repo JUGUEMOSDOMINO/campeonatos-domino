@@ -149,9 +149,9 @@ const tocable = async (pg, sel) => assert((await pg.$eval(sel, (s) => s.getBound
     assert.strictEqual(await recuento(pg, 'plegar-clave'), 'guardada');
     assert.strictEqual(await recuento(pg, 'plegar-archivos'), '1 archivo');
     for (const id of ['ayuda-subir', 'plegar-token', 'plegar-clave', 'plegar-archivos', 'plegar-nombres', 'plegar-envios']) { assert.strictEqual(await abierto(pg, '#' + id), false, id + ' plegado'); await tocable(pg, `#${id} > summary`); }
-    assert.strictEqual(await pg.locator('#paso-torneos > details.plegable, #paso-excel details, #paso-revision details.plegable, #paso-publicar details.plegable').count(), 0, '3, 4, 7 y 8 no se pliegan');
+    assert.strictEqual(await pg.locator('#paso-torneos > details.plegable, #paso-excel details, #paso-revision details.plegable, #paso-publicar details.plegable').count(), 0, '3, 4, 4.1 y 4.2 no se pliegan');
     assert(await pg.isVisible('#aviso-tokens') && await pg.isVisible('#envios-enlace') && await pg.isVisible('#archivo'), 'el aviso de los tokens, el enlace al panel y «Subir archivo» a la vista');
-    bien('publicar: ayuda y apartados 1, 2, 5, 6 y 9 plegados con su situación; 3, 4, 7 y 8 sin plegar; el aviso de los tokens y el enlace al panel a la vista');
+    bien('publicar: ayuda y apartados 1, 2, 5, 6 y 7 plegados con su situación; 3, 4, 4.1 y 4.2 sin plegar; el aviso de los tokens y el enlace al panel a la vista');
     await sinCortes(pg, 'publicar, plegado');
 
     await pg.click('#plegar-archivos > summary'); await pg.click('#archivos-actualizar'); await pg.waitForFunction(() => !document.body.dataset.espera);
