@@ -9,6 +9,8 @@ const igual = assert.deepStrictEqual, URL_ = `resultado.html?t=${T}`;
 const cifras = (equipo, n = 1) => X.campeonato({ n: 8 }).equipos[equipo - 1].jugadores[n - 1].lic.slice(-4);
 async function entrar(pg, equipo, n = 1) { await pg.fill('#licencia', cifras(equipo, n)); await pg.click('#form-licencia button'); await pg.waitForSelector('.eq-yo'); }
 const texto = (pg, s = '#app') => pg.innerText(s);
+// La alineación propia ya entregada: los renglones de cada mesa, como se leen.
+const conLicencia = (pg) => pg.$$eval('.eq-con-lic', (l) => l.map((x) => [...x.querySelectorAll('span')].map((y) => y.textContent)));
 async function poner(pg, n, { g, p, t, c, d }) {
   await pg.click('#abrir-' + n);
   await rellenar(pg, n, { g, p, t, c, d });
@@ -213,10 +215,23 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       const d = (await w.ver(1)).detalle, al = await A.abrirAlineacion(w.k, { t: T, ronda: 1, equipo: 1 }, d.alineacion.sobre);
       igual(al, [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11], null].map((x) => x && x.map((i) => js[i].lic)));
       igual(await pg.locator('#hoja-alineacion').count(), 0);
-      igual(await licencias(), []);                                                  // fuera de la hoja no sale ninguna
+      await pg.click('#parte-alineacion'); await pg.waitForSelector('.eq-con-lic');
+      igual(await licencias(), al.flatMap((p) => p || []).sort());                  // entregada: cada uno de los suyos, con su licencia
+      igual(await conLicencia(pg), al.map((p) => (p ? p.map((l) => `${l} · ${A.largo(js.find((x) => x.lic === l))}`) : ['Sin pareja'])));
+      // En el acta, en ningún paso: ni al rellenarla, ni al revisarla, ni al verla, ni en la imagen.
+      await pg.click('#parte-resultado'); await pg.waitForSelector('#revisar'); igual(await licencias(), []);
+      for (const n of [1, 2, 3, 4, 5, 6]) await poner2(pg, n);
+      await pg.click('#f7'); await pg.check('#d7e');
+      await pg.click('#revisar'); await pg.waitForSelector('#enviar-acta'); igual(await licencias(), []);
+      await pg.click('#enviar-acta'); await pg.waitForSelector('#ver-acta'); igual(await licencias(), []);
+      await pg.evaluate(() => { window.__pintado = []; const f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (x, ...r) { window.__pintado.push(String(x)); return f.call(this, x, ...r); }; });
+      await pg.click('#ver-acta'); await pg.waitForSelector('#guardar-imagen'); igual(await licencias(), []);
+      const bajada = pg.waitForEvent('download'); await pg.click('#guardar-imagen'); await bajada; await pg.click('#imprimir-acta');
+      const pintado = (await pg.evaluate(() => window.__pintado)).join('\n'); assert(pintado.includes(A.largo(js[0]).split(' ')[0]));
+      assert(!/46\/\d{4}|(?<![0-9A-Za-z])9\d{4}(?![0-9A-Za-z])/.test(pintado), 'una licencia sale en la imagen del acta');
       const fuera = [await pg.evaluate(() => location.href + JSON.stringify(localStorage) + JSON.stringify(sessionStorage)), s.consola.join('\n'), w.peticiones.map((p) => p.ruta + (p.cuerpo || '').replace(/"(ct|iv|clave|sello|marca)":"[^"]*"/g, '')).join('\n')].join('\n');
       assert(!/46\\?\/\d{4}|(?<![0-9A-Za-z])9\d{4}(?![0-9A-Za-z])/.test(fuera), 'una licencia sale fuera de la hoja');
-      bien('una mesa sin nadie es «sin pareja» y se pide confirmación diciendo cuáles; lo marcado sigue al recargar; las licencias solo en la hoja y solo las propias');
+      bien('una mesa sin nadie es «sin pareja» y se pide confirmación diciendo cuáles; lo marcado sigue al recargar; las licencias solo en la hoja y en la alineación entregada, y solo las propias');
       await s.ctx.close();
     },
     /* ---- un borrador empezado con la pantalla anterior ---- */
@@ -245,6 +260,9 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       await pg.selectOption('#mesa-de-39', '7'); await pg.$eval('#mesa-de-39', (x) => x.scrollIntoView({ block: 'end' }));
       assert((await pg.$eval('#cuentas', (x) => x.getBoundingClientRect().top)) >= 0, 'las cuentas siguen a la vista');
       await s.mirar('40 jugadores a 320 px');
+      await pg.selectOption('#mesa-de-38', '7'); await pg.click('#entregar'); await pg.click('#si-entregar'); await pg.waitForSelector('text=Alineación entregada.');
+      await pg.click('#parte-alineacion'); await pg.waitForSelector('.eq-con-lic');
+      assert.match((await conLicencia(pg))[6][1], /^9\d{4} · .*Supercalifragilisticoespialidoso$/); await s.mirar('entregada, con licencia, a 320 px');
       bien('con 40 jugadores y nombres larguísimos no se corta nada a 320 px, y las cuentas de cada mesa siguen a la vista al bajar');
       await s.ctx.close();
     },
@@ -257,6 +275,14 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       w.falla = (r) => (/alineacion$/.test(r) ? 'pierde' : null); await pg.click('#entregar'); await pg.waitForSelector('.eq-espera'); w.falla = null; await pasan(pg, 8); await pg.waitForSelector('text=Alineación entregada.');
       igual(w.db.crudo.prepare('SELECT version FROM alineaciones WHERE equipo = 1').get().version, 1);
       assert.match(await texto(pg), /Peña Boj/); igual(await pg.locator('#cambiar-alineacion').count(), 0);
+      // Con la del rival a la vista, licencia solo en los suyos: entregada, aceptada por la Mesa y con la ronda cerrada.
+      const mias = w.parejas(1).map((p) => p.map((l) => `${l} · ${A.largo(w.J.equipos[0].jugadores.find((x) => x.lic === l))}`)), rival = w.J.equipos[1].jugadores;
+      const soloMias = async () => { igual(await conLicencia(pg), mias); const t = await texto(pg); assert(t.includes(A.largo(rival[0])), 'no se ve la del rival'); for (const p of rival) assert(!(await pg.content()).includes(p.lic), 'sale una licencia del rival'); await s.mirar('alineación entregada'); };
+      await pg.click('#parte-alineacion'); await pg.waitForSelector('.eq-con-lic'); await soloMias();
+      await w.admin('PUT', '/j/1/alineacion', { equipo: 1, version: 1, sobre: (await w.ver(1)).detalle.alineacion.sobre });
+      await pg.reload(); await pg.click('#parte-alineacion'); await pg.waitForSelector('text=está aceptada por'); await soloMias();
+      await w.admin('POST', '/j/1/cierre', { cerrada: true });
+      await pg.reload(); await pg.click('#parte-alineacion'); await pg.waitForSelector('text=está aceptada por'); await soloMias();
       bien('la del rival no llega al móvil hasta entregar la propia; con las dos ya no se cambia; si se pierde la respuesta no se manda dos veces');
       await w.abrirRonda(2); await pg.reload(); await pg.waitForSelector('#igual-que'); await pg.click('#igual-que'); await pg.waitForFunction(() => document.querySelector('#mesa-de-0').value === '1');
       await pg.selectOption('#mesa-de-12', ''); await pg.selectOption('#mesa-de-14', '7'); await pg.click('#entregar'); await pg.waitForSelector('text=Alineación entregada.');

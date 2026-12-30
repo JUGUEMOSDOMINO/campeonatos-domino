@@ -299,7 +299,7 @@
             : `Vuestra alineación está entregada. Puedes cambiarla hasta que el otro equipo entregue la suya o ${LA_MESA} la acepte.`;
       return el('section', { class: 'envio-bloque eq-envio', 'aria-labelledby': 't-ronda' }, titulo(d), el('p', { class: d.alineacion ? 'eq-paso' : 'nota caja' }, txt),
         d.suya ? null : el('p', { class: 'nota' }, d.rival_alineada ? 'El otro equipo ya ha entregado su alineación. La verás cuando entregues la tuya.' : `Falta la alineación de ${nombreEquipo(d.rival)}.`),
-        d.nuestra || d.suya ? el('ul', { class: 'eq-mesas' }, MESAS.map((n) => el('li', null, el('span', { class: 'eq-num' }, el('span', { class: 'solo-lector' }, 'Mesa '), String(n)), juegan(d, n)))) : null,
+        d.nuestra || d.suya ? el('ul', { class: 'eq-mesas' }, MESAS.map((n) => el('li', null, el('span', { class: 'eq-num' }, el('span', { class: 'solo-lector' }, 'Mesa '), String(n)), juegan(d, n, true)))) : null,
         el('div', { class: 'acciones' }, d.alineacion && sePuedeAlinear(d) ? el('button', { type: 'button', class: 'boton sec', id: 'cambiar-alineacion', disabled: !!D.cola, onclick: () => { editando = true; nota = null; pintar(); } }, 'Cambiar nuestra alineación') : null,
           el('button', { type: 'button', class: 'boton', id: 'ir-resultado', onclick: () => irParte('resultado') }, 'Ir al resultado')));
     }
@@ -471,13 +471,18 @@
       } }, 'Guardar como imagen'), el('button', { type: 'button', class: 'boton sec', id: 'imprimir-acta', onclick: () => raiz.print() }, 'Imprimir o guardar en PDF'), enlace('volver', 'Volver', () => ir(null)), msg, el('p', { class: 'eq-paso' }, marcador(tt))), raiz.ActaPapel.nodo(doc));
     }
     // Quién juega en cada mesa. Lo del rival llega cuando los dos la han entregado: antes no sale del intermediario.
-    function juegan(d, n) {
-      const una = (al, equipo) => (al ? el('p', { class: 'eq-par' }, el('b', null, nombreEquipo(equipo)), (nombres(d, equipo, al[n - 1]) || ['Sin pareja']).map((x) => el('span', null, x))) : null);
-      return el('div', { class: 'eq-parejas' }, una(d.nuestra, R.equipo), una(d.suya, d.rival));
+    // conLic: solo en la alineación ya entregada, y solo delante de los nuestros.
+    function juegan(d, n, conLic) {
+      const una = (al, equipo, lic) => {
+        if (!al) return null;
+        const quienes = nombres(d, equipo, al[n - 1]) || ['Sin pareja'];
+        return el('p', { class: lic ? 'eq-par eq-con-lic' : 'eq-par' }, el('b', null, nombreEquipo(equipo)), quienes.map((x, i) => el('span', null, lic && al[n - 1] ? `${al[n - 1][i]} · ${x}` : x)));
+      };
+      return el('div', { class: 'eq-parejas' }, una(d.nuestra, R.equipo, conLic), una(d.suya, d.rival));
     }
     /* ---------- «por actas»: la hoja de alineaciones ---------- */
     // b.alin, el borrador: por mesa, las licencias puestas; [] o null, nadie (así lo guardaba también la pantalla de antes).
-    // Las licencias solo se enseñan en esta hoja y solo las del equipo propio.
+    // Las licencias solo se enseñan en esta hoja y en la alineación ya entregada (suAlineacion), y solo las del equipo propio.
     const aEnviar = (al) => al.map((p) => (p && p.length ? p : null));
     function alineacion(d, b) {
       const sitio = new Map(equipos.get(R.equipo).jugadores.map((p, i) => [String(p.lic).replace(/\s+/g, ''), i])), orden = (l) => sitio.get(l) ?? 99;

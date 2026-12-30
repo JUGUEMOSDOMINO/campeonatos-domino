@@ -201,11 +201,17 @@ const envian = (w, equipo) => w.db.crudo.prepare('SELECT COUNT(*) n FROM entrada
     /* ---- alineaciones ---- */
     async () => {
       const w = await crear({ forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1));
-      const s = await panel(b, w), { pg } = s, n1 = (i) => A.largo(w.J.equipos[0].jugadores[i]), n2 = (i) => A.largo(w.J.equipos[1].jugadores[i]);
+      const s = await panel(b, w), { pg } = s;
       assert.match(await texto(pg, '#alin-1'), /entregada/); assert.match(await texto(pg, '#alin-2'), /falta/);
-      await pg.click('#ver-alin-1'); igual(await pg.$$eval('.eqm-ver li', (l) => l.map((x) => x.textContent)).then((l) => [l[0], l.length]), [`${n1(0)} y ${n1(1)}`, 7]); assert.match(await texto(pg, '#alin-1'), /no se anula: escribe la buena/); await s.mirar('ver alineación');
+      await pg.click('#ver-alin-1'); igual(await pg.$$eval('.eqm-ver li', (l) => l.map((x) => x.textContent)).then((l) => [l[0], l.length]), [`${ficha(w, 1, 1)} y ${ficha(w, 1, 2)}`, 7]); assert.match(await texto(pg, '#alin-1'), /no se anula: escribe la buena/); await s.mirar('ver alineación');
       igual(await pg.locator('#copiar-alin-1, #excel-alin-1').count(), 0);                                          // sin aceptar no se copia
-      bien('la Mesa ve las alineaciones recibidas; sin aceptar no hay nada que copiar');
+      // Al corregir, los desplegables llevan la licencia delante; al cerrar, no queda ninguna fuera de «quién envía».
+      const opciones = (id) => pg.$$eval(id + ' option', (l) => l.map((x) => x.textContent));
+      const fuera = async () => { const t = await pg.evaluate(() => { const c = document.documentElement.cloneNode(true); for (const x of c.querySelectorAll('#eqm-forma')) x.remove(); return c.textContent + location.href + JSON.stringify(localStorage) + JSON.stringify(sessionStorage); }); assert(!/(?<![0-9A-Za-z])9\d{4}(?![0-9A-Za-z])/.test(t + s.consola.join('\n')), 'una licencia fuera de las alineaciones'); };
+      await pg.click('#alinear-1'); igual(await opciones('#al-1-0'), ['—', ...w.J.equipos[0].jugadores.map((_, i) => ficha(w, 1, i + 1))]);
+      igual(await pg.$eval('#al-1-1', (x) => x.selectedOptions[0].textContent), ficha(w, 1, 2)); await s.mirar('corregir alineación');
+      await pg.click('#eqm-alinear >> text=Dejarlo'); await fuera();
+      bien('la Mesa ve las alineaciones recibidas, con la licencia delante de cada nombre al verlas y al corregirlas; sin aceptar no hay nada que copiar');
 
       // Aceptar lo que se está viendo: si el equipo la cambia entretanto, no se acepta.
       const lic = (e, i) => w.J.equipos[e].jugadores[i].lic;
@@ -220,10 +226,10 @@ const envian = (w, equipo) => w.db.crudo.prepare('SELECT COUNT(*) n FROM entrada
       const rival = (await w.ver(2)).detalle; igual([rival.rival_alineacion, rival.rival_alineada], [null, true]);                 // aceptar no enseña nada antes de tiempo
       bien('aceptada, el equipo ya no la cambia; y el rival sigue sin verla mientras no entregue la suya');
 
-      await pg.click('#alinear-2'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/al menos una pareja/);
-      await pg.selectOption('#al-1-0', { label: n2(4) }); await pg.selectOption('#al-1-1', { label: n2(5) }); await pg.selectOption('#al-3-0', { label: n2(5) }); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/mesa 3 falta un jugador.*está en la mesa 1 y en la 3/);
-      await pg.selectOption('#al-3-0', { label: n2(0) }); await pg.selectOption('#al-3-1', { label: n2(1) });
-      for (const [m, a, c] of [[4, 2, 3], [5, 6, 7], [6, 8, 9]]) { await pg.selectOption(`#al-${m}-0`, { label: n2(a) }); await pg.selectOption(`#al-${m}-1`, { label: n2(c) }); }
+      await pg.click('#alinear-2'); igual(await pg.$$eval('#al-1-0 option', (l) => l[1].textContent), ficha(w, 2, 1)); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/al menos una pareja/);
+      await pg.selectOption('#al-1-0', { label: ficha(w, 2, 4 + 1) }); await pg.selectOption('#al-1-1', { label: ficha(w, 2, 5 + 1) }); await pg.selectOption('#al-3-0', { label: ficha(w, 2, 5 + 1) }); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/mesa 3 falta un jugador.*está en la mesa 1 y en la 3/);
+      await pg.selectOption('#al-3-0', { label: ficha(w, 2, 0 + 1) }); await pg.selectOption('#al-3-1', { label: ficha(w, 2, 1 + 1) });
+      for (const [m, a, c] of [[4, 2, 3], [5, 6, 7], [6, 8, 9]]) { await pg.selectOption(`#al-${m}-0`, { label: ficha(w, 2, a + 1) }); await pg.selectOption(`#al-${m}-1`, { label: ficha(w, 2, c + 1) }); }
       await s.mirar('escribir alineación'); await pg.click('#eqm-alinear button[type=submit]'); await s.nota(/Alineación guardada/); assert.match(await texto(pg, '#alin-2'), /aceptada por la Mesa de Control Informático/);
       const d = (await w.ver(1)).detalle; igual((await A.abrirAlineacion(w.k, { t: T, ronda: 1, equipo: 2 }, d.rival_alineacion.sobre)).map((x) => !!x), [true, false, true, true, true, true, false]);
       igual((await w.alinear(2, w.parejas(2), { version: 1 })).error, 'alineacion_cerrada');
@@ -241,7 +247,8 @@ const envian = (w, equipo) => w.db.crudo.prepare('SELECT COUNT(*) n FROM entrada
       await pg.evaluate(() => navigator.clipboard.writeText('')); igual(await hoja('#excel-alin-1', 'J9'), siete7); igual(await hoja('#excel-alin-2', 'J48'), cinco);
       igual(await pg.locator('text=Copiar los jugadores').count(), 0);
       await s.mirar('Excel con alineaciones');
-      bien('cada alineación aceptada se copia para la hoja A.n, con su celda; las licencias van al portapapeles y no salen en la pantalla');
+      await fuera(); assert(!/9\d{4}/.test(await texto(pg, '#eqm-nota')));
+      bien('cada alineación aceptada se copia para la hoja A.n, con su celda; las licencias van al portapapeles y no salen en esa parte de la pantalla');
       await w.alinear(3, [[lic(0, 0), lic(0, 1)], ...Array(6).fill(null)]); await pg.click('#eqm-leer'); await pg.waitForSelector('#alin-3 .malo'); assert.match(await texto(pg, '#alin-3'), /no está en la plantilla/);
       igual(await pg.locator('#aceptar-alin-3, #copiar-alin-3, #excel-E2').count(), 0);
       bien('una alineación con alguien de otro equipo se señala y no se puede aceptar ni copiar');
@@ -316,6 +323,13 @@ const envian = (w, equipo) => w.db.crudo.prepare('SELECT COUNT(*) n FROM entrada
       await s.mirar('320 px'); await pg.click('#decidir-E1-2'); await s.mirar('320 px, decidiendo'); await pg.click('#escribir-E1'); await s.mirar('320 px, acta');
       await pg.click('#eqm-aceptar'); await s.nota(/Aceptadas/); await s.mirar('320 px, Excel');
       bien('a 320 px y con nombres larguísimos no se corta nada; un sobre cambiado de mesa no cuenta aunque el servidor diga que coincide');
+      for (const e of w.J.equipos) for (const p of e.jugadores) p.apellido2 = 'Supercalifragilisticoespialidoso';
+      await w.alinear(1, w.parejas(1)); await pg.reload(); await pg.selectOption('#campeonato', T); await pg.waitForSelector('#ver-alin-1');
+      await pg.click('#ver-alin-1'); await s.mirar('320 px, viendo la alineación'); await pg.click('#alinear-1');
+      // El desplegable cerrado recorta un nombre largo: debajo va entero.
+      igual(await pg.$eval('#al-1-0-elegido', (x) => [x.textContent, x.getClientRects().length > 0, x.scrollWidth <= x.clientWidth]), [ficha(w, 1, 1), true, true]);
+      await pg.selectOption('#al-1-0', ''); igual(await pg.textContent('#al-1-0-elegido'), ''); await pg.selectOption('#al-1-0', { label: ficha(w, 1, 3) }); igual(await pg.textContent('#al-1-0-elegido'), ficha(w, 1, 3));
+      await s.mirar('320 px, corrigiendo la alineación');
       w.entorno.HUELLA_TOKEN_ADMIN = '0'.repeat(64); await pg.click('#eqm-leer'); await s.nota(/no acepta el token/);
       await s.ctx.close();
     },
