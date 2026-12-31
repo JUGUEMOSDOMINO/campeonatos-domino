@@ -218,20 +218,25 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       await pg.click('#parte-alineacion'); await pg.waitForSelector('.eq-con-lic');
       igual(await licencias(), al.flatMap((p) => p || []).sort());                  // entregada: cada uno de los suyos, con su licencia
       igual(await conLicencia(pg), al.map((p) => (p ? p.map((l) => `${l} · ${A.largo(js.find((x) => x.lic === l))}`) : ['Sin pareja'])));
-      // En el acta, en ningún paso: ni al rellenarla, ni al revisarla, ni al verla, ni en la imagen.
+      // El otro equipo entrega: ahora sus jugadores llevan la licencia delante, como los propios. Antes no salía ni en el HTML (la comprobación de arriba).
+      const otros = J.equipos[1].jugadores, suyaAl = w.parejas(2); await w.alinear(2, suyaAl); await pasan(pg, 35); await pg.waitForFunction(() => document.querySelectorAll('.eq-con-lic').length === 14);
+      const delante = (lista, x) => x.map((l) => `${l} · ${A.largo(lista.find((p) => p.lic === l))}`);
+      igual(await conLicencia(pg), al.flatMap((p, i) => [p ? delante(js, p) : ['Sin pareja'], delante(otros, suyaAl[i])]));
+      igual(await licencias(), [...al.flatMap((p) => p || []), ...suyaAl.flat()].sort());
+      // Al rellenar el acta no sale ninguna; al revisarla, verla y en la imagen, las de los dos equipos, y fuera de ahí ninguna.
+      const enElActa = [...al.flatMap((p) => p || []), ...suyaAl.flat()].sort();
       await pg.click('#parte-resultado'); await pg.waitForSelector('#revisar'); igual(await licencias(), []);
       for (const n of [1, 2, 3, 4, 5, 6]) await poner2(pg, n);
-      await pg.click('#f7'); await pg.check('#d7e');
-      await pg.click('#revisar'); await pg.waitForSelector('#enviar-acta'); igual(await licencias(), []);
+      assert(await pg.isChecked('#f7') && await pg.isChecked('#d7n'));                        // la mesa sin pareja nuestra sale puesta
+      await pg.click('#revisar'); await pg.waitForSelector('#enviar-acta'); igual(await licencias(), enElActa);
       await pg.click('#enviar-acta'); await pg.waitForSelector('#ver-acta'); igual(await licencias(), []);
       await pg.evaluate(() => { window.__pintado = []; const f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (x, ...r) { window.__pintado.push(String(x)); return f.call(this, x, ...r); }; });
-      await pg.click('#ver-acta'); await pg.waitForSelector('#guardar-imagen'); igual(await licencias(), []);
-      const bajada = pg.waitForEvent('download'); await pg.click('#guardar-imagen'); await bajada; await pg.click('#imprimir-acta');
-      const pintado = (await pg.evaluate(() => window.__pintado)).join('\n'); assert(pintado.includes(A.largo(js[0]).split(' ')[0]));
-      assert(!/46\/\d{4}|(?<![0-9A-Za-z])9\d{4}(?![0-9A-Za-z])/.test(pintado), 'una licencia sale en la imagen del acta');
+      await pg.click('#ver-acta'); await pg.waitForSelector('#guardar-imagen'); igual(await licencias(), enElActa);
+      const bajada = pg.waitForEvent('download'); await pg.click('#guardar-imagen'); assert.strictEqual((await bajada).suggestedFilename(), 'acta-ronda-1.png'); await pg.click('#imprimir-acta');
+      const pintado = await pg.evaluate(() => window.__pintado); for (const l of enElActa) assert(pintado.includes(l), 'falta una licencia en la imagen del acta');
       const fuera = [await pg.evaluate(() => location.href + JSON.stringify(localStorage) + JSON.stringify(sessionStorage)), s.consola.join('\n'), w.peticiones.map((p) => p.ruta + (p.cuerpo || '').replace(/"(ct|iv|clave|sello|marca)":"[^"]*"/g, '')).join('\n')].join('\n');
       assert(!/46\\?\/\d{4}|(?<![0-9A-Za-z])9\d{4}(?![0-9A-Za-z])/.test(fuera), 'una licencia sale fuera de la hoja');
-      bien('una mesa sin nadie es «sin pareja» y se pide confirmación diciendo cuáles; lo marcado sigue al recargar; las licencias solo en la hoja y en la alineación entregada, y solo las propias');
+      bien('una mesa sin nadie es «sin pareja» y se pide confirmación diciendo cuáles; lo marcado sigue al recargar; las licencias solo en la hoja, en las alineaciones entregadas (las del rival, cuando ya se ve la suya) y en el acta');
       await s.ctx.close();
     },
     /* ---- un borrador empezado con la pantalla anterior ---- */
@@ -271,18 +276,21 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       const s = await abrir(b, w, URL_, { reloj: true }), { pg } = s;
       await pg.waitForSelector('#licencia'); await entrar(pg, 1); await pg.waitForSelector('#hoja-alineacion');
       const visto = w.peticiones.filter((x) => /equipo$/.test(x.ruta)).pop(); igual([JSON.parse(visto.respuesta).detalle.rival_alineacion, JSON.parse(visto.respuesta).detalle.rival_alineada], [null, true]);
+      const sinRival = async (donde) => { const html = await pg.content(); for (const p of w.J.equipos[1].jugadores) assert(!html.includes(p.lic), 'sale una licencia del rival ' + donde); };
+      await sinRival('en la hoja');
       for (let i = 0; i < 14; i++) await pg.selectOption('#mesa-de-' + i, String(1 + Math.floor(i / 2)));
+      await sinRival('antes de entregar');
       w.falla = (r) => (/alineacion$/.test(r) ? 'pierde' : null); await pg.click('#entregar'); await pg.waitForSelector('.eq-espera'); w.falla = null; await pasan(pg, 8); await pg.waitForSelector('text=Alineación entregada.');
       igual(w.db.crudo.prepare('SELECT version FROM alineaciones WHERE equipo = 1').get().version, 1);
       assert.match(await texto(pg), /Peña Boj/); igual(await pg.locator('#cambiar-alineacion').count(), 0);
-      // Con la del rival a la vista, licencia solo en los suyos: entregada, aceptada por la Mesa y con la ronda cerrada.
-      const mias = w.parejas(1).map((p) => p.map((l) => `${l} · ${A.largo(w.J.equipos[0].jugadores.find((x) => x.lic === l))}`)), rival = w.J.equipos[1].jugadores;
-      const soloMias = async () => { igual(await conLicencia(pg), mias); const t = await texto(pg); assert(t.includes(A.largo(rival[0])), 'no se ve la del rival'); for (const p of rival) assert(!(await pg.content()).includes(p.lic), 'sale una licencia del rival'); await s.mirar('alineación entregada'); };
-      await pg.click('#parte-alineacion'); await pg.waitForSelector('.eq-con-lic'); await soloMias();
+      // Con las dos entregadas, cada jugador de los dos equipos con su licencia delante: entregada, aceptada por la Mesa y con la ronda cerrada.
+      const delante = (equipo) => w.parejas(equipo).map((p) => p.map((l) => `${l} · ${A.largo(w.J.equipos[equipo - 1].jugadores.find((x) => x.lic === l))}`)), mias = delante(1), suyas = delante(2);
+      const lasDos = async () => { igual(await conLicencia(pg), mias.flatMap((p, i) => [p, suyas[i]])); await s.mirar('alineación entregada'); };
+      await pg.click('#parte-alineacion'); await pg.waitForSelector('.eq-con-lic'); await lasDos();
       await w.admin('PUT', '/j/1/alineacion', { equipo: 1, version: 1, sobre: (await w.ver(1)).detalle.alineacion.sobre });
-      await pg.reload(); await pg.click('#parte-alineacion'); await pg.waitForSelector('text=está aceptada por'); await soloMias();
+      await pg.reload(); await pg.click('#parte-alineacion'); await pg.waitForSelector('text=está aceptada por'); await lasDos();
       await w.admin('POST', '/j/1/cierre', { cerrada: true });
-      await pg.reload(); await pg.click('#parte-alineacion'); await pg.waitForSelector('text=está aceptada por'); await soloMias();
+      await pg.reload(); await pg.click('#parte-alineacion'); await pg.waitForSelector('text=está aceptada por'); await lasDos();
       bien('la del rival no llega al móvil hasta entregar la propia; con las dos ya no se cambia; si se pierde la respuesta no se manda dos veces');
       await w.abrirRonda(2); await pg.reload(); await pg.waitForSelector('#igual-que'); await pg.click('#igual-que'); await pg.waitForFunction(() => document.querySelector('#mesa-de-0').value === '1');
       await pg.selectOption('#mesa-de-12', ''); await pg.selectOption('#mesa-de-14', '7'); await pg.click('#entregar'); await pg.waitForSelector('text=Alineación entregada.');

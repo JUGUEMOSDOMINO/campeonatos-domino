@@ -100,6 +100,7 @@
 .ap-mesas .ap-jug { grid-column: span 2; }
 .ap-mesas .ap-visitante { background: #f2f4f5; }
 .ap-mesas td::before { content: attr(data-l); display: block; font-size: .65rem; font-weight: 400; color: #555; }
+.ap-mesas .ap-lic { display: block; font-size: 1.15em; }
 .ap-mesas .ap-n { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ap-mesas tfoot th { grid-column: 1 / -1; background: #e6e9eb; }
 .ap-mesas tfoot td:first-of-type { grid-column: 2; }

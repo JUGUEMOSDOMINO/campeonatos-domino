@@ -36,10 +36,10 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       await poner(pg, 6, 'n', 30); await s.mirar('acta llena');
       await pg.click('#revisar'); assert.match(await texto(pg), /¿Está todo bien\?[^]*Ganáis 5 a 2\. Tantos:[^]*La mesa 3 empezó tarde\. Nada más\.[^]*vale como tu firma/); await s.mirar('revisar');
       igual(await forma(pg), ['MESAS', 'EQUIPO LOCAL Peña Alerce', 'EQUIPO VISITANTE Peña Boj', 'P. G.', 'P. P.', 'T. F.', 'T. C.']);
-      igual((await filas(pg))[0], ['1ª', 'Alba Alcor Arce', 'Bruno Brezo Barca', 'Celia Cueva Cantil', 'Dario Duna Dehesa', '1', '0', '350', '101']);
-      igual((await filas(pg)).slice(4, 7).map((f) => [f[0], f[1], f[2], ...f.slice(5)]), [['5ª', 'Iris Isla Ibon', 'Julio Junco Jara', '0', '1', '200', '350'], ['6ª', 'Kira Kiosco Kayak', 'Lara Loma Lago', '1', '0', '350', '30'], ['7ª sin pareja', '(sin pareja)', '', '0', '1', '0', '175']]);
+      igual((await filas(pg))[0], ['1ª', '90101 Alba Alcor', '90102 Bruno Brezo', '90203 Celia Cueva', '90204 Dario Duna', '1', '0', '350', '101']);
+      igual((await filas(pg)).slice(4, 7).map((f) => [f[0], f[1], f[2], ...f.slice(5)]), [['5ª', '90109 Iris Isla', '90110 Julio Junco', '0', '1', '200', '350'], ['6ª', '90111 Kira Kiosco', '90112 Lara Loma', '1', '0', '350', '30'], ['7ª sin pareja', '(sin pareja)', '', '0', '1', '0', '175']]);
       igual(await totales(pg), ['TOTALES', '5', '2', '1950', '965']);
-      assert.match(await texto(pg, '#acta-papel'), /SIN VALIDAR[^]*P\. G\., P\. P\., T\. F\. y T\. C\. son del equipo local, Peña Alerce\.[^]*Capitán Equipo Local[^]*Fdo\.: Alba Alcor Arce\s+Enviar el acta vale como tu firma\.[^]*Capitán Equipo Visitante[^]*Fdo\.:/i);
+      assert.match(await texto(pg, '#acta-papel'), /SIN VALIDAR[^]*Las cuatro columnas son de Peña Alerce: partidas ganadas \(P\.\sG\.\) y perdidas \(P\.\sP\.\), tantos a favor \(T\.\sF\.\) y en contra \(T\.\sC\.\)\. Las de Peña Boj son al revés\.[^]*Capitán Equipo Local[^]*Fdo\.: Alba Alcor Arce\s+Enviar el acta vale como tu firma\.[^]*Capitán Equipo Visitante[^]*Fdo\.:/i);
       await pg.click('#cambiar-algo'); await pg.fill('#p6', '31'); await pg.click('#revisar');
       w.falla = (r) => (/acta$/.test(r) ? 'pierde' : null); await pg.click('#enviar-acta'); await pg.waitForSelector('.eq-espera'); w.falla = null; await pasan(pg, 10); await hay(pg, 'Falta el acta de Peña Boj.');
       igual(w.db.crudo.prepare('SELECT COUNT(*) n, MAX(version) v FROM envios').get().v, 1); igual(w.db.crudo.prepare('SELECT COUNT(*) n FROM usos WHERE torneo = ?').get(T).n, 3);
@@ -62,7 +62,7 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       await pg.click('#imprimir-acta'); igual(await pg.evaluate(() => window.__impreso), 1);
       await pg.emulateMedia({ media: 'print' }); const pdf = await pg.pdf({ preferCSSPageSize: true, printBackground: true }); if (process.env.FOTO) fs.writeFileSync(process.env.FOTO + '/acta.pdf', pdf);
       igual((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 1); assert(/MediaBox \[0 0 59[45]\S* 84[12]/.test(pdf.toString('latin1')), 'A4'); igual(await pg.evaluate(() => [...document.querySelectorAll('header.barra, .pie, .cab, .eq-yo, .eq-papel-botones')].filter((e) => e.getClientRects().length).length), 0);
-      bien('el acta se ve, se guarda como imagen y se imprime en una sola hoja A4, sin nada más de la página y sin licencias');
+      bien('el acta se ve, se guarda como imagen y se imprime en una sola hoja A4, sin nada más de la página');
       await s.ctx.close();
     },
     /* ---- sin alineaciones, la Mesa y la suplantación ---- */
@@ -93,12 +93,58 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       bien('con los nombres y las incidencias más largos no se corta nada, ni en la pantalla ni en la imagen; el texto nunca se toma por HTML');
       await s.ctx.close();
     },
+    /* ---- las licencias en las casillas ---- */
+    async () => {
+      const J = X.campeonato({ n: 4, jugadas: 0, sinJugar: 0 });
+      J.equipos[0].nombre = 'Peña de los Amigos del Dominó de la Avenida Interminable'; J.equipos[3].nombre = 'Supercalifragilisticoespialidosos';
+      for (const e of [J.equipos[0], J.equipos[3]]) for (const p of e.jugadores.slice(1)) Object.assign(p, { nombre: 'Francisco Javier', apellido1: 'Fernández de Córdoba y Etxeberriagoikoetxea' });
+      const [, uno, dos] = J.equipos[0].jugadores;
+      Object.assign(uno, { lic: '912345', nombre: 'José Vicente', apellido1: 'Ruiz de la Torre', apellido2: 'Mayayo' });
+      Object.assign(dos, { lic: '46/9123', nombre: 'José Antonio', apellido1: 'Ruiz de la Torre', apellido2: 'Otro' });
+      const w = await crear({ J, forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1)); await w.alinear(4, w.parejas(4));
+      const incidencias = 'palabra '.repeat(40).slice(0, 250); await w.enviar(4, siete([350, 349]), { texto: incidencias });
+      const s = await abrir(b, w, URL_), { pg } = s; await entrar(pg, 1); await pg.waitForSelector('#revisar');
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) await poner(pg, n, 'n', 349);
+      await pg.fill('#incidencias', incidencias);
+      const casillas = () => pg.$$eval('.ap-mesas tbody tr:first-child .ap-jug', (l) => l.map((x) => [...x.childNodes].map((y) => y.textContent)));
+      const esperado = [['90101', 'Alba Alcor'], ['912345', 'José Ruiz de la Torre'], ['90401', 'Alba Alcor'], [w.J.equipos[3].jugadores[1].lic, 'Francisco Fernández de Córdoba y Etxeberriagoikoetxea']];
+      const mirarActa = async (donde) => {
+        igual(await casillas(), esperado, donde);
+        igual((await filas(pg))[1].slice(1, 3), ['46/9123 José Ruiz de la Torre', '90104 Francisco Fernández de Córdoba y Etxeberriagoikoetxea'], donde);
+        for (const ancho of [320, 1000]) {
+          await pg.setViewportSize({ width: ancho, height: 800 });
+          igual(await pg.$$eval('.acta-papel td, .acta-papel th', (l) => l.filter((x) => x.getClientRects().length && x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent)), [], donde + ' cabe a ' + ancho);
+          igual(await pg.$$eval('.ap-lic', (l) => [l.length, l.filter((x) => x.getClientRects().length !== 1 || x.getBoundingClientRect().height > 2 * parseFloat(getComputedStyle(x).fontSize)).length]), [28, 0], donde + ' licencias enteras en un renglón a ' + ancho);
+        }
+        await pg.setViewportSize({ width: 320, height: 800 }); await s.mirar(donde);
+      };
+      await pg.click('#revisar'); await pg.waitForSelector('#enviar-acta'); await mirarActa('revisar');
+      assert.match(await texto(pg, '#acta-papel'), /Fdo\.: Alba Alcor Arce/);                                  // en las firmas, el nombre entero
+      await pg.click('#enviar-acta'); await hay(pg, 'Encuentro validado.');
+      await pg.evaluate(() => { window.__pintado = []; const f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (x, ...r) { window.__pintado.push([String(x), this.font]); return f.call(this, x, ...r); }; });
+      await pg.click('#ver-acta'); await mirarActa('ver');
+      const [baja] = await Promise.all([pg.waitForEvent('download'), pg.click('#guardar-imagen')]), png = fs.readFileSync(await baja.path());
+      igual([baja.suggestedFilename(), png.readUInt32BE(16), png.readUInt32BE(20)], ['acta-ronda-1.png', 1240, 1754]); if (process.env.FOTO) fs.writeFileSync(process.env.FOTO + '/lic.png', png);
+      const pintado = await pg.evaluate(() => window.__pintado), letra = (t) => pintado.filter(([x]) => x === t).map(([, f]) => [/^(700|bold) /.test(f), parseInt(f.split(' ')[1], 10)]);
+      igual([letra('912345')[0], letra('46/9123')[0]], [[true, 24], [true, 24]]);
+      const todo = pintado.map(([x]) => x).join(' ');
+      for (const x of ['2450', '2443', 'José Ruiz de la', 'Las cuatro columnas son de', 'son al revés.']) assert(todo.includes(x), 'en la imagen falta ' + x);
+      assert(!/José Vicente|José Antonio|Mayayo/.test(todo), 'en la imagen, solo el nombre corto');
+      await pg.emulateMedia({ media: 'print' });
+      igual(await casillas(), esperado, 'al imprimir'); assert.match(await texto(pg, '.ap-nota'), /Las de Supercalifragilisticoespialidosos son al revés\./);
+      const pdf = await pg.pdf({ preferCSSPageSize: true, printBackground: true }); if (process.env.FOTO) fs.writeFileSync(process.env.FOTO + '/lic.pdf', pdf);
+      igual((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 1); assert(/MediaBox \[0 0 59[45]\S* 84[12]/.test(pdf.toString('latin1')), 'A4');
+      const fuera = [await pg.evaluate(() => location.href + document.title + JSON.stringify(localStorage) + JSON.stringify(sessionStorage)), s.consola.join('\n'), w.peticiones.map((p) => p.ruta + (p.cuerpo || '').replace(/"(ct|iv|clave|sello|marca)":"[^"]*"/g, '')).join('\n')].join('\n');
+      assert(!/912345|46\\?\/9123|(?<![0-9A-Za-z])9\d{4}(?![0-9A-Za-z])/.test(fuera), 'una licencia sale del acta');
+      bien('cada casilla del acta lleva la licencia arriba y el nombre corto debajo (revisar, ver, imagen e impresión), en una hoja A4 y sin cortes a 320 px; las firmas, con el nombre entero');
+      await s.ctx.close();
+    },
     /* ---- lo enviado con la pantalla anterior, y por tiempo ---- */
     async () => {
       const w = await crear({ forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1)); await w.alinear(2, w.parejas(2));
       const todas = siete([350, 100], { 2: [240, 180] }); await w.enviar(1, todas); await w.enviar(2, todas, { texto: 'Sin más.' });
       const s = await abrir(b, w, URL_), { pg } = s; await entrar(pg, 2); await hay(pg, 'Encuentro validado.'); await pg.click('#ver-acta');
-      assert.match(await texto(pg), /Perdéis 0 a 7\./); igual((await filas(pg))[1].slice(0, 2), ['2ª por tiempo', 'Celia Cueva Cantil']); igual(await totales(pg), ['TOTALES', '7', '0', '2340', '780']);
+      assert.match(await texto(pg), /Perdéis 0 a 7\./); igual((await filas(pg))[1].slice(0, 2), ['2ª por tiempo', '90103 Celia Cueva']); igual(await totales(pg), ['TOTALES', '7', '0', '2340', '780']);
       assert.match(await texto(pg, '#acta-papel'), /VALIDADA[^]*Peña Boj: Sin más\./);
       bien('las alineaciones y actas ya enviadas se ven en el acta nueva, con las mesas acabadas por tiempo señaladas y el resultado visto por quien mira');
       await s.ctx.close();
