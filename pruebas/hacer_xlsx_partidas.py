@@ -1,7 +1,8 @@
 """Crea un .xlsx de parejas de prueba con la hoja WEB de una partida (la seleccionada) y las hojas _WEBC, _R1…_Rn y P.1…P.n como las de un Excel real
-(mismas columnas que 17_Campeonato_TORREFIEL…), a partir de los jornada_NN.json de una carpeta de pruebas/datos. Con ellos publicar.html tiene que sacar
+(mismas columnas que 17_Campeonato_TORREFIEL…; vale también para individual), a partir de los jornada_NN.json de una carpeta de pruebas/datos. Con ellos publicar.html tiene que sacar
 de las hojas de datos las demás partidas y dar otra vez esos mismos JSON. Solo sirve para probar: el .xlsx no se sube al repo.
-Uso: python3 hacer_xlsx_partidas.py datos/parejas-ejemplo-2026-11-14 <partida en WEB> salida.xlsx [partida_sin_datos ...] [--sin-fijar-1]"""
+Uso: python3 hacer_xlsx_partidas.py datos/parejas-ejemplo-2026-11-14 <partida en WEB> salida.xlsx [partida_sin_datos ...] [--sin-fijar-1] [--licencias]
+Con --licencias la hoja WEB es 1.2 y trae j1_licencia y j2_licencia (BF y BG), inventadas; el participante 3 no tiene."""
 import json, os, subprocess, sys
 from openpyxl import load_workbook
 
@@ -18,6 +19,14 @@ wb = load_workbook(salida)
 for fila in wb['WEB'].iter_rows(min_row=4, min_col=29, max_col=41):
     if fila[7].value == 'descanso':
         fila[10].value = None; fila[12].value = None
+if '--licencias' in sys.argv:
+    web = wb['WEB']
+    web['A1'] = '1.2'; web['BF3'] = 'j1_licencia'; web['BG3'] = 'j2_licencia'
+    for p in js[k0]['participantes']:
+        if p['id'] != 3:
+            web['BF%d' % (3 + p['id'])] = 90000 + p['id']
+            if p['j2_nombre']:
+                web['BG%d' % (3 + p['id'])] = '99/%d' % (9000 + p['id'])
 n = js[k0]['torneo']['n_jornadas']
 puntos = js[k0]['torneo']['puntos_ausencia']
 base = js[k0]
@@ -26,7 +35,7 @@ base = js[k0]
 w = wb.create_sheet('_WEBC')
 CHOOSE = {'G': ('grp', 'K'), 'H': ('crank', 'BA'), 'I': ('ckey', 'BB'), 'J': ('done', 'AQ'), 'K': ('pf', 'AO'), 'L': ('win', 'AR'), 'M': ('PG', 'AS'), 'N': ('TF', 'AT'),
           'O': ('TC', 'AU'), 'P': ('pend', 'BG'), 'Q': ('fret', 'L'), 'R': ('faus', 'L'), 'S': ('tie', 'BF'), 'AA': ('t_tex', 'BO'), 'AB': ('t_tgrp', 'BP'), 'AC': ('t_tph', 'BQ'),
-          'AD': ('t_tauto', 'BR'), 'AE': ('t_tdone', 'BS'), 'AF': ('t_lpf', 'BX'), 'AG': ('t_rpf', 'BY'), 'AH': ('t_i1', 'BM'), 'AJ': ('t_d1', 'BN')}
+          'AD': ('t_tauto', 'BR'), 'AE': ('t_tdone', 'BS'), 'AF': ('t_lpf', 'BX'), 'AG': ('t_rpf', 'BY'), 'AH': ('t_i1', 'BM'), 'AI': ('t_i2', 'BT'), 'AJ': ('t_d1', 'BN'), 'AK': ('t_d2', 'BU')}
 rs = lambda col, fila='2': ','.join("'_R%d'!%s%s" % (k, col, fila) for k in range(1, 15))
 for c, (h, col) in CHOOSE.items():
     w[c + '1'] = h
@@ -84,4 +93,6 @@ for k in range(1, 15):
             r['BM%d' % i] = m['izq'][0]; r['BN%d' % i] = 1001; r['BX%d' % i] = m['t_izq']; r['BY%d' % i] = 0
         else:
             r['BM%d' % i] = m['izq'][0]; r['BN%d' % i] = m['dcha'][0]; r['BX%d' % i] = m['t_izq']; r['BY%d' % i] = m['t_dcha']
+            if len(m['izq']) > 1:  # individual: dos jugadores por lado
+                r['BT%d' % i] = m['izq'][1]; r['BU%d' % i] = m['dcha'][1]
 wb.save(salida)
