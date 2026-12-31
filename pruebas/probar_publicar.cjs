@@ -1469,6 +1469,128 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
     assert.deepStrictEqual(errores, []);
   }
 
+  /* ============ El ranking en sombra (assets/ranking-sombra.js): calcula desde las hojas de entrada, compara con la hoja WEB y solo avisa. Datos inventados ============ */
+  {
+    const M = require('../assets/motor_ranking.js'), S = require('../assets/ranking-sombra.js');
+    // 8 jugadores ficticios, un SP y un Open de 4 parejas; en el Open, la cuarta pareja abandona en la partida 3
+    const jugadores = ['Aino Aomar Aorda', 'Bino Bomar Borda', 'Cino Comar Corda', 'Dino Domar Dorda', 'Eino Eomar Eorda', 'Fino Fomar Forda', 'Gino Gomar Gorda', 'Hino Homar Horda'].map((t, i) => {
+      const [nombre, apellido1, apellido2] = t.split(' ');
+      return { codigo: `J000${i + 1}`, nombre, apellido1, apellido2, renuncia_ce: false, plaza_suelta: null, notas: null };
+    });
+    const licencias = jugadores.map((j, i) => ({ licencia: `46/ 900${i + 1}`, codigo: j.codigo, asociacion: 'Asociación de ejemplo', desde: 2025, hasta: null, alta: null }));
+    const torneoDe = (col, tipo, fecha, parejas, cuarta) => ({ col, nombre: `${col}º TORNEO INVENTADO`, fecha, tipo, fecha_licencias: null, partidas: 7, categoria_forzada: null, web_id: null,
+      resultados: parejas.map(([a, b], i) => ({ grupo: 'A', puesto: i + 1, lic1: licencias[a].licencia, lic2: licencias[b].licencia, ...(i === 3 ? cuarta : {}) })) });
+    const datos = { formato: 'ranking-fvd-datos', version: 1, temporada: '2026-27', cerrada: false, plazas_manual: { sp: [], open: [] }, jugadores, licencias,
+      ajustes: { antes_alta: true, n_mejores: 7, plazas_ce: 6, web_id: 'ranking-en-sombra', normativa_url: null, contacto: 'Mesa inventada' },
+      torneos: [torneoDe(1, 'sp', '2026-09-12', [[0, 1], [2, 3], [4, 5], [6, 7]]), torneoDe(2, 'federacion', '2026-10-10', [[0, 2], [4, 6], [1, 3], [5, 7]], { retirada: 3, caso: '9' })] };
+    const bueno = M.calcular(datos).doc, copia = (o) => JSON.parse(JSON.stringify(o));
+    assert.strictEqual(bueno.ranking.length, 8);
+    assert.deepStrictEqual(S.comparar(bueno, copia(bueno)), []);
+
+    // comparar(): abandono, empate, media plaza, plaza por repartir, quien solo sale en un lado y quien no tiene licencia
+    {
+      const otro = copia(bueno), conAb = otro.ranking.find((f) => f.abandonos.length);
+      conAb.abandonos = []; conAb.empate = !conAb.empate; conAb.plaza_sp = conAb.plaza_sp === 0.5 ? 0 : 0.5; conAb.por_repartir = 'open'; conAb.pareja_n = 5;
+      const [d, ...mas] = S.comparar(bueno, otro);
+      assert(!mas.length && /abandono en el torneo 2: sí \/ no/.test(d.texto) && /empate: /.test(d.texto) && /plaza SP: [^/]+ \/ ½/.test(d.texto) && /plaza por repartir: no \/ Open, pareja 5/.test(d.texto), d.texto);
+      const sin = copia(bueno); sin.ranking.pop();
+      assert.deepStrictEqual(S.comparar(bueno, sin).map((x) => x.texto), [`solo sale en tu Excel, con ${bueno.ranking[7].total} puntos`]);
+      assert.deepStrictEqual(S.comparar(sin, bueno).map((x) => x.texto), [`solo sale en el cálculo nuevo, con ${bueno.ranking[7].total} puntos`]);
+      const sinLic = copia(bueno); for (const f of sinLic.ranking) f.licencia = null;
+      assert.deepStrictEqual(S.comparar(sinLic, bueno), []);
+      bien('ranking en sombra: comparar() ve abandonos, empates, medias plazas, plazas por repartir y quien solo sale en un lado; une por nombre si no hay licencia');
+    }
+
+    const fDatos = path.join(tmp, 'sombra-datos.json');
+    fs.writeFileSync(fDatos, JSON.stringify(datos));
+    const libro = (nombre, web, conDatos = true) => {
+      const j = path.join(tmp, nombre + '.json'), f = path.join(tmp, nombre + '.xlsx');
+      fs.writeFileSync(j, JSON.stringify(web));
+      execFileSync('python3', [path.join(__dirname, 'hacer_xlsx_ranking.py'), j, f, ...(conDatos ? ['--datos', fDatos] : [])]);
+      return f;
+    };
+    const r = 'datos/ranking-en-sombra/actual.json';
+    const sinCod = (o) => { const c = copia(o); delete c.publicado; for (const f of c.ranking) delete f.codigo; return c; };      // los códigos de persona se crean al azar
+    const sesion = async (preparar) => {
+      const e = await escenario({ semilla: sembrarWeb });
+      await e.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
+      if (preparar) await preparar(e);
+      await abrir(e.pg);
+      return e;
+    };
+    const elegir = async (pg, f) => { await pg.setInputFiles('#archivo', f); await pg.waitForSelector('#sombra-aviso:not(:has-text("Comprobando"))'); return pg.textContent('#sombra-aviso'); };
+    const publicar = async ({ pg, api }) => {
+      await pg.check('input[name=destino][value=web]');
+      await pg.click('#publicar');
+      await pg.waitForSelector('#registro:has-text("Ranking publicado")');
+      return api.json('web', r);
+    };
+
+    // coincide
+    const uno = await sesion();
+    assert.strictEqual(await elegir(uno.pg, libro('coincide', bueno)), 'El cálculo nuevo coincide con tu Excel.');
+    assert.strictEqual(await uno.pg.locator('#sombra-detalle, #sombra-copiar').count(), 0);
+    const publicado = sinCod(await publicar(uno));
+    assert.strictEqual(await uno.pg.textContent('#sombra-aviso'), 'El cálculo nuevo coincide con tu Excel.');      // cambiar de destino no lo pierde
+    assert.deepStrictEqual(publicado.ranking.map((f) => [f.puesto, f.total, f.puntos]), bueno.ranking.map((f) => [f.puesto, f.total, f.puntos]));
+    assert.deepStrictEqual(uno.errores, []);
+    bien('ranking en sombra: si todo cuadra, «El cálculo nuevo coincide con tu Excel», sin desplegable');
+
+    // difiere en un puesto, en un torneo y en una plaza
+    const mal = copia(bueno), conPlaza = mal.ranking.findIndex((f) => f.plaza_ranking);
+    const [enPuesto, enTorneo] = mal.ranking.map((_, i) => i).filter((i) => i !== conPlaza && mal.ranking[i].puntos[0] > 10).reverse();
+    assert(conPlaza >= 0 && enPuesto === 7);
+    mal.ranking[enPuesto].puesto += 1;
+    mal.ranking[enTorneo].puntos[0] -= 10; mal.ranking[enTorneo].total -= 10;
+    Object.assign(mal.ranking[conPlaza], { plaza_ranking: false, plaza_ce: mal.ranking[conPlaza].plaza_sp > 0 || mal.ranking[conPlaza].plaza_open > 0 });
+    const dos = await sesion(), de = (i) => [mal.ranking[i], bueno.ranking[i]];
+    assert.strictEqual(await elegir(dos.pg, libro('difiere', mal)), 'El cálculo nuevo no coincide en 3 jugadores. Se publica lo de tu Excel.');
+    assert.strictEqual(await dos.pg.locator('#sombra-detalle[open]').count(), 0);
+    await dos.pg.click('#sombra-detalle summary');
+    const lista = await dos.pg.$$eval('#sombra-detalle li', (l) => l.map((x) => x.textContent));
+    assert(lista.length === 3 && jugadores.filter((j) => lista.join().includes(`${j.nombre} ${j.apellido1}`)).length === 3, lista.join('\n'));
+    await dos.pg.click('#sombra-copiar');
+    await dos.pg.waitForSelector('text=Copiado. Ya puedes pegarlo.');
+    const res = await dos.pg.evaluate(() => navigator.clipboard.readText());
+    let [m, b2] = de(enPuesto);
+    assert(res.includes(`Puesto ${m.puesto}: puesto: ${m.puesto} / ${b2.puesto}`), res);
+    [m, b2] = de(enTorneo);
+    assert(res.includes(`total: ${m.total} / ${b2.total} · torneo 1: ${m.puntos[0]} / ${b2.puntos[0]}`), res);
+    assert(res.includes(`Puesto ${mal.ranking[conPlaza].puesto}: plaza del ranking: no / sí`), res);
+    for (const j of jugadores) for (const x of [j.nombre, j.apellido1, j.apellido2, j.codigo]) assert(!res.includes(x), 'el resumen lleva ' + x);
+    assert(!/46\/|\b900\d\b|Asociación|INVENTADO/.test(res), res);
+    assert.strictEqual(res.split('\n').length, 4);
+    await dos.pg.setViewportSize({ width: 320, height: 640 });
+    assert(await dos.pg.evaluate(() => document.documentElement.scrollWidth) <= 320, 'a 320 px se sale por la derecha');
+    await dos.pg.setViewportSize({ width: 1000, height: 900 });
+    const conDif = await publicar(dos);
+    assert.deepStrictEqual(conDif.ranking.map((f) => [f.puesto, f.total, f.puntos, f.plaza_ranking]), mal.ranking.map((f) => [f.puesto, f.total, f.puntos, f.plaza_ranking]));
+    assert.deepStrictEqual(dos.errores, []);
+    bien('ranking en sombra: con un puesto, un torneo y una plaza distintos dice en 3 jugadores, quién y en qué; el resumen que se copia no lleva nombres, licencias ni códigos; cabe a 320 px y se publica lo del Excel');
+
+    // Excel antiguo o sin las hojas de entrada
+    assert.strictEqual(await elegir(dos.pg, libro('antiguo', bueno, false)), 'El cálculo nuevo no puede leer este Excel: es antiguo o le falta una hoja. Se publica lo de tu Excel.');
+    assert.strictEqual(await dos.pg.isDisabled('#publicar'), false);
+    bien('ranking en sombra: un Excel sin las hojas de entrada lo dice en una línea y deja publicar');
+
+    // el módulo falla: se publica exactamente lo mismo que cuando va bien
+    for (const [ruta, cuerpo] of [['motor_ranking.js', 'throw new Error("roto")'], ['ranking-sombra.js', 'esto no es javascript {']]) {
+      const tres = await sesion((e) => e.ctx.route(`**/assets/${ruta}*`, (x) => x.fulfill({ contentType: 'text/javascript', body: cuerpo })));
+      assert.strictEqual(await elegir(tres.pg, libro('coincide', bueno)), 'No se ha podido hacer el cálculo nuevo. Se publica lo de tu Excel.');
+      assert.deepStrictEqual(sinCod(await publicar(tres)), publicado);
+    }
+    bien('ranking en sombra: si el módulo del cálculo falla, una línea, y se publica exactamente lo mismo');
+
+    // el cálculo no acaba
+    const cuatro = await sesion(async (e) => { await e.pg.clock.install(); await e.ctx.route('**/assets/ranking-sombra.js*', (x) => x.fulfill({ contentType: 'text/javascript', body: '' })); });
+    await cuatro.pg.setInputFiles('#archivo', libro('coincide', bueno));
+    await cuatro.pg.waitForSelector('#sombra-aviso:has-text("Puedes publicar sin esperar")');
+    assert.strictEqual(await cuatro.pg.isDisabled('#publicar'), false);
+    await cuatro.pg.clock.fastForward(31000);
+    await cuatro.pg.waitForSelector('#sombra-aviso:has-text("tarda demasiado")');
+    bien('ranking en sombra: mientras calcula se puede publicar; a los 30 segundos se deja y lo dice');
+  }
+
   /* ============ Hoja de resumen de un organizador: a la web, parejas con solo Clasificación y sin licencias; el bloque del ranking, al portapapeles ============ */
   {
     const OJ = '1-campeonato-de-ejemplo-de-parejas-2027-02-06', ref = leerJson(OJ + '/actual.json'), ID = ref.torneo.id;

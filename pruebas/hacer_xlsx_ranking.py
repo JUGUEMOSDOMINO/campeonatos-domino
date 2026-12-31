@@ -1,7 +1,9 @@
 """Crea un .xlsx pequeño con la hoja WEB del ranking (contrato 1.4, Diseno_ranking.md §3.7 de programas-domino)
 a partir de un actual.json de ranking de prueba. Solo sirve para probar publicar.html: el .xlsx no se sube al repo.
-Uso: python3 hacer_xlsx_ranking.py pruebas/datos/ranking-ejemplo/actual.json salida.xlsx [--errores N]"""
+Uso: python3 hacer_xlsx_ranking.py pruebas/datos/ranking-ejemplo/actual.json salida.xlsx [--errores N] [--datos datos.json]
+Con --datos (formato de programas-domino, docs/ranking/Datos_ranking.md; siempre inventados) escribe además las hojas de entrada, para el cálculo nuevo."""
 import json, sys
+from datetime import date
 from openpyxl import Workbook
 
 META = ['id', 'nombre', 'tipo', 'temporada', 'estado', 'fecha', 'n_torneos', 'n_mejores', 'plazas_ce', 'plazas_ranking', 'sp_jugado', 'open_jugado',
@@ -40,4 +42,30 @@ for r, f in enumerate(j['ranking'], 4):
 # otras hojas del Excel del ranking, que publicar.html no debe leer
 for h in ('INICIO', 'Jugadores', 'Licencias', 'Torneos', 'Resultados', 'Ranking'):
     wb.create_sheet(h)['A1'] = 'no se lee'
+if '--datos' in sys.argv:
+    d = json.load(open(sys.argv[sys.argv.index('--datos') + 1], encoding='utf-8'))
+    dia = lambda x: date.fromisoformat(x) if x else None
+    def filas(hoja, fila, columnas, valores):
+        for c, v in zip(columnas, valores):
+            wb[hoja][f'{c}{fila}'] = v
+    ini, a = wb['INICIO'], d['ajustes']
+    for r, v in ((4, d['temporada']), (5, 'SÍ' if a['antes_alta'] else 'NO'), (6, 'SÍ' if d['cerrada'] else 'NO'), (7, a['n_mejores']), (8, a['plazas_ce']), (9, a['web_id'])):
+        ini[f'C{r}'] = v
+    for base, lista in ((26, d['plazas_manual']['sp']), (30, d['plazas_manual']['open'])):
+        for i, v in enumerate(lista):
+            ini[f'C{base + i}'] = v
+    filas('Jugadores', 2, 'ABS', ('Código', 'Nombre', 'Plaza suelta'))
+    for r, j in enumerate(d['jugadores'], 3):
+        lic = [x['licencia'] for x in d['licencias'] if x['codigo'] == j['codigo']]
+        filas('Jugadores', r, 'ABCDEHS', (j['codigo'], j['nombre'], j['apellido1'], j['apellido2'], lic[-1] if lic else None,
+                                          'X' if j['renuncia_ce'] else None, {'va': 'Va', 'no_va': 'No va'}.get(j['plaza_suelta'])))
+    for r, x in enumerate(d['licencias'], 3):
+        filas('Licencias', r, 'ABCDEF', (x['licencia'], x['codigo'], x['asociacion'], x['desde'], x['hasta'], dia(x['alta'])))
+    wb['Torneos']['B2'] = 'Nombre corto'
+    tipos = {'sp': 'SP', 'federacion': 'Federación', 'asociacion': 'Asociación'}
+    for t in d['torneos']:
+        filas('Torneos', 2 + t['col'], 'ABCDEFJ', (t['col'], t['nombre'], dia(t['fecha']), tipos.get(t['tipo']), dia(t.get('fecha_licencias')), t['partidas'], t.get('categoria_forzada')))
+        for i, f in enumerate(t['resultados']):
+            filas('Resultados', 6 + 203 * (t['col'] - 1) + i, 'ABCDEFGHIJKL',
+                  [f.get(k) for k in ('grupo', 'puesto', 'lic1', 'nombre1', 'lic2', 'nombre2', 'retirada', 'lic_sust', 'nombre_sust', 'sustituye_a', 'partidas_sust', 'caso')])
 wb.save(sys.argv[2])

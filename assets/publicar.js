@@ -465,6 +465,7 @@
 
   // Vuelve al principio: nada leído, nada que confirmar. (Lo que hay en el campo de archivo lo limpia quien llama.)
   function reiniciar() {
+    pararSombra();
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
       dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null, unaCopia: false, detalle: null, detalleLibro: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
@@ -1408,8 +1409,54 @@
     await montarCopia(false, propuestaDe(NOMBRE_TIPO.ranking));
     pintarFrase();
     pintarDestino();
+    compararEnSombra();
     pintarRanking();
     $('#registro').hidden = true; $('#reintento').hidden = true; $('#resultado').hidden = true;
+  }
+  /* ---------- el ranking en sombra (assets/ranking-sombra.js): calcula por su cuenta y compara con la hoja WEB. Solo avisa: se publica lo del Excel ---------- */
+  const SOMBRA_JS = 'assets/ranking-sombra.js?v=20261231a', SOMBRA_MAX_MS = 30000;
+  const SOMBRA_ERROR = { antiguo: 'El cálculo nuevo no puede leer este Excel: es antiguo o le falta una hoja.', tarda: 'El cálculo nuevo tarda demasiado y se ha dejado.', fallo: 'No se ha podido hacer el cálculo nuevo.' };
+  let sombraW = null;
+  function pararSombra() { if (sombraW) { sombraW.terminate(); sombraW = null; } }
+  function compararEnSombra() {
+    pararSombra();
+    const rk = E.rk;
+    let reloj = null;
+    const acabar = (r) => {
+      clearTimeout(reloj);
+      if (E.rk !== rk) return;      // ya se ha elegido otro archivo
+      pararSombra();
+      rk.sombra = r;
+      const caja = $('#sombra');
+      if (caja) poner(caja, sombraUI(r));
+    };
+    rk.sombra = null;
+    try {
+      sombraW = new Worker(SOMBRA_JS);
+      sombraW.onmessage = (ev) => acabar(ev.data);
+      sombraW.onerror = (ev) => { ev.preventDefault(); acabar({ error: 'fallo' }); };
+      reloj = setTimeout(() => acabar({ error: 'tarda' }), SOMBRA_MAX_MS);
+      sombraW.postMessage({ bytes: E.orig.bytes, excel: rk.docExcel });
+    } catch (e) { acabar({ error: 'fallo' }); }
+  }
+  function sombraUI(r) {
+    const linea = (clase, t) => el('p', { class: clase, id: 'sombra-aviso' }, t);
+    if (!r) return linea('nota sep-12', 'Comprobando con el cálculo nuevo… Puedes publicar sin esperar.');
+    if (r.error) return linea('nota caja sep-12', `${SOMBRA_ERROR[r.error]} Se publica lo de tu Excel.`);
+    const n = r.jugadores.length;
+    if (!n) return linea('nota sep-12', 'El cálculo nuevo coincide con tu Excel.');
+    const hecho = el('div', { 'aria-live': 'polite' });
+    const copiar = el('button', { type: 'button', class: 'boton sec', id: 'sombra-copiar' }, 'Copiar resumen sin nombres');
+    copiar.addEventListener('click', () => {
+      const ok = () => poner(hecho, el('p', { class: 'nota' }, 'Copiado. Ya puedes pegarlo.'));
+      const mal = () => poner(hecho, el('p', { class: 'nota' }, 'No se ha podido copiar. Selecciona el texto de abajo y cópialo a mano.'), el('pre', { class: 'excel-bloque' }, r.resumen));
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(r.resumen).then(ok, mal); else mal();
+    });
+    return [linea('nota caja sep-12', `El cálculo nuevo no coincide en ${n === 1 ? '1 jugador' : n + ' jugadores'}. Se publica lo de tu Excel.`),
+      el('details', { class: 'sep-10', id: 'sombra-detalle' }, el('summary', null, 'Ver quién y en qué'),
+        el('p', { class: 'nota' }, 'En cada par de cifras, la primera es la de tu Excel y la segunda la del cálculo nuevo.'),
+        el('ul', { class: 'vals' }, r.jugadores.map((j) => el('li', null, el('b', null, `Puesto ${j.puesto} · ${j.nombre}: `), j.texto)))),
+      el('div', { class: 'acciones' }, copiar), hecho];
   }
   // En el JSON del ranking cada jugador sale con el nombre del Excel (el de las licencias de la Federación): el panel no lo cambia. Del archivo de nombres solo salen las otras formas en que
   // se registró (`otros_nombres`, contrato 1.5), para la ficha. Las filas se unen con su jugador por la licencia (los puntos van por el código interno, no por el nombre).
@@ -1491,7 +1538,7 @@
       el('tbody', null, d.ranking.slice(0, 10).map((f) => el('tr', null, el('td', null, f.puesto), el('td', { class: 'gan' }, f.total),
         el('td', { class: 'pareja' }, el('span', { class: 'nom' }, `${f.nombre || ''} ${f.apellido1 || ''}`)), el('td', null, f.licencia || ''), el('td', null, marcas(f)))))));
     const bloquea = E.valsRk.some((x) => x.gravedad === 'bloquea');
-    poner($('#revision'), resumen, el('ul', { class: 'vals' }, vals),
+    poner($('#revision'), resumen, el('div', { id: 'sombra', 'aria-live': 'polite' }, sombraUI(E.rk.sombra)), el('ul', { class: 'vals' }, vals),
       el('p', { class: 'nota sep-12' }, 'Este Excel es el del ranking. Lleva las licencias de los jugadores: a la web solo suben cifradas con la contraseña, y en borradores se quedan en el repositorio privado.'),
       nombresRankingUI(),
       bloquea ? null : [el('p', { class: 'nota sep-12' }, 'Así empieza el ranking que verá la web:'), tabla]);
