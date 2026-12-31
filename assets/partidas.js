@@ -141,7 +141,10 @@
       const sigue = (q) => !sp || ((q === 1 ? n1 : n2) === (q === 1 ? fw.j1_nombre : fw.j2_nombre) && (q === 1 ? a1 : a2) === (q === 1 ? fw.j1_apellido1 : fw.j2_apellido1));
       const ap2 = {};
       for (const [h, col] of Object.entries(colAp2)) { const q = h === 'j1_apellido2' ? 1 : 2; ap2[h] = (ind && q === 2) || !sigue(q) ? null : W(col); }
-      participantes.push({ ...ap2, id: s, j1_nombre: n1 || null, j1_apellido1: a1 || null, j2_nombre: ind ? null : n2 || null, j2_apellido1: ind ? null : a2 || null,
+      // Contrato 1.2: las licencias solo están en la hoja WEB; en el SP, solo valen si el jugador de esta partida es el de WEB.
+      const lic = {};
+      if (raw.conLic) for (const [h, q] of [['j1_licencia', 1], ['j2_licencia', 2]]) lic[h] = sigue(q) && fw[h] != null ? fw[h] : null;
+      participantes.push({ ...ap2, ...lic, id: s, j1_nombre: n1 || null, j1_apellido1: a1 || null, j2_nombre: ind ? null : n2 || null, j2_apellido1: ind ? null : a2 || null,
         corto: corto || null, zona: zona || null, grupo: txt(grp[s]), ret: ret[s] === 1 ? 1 : 0, ret_desde: ret[s] === 1 ? num(retd[s]) : null, _ref: s + 3 });
     }
 
