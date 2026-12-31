@@ -97,20 +97,20 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
     async () => {
       const J = X.campeonato({ n: 4, jugadas: 0, sinJugar: 0 });
       J.equipos[0].nombre = 'Peña de los Amigos del Dominó de la Avenida Interminable'; J.equipos[3].nombre = 'Supercalifragilisticoespialidosos';
-      for (const e of [J.equipos[0], J.equipos[3]]) for (const p of e.jugadores.slice(1)) Object.assign(p, { nombre: 'Francisco Javier', apellido1: 'Fernández de Córdoba y Etxeberriagoikoetxea' });
+      for (const e of [J.equipos[0], J.equipos[3]]) for (const p of e.jugadores.slice(1)) Object.assign(p, { nombre: 'Fabián Francisco', apellido1: 'Fernández de Fuentes y Figueroagoikoetxea', apellido2: 'Ferrer' });
       const [, uno, dos] = J.equipos[0].jugadores;
-      Object.assign(uno, { lic: '912345', nombre: 'José Vicente', apellido1: 'Ruiz de la Torre', apellido2: 'Mayayo' });
-      Object.assign(dos, { lic: '46/9123', nombre: 'José Antonio', apellido1: 'Ruiz de la Torre', apellido2: 'Otro' });
+      Object.assign(uno, { lic: '912345', nombre: 'Rafael Ramón', apellido1: 'Ruiz de la Rosa', apellido2: 'Rebollo' });
+      Object.assign(dos, { lic: '46/9123', nombre: 'Rafael Román', apellido1: 'Ruiz de la Rosa', apellido2: 'Ríos' });
       const w = await crear({ J, forma: 'actas' }); await w.abrirRonda(1); await w.alinear(1, w.parejas(1)); await w.alinear(4, w.parejas(4));
       const incidencias = 'palabra '.repeat(40).slice(0, 250); await w.enviar(4, siete([350, 349]), { texto: incidencias });
       const s = await abrir(b, w, URL_), { pg } = s; await entrar(pg, 1); await pg.waitForSelector('#revisar');
       for (const n of [1, 2, 3, 4, 5, 6, 7]) await poner(pg, n, 'n', 349);
       await pg.fill('#incidencias', incidencias);
       const casillas = () => pg.$$eval('.ap-mesas tbody tr:first-child .ap-jug', (l) => l.map((x) => [...x.childNodes].map((y) => y.textContent)));
-      const esperado = [['90101', 'Alba Alcor'], ['912345', 'José Ruiz de la Torre'], ['90401', 'Alba Alcor'], [w.J.equipos[3].jugadores[1].lic, 'Francisco Fernández de Córdoba y Etxeberriagoikoetxea']];
+      const esperado = [['90101', 'Alba Alcor'], ['912345', 'Rafael Ruiz de la Rosa'], ['90401', 'Alba Alcor'], [w.J.equipos[3].jugadores[1].lic, 'Fabián Fernández de Fuentes y Figueroagoikoetxea']];
       const mirarActa = async (donde) => {
         igual(await casillas(), esperado, donde);
-        igual((await filas(pg))[1].slice(1, 3), ['46/9123 José Ruiz de la Torre', '90104 Francisco Fernández de Córdoba y Etxeberriagoikoetxea'], donde);
+        igual((await filas(pg))[1].slice(1, 3), ['46/9123 Rafael Ruiz de la Rosa', '90104 Fabián Fernández de Fuentes y Figueroagoikoetxea'], donde);
         for (const ancho of [320, 1000]) {
           await pg.setViewportSize({ width: ancho, height: 800 });
           igual(await pg.$$eval('.acta-papel td, .acta-papel th', (l) => l.filter((x) => x.getClientRects().length && x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent)), [], donde + ' cabe a ' + ancho);
@@ -128,8 +128,8 @@ const pasan = async (pg, s) => { for (; s > 0; s -= 5) { await pg.clock.runFor(M
       const pintado = await pg.evaluate(() => window.__pintado), letra = (t) => pintado.filter(([x]) => x === t).map(([, f]) => [/^(700|bold) /.test(f), parseInt(f.split(' ')[1], 10)]);
       igual([letra('912345')[0], letra('46/9123')[0]], [[true, 24], [true, 24]]);
       const todo = pintado.map(([x]) => x).join(' ');
-      for (const x of ['2450', '2443', 'José Ruiz de la', 'Las cuatro columnas son de', 'son al revés.']) assert(todo.includes(x), 'en la imagen falta ' + x);
-      assert(!/José Vicente|José Antonio|Mayayo/.test(todo), 'en la imagen, solo el nombre corto');
+      for (const x of ['2450', '2443', 'Rafael Ruiz de', 'Las cuatro columnas son de', 'son al revés.']) assert(todo.includes(x), 'en la imagen falta ' + x);
+      assert(!/Ramón|Román|Rebollo|Ríos|Ferrer/.test(todo), 'en la imagen, solo el nombre corto');
       await pg.emulateMedia({ media: 'print' });
       igual(await casillas(), esperado, 'al imprimir'); assert.match(await texto(pg, '.ap-nota'), /Las de Supercalifragilisticoespialidosos son al revés\./);
       const pdf = await pg.pdf({ preferCSSPageSize: true, printBackground: true }); if (process.env.FOTO) fs.writeFileSync(process.env.FOTO + '/lic.pdf', pdf);
