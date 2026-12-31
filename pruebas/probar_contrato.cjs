@@ -327,6 +327,36 @@ console.log('\nVarias partidas de un mismo Excel (hojas _WEBC, _R1…_Rn y P.1�
     assert.deepStrictEqual(r.partidas.map((p) => p.k), [1, 2]);
     for (const p of r.partidas) assert.deepStrictEqual(sin(p.json), ref(p.k));
   });
+  // Contrato 1.2: las licencias (inventadas) solo están en la hoja WEB y tienen que ir en todas las partidas que se sacan de las hojas de datos.
+  for (const [tipo, carpeta] of [['parejas', 'parejas-ejemplo-2026-11-14'], ['individual', 'individual-ejemplo-2026-11-14']]) {
+    ok(`1.2 ${tipo}: con la partida 2 en WEB salen la 1 y la 2, cada participante con las licencias de la hoja WEB`, () => {
+      const xl = path.join(tmp, `partidas-lic-${tipo}.xlsx`);
+      execFileSync('python3', [path.join(__dirname, 'hacer_xlsx_partidas.py'), path.join(__dirname, 'datos', carpeta), '2', xl, '--licencias']);
+      const bytes = fs.readFileSync(xl), wb = XLSX.read(bytes, { type: 'array', sheets: 'WEB' }), raw = C.leer(wb.Sheets.WEB);
+      const r = P.listar(raw, P.leerHojas(XLSX, bytes, wb, raw.meta.n_jornadas));
+      assert.strictEqual(r.aviso, null);
+      assert.deepStrictEqual(r.partidas.map((p) => p.k), [1, 2]);
+      const par = tipo === 'parejas';
+      for (const p of r.partidas) for (const x of p.json.participantes) {
+        assert.deepStrictEqual([x.j1_licencia, x.j2_licencia], x.id === 3 ? [null, null] : [90000 + x.id, par ? '99/' + (9000 + x.id) : null], `partida ${p.k}, participante ${x.id}`);
+      }
+    });
+  }
+  // Súper Prestigio: hojas de datos mínimas hechas aquí. En la pareja 1, el jugador 1 entra como sustituto en la jornada 2 (la de WEB); en la 1 jugó el titular.
+  ok('1.2 SP: la licencia de la hoja WEB va solo con su jugador; en la jornada en que jugó otro (sustitución), null', () => {
+    const { ws } = hoja('sp-ejemplo'), raw = C.leer(ws);
+    const fila = raw.participantes.find((x) => x.id === 1);
+    Object.assign(raw, { conLic: true, sustituciones: [{ id: 1, desde: 2, sale_nombre: 'Titular', sale_apellido1: fila.j1_apellido1, entra_nombre: fila.j1_nombre, entra_apellido1: fila.j1_apellido1 }] });
+    Object.assign(raw.meta, { jornada: 2, jornada_b: null, hay_b: 0 });
+    Object.assign(fila, { j1_licencia: 90001, j2_licencia: '99/9001' });
+    const cols = ['grp', 'ckey', 'crank', 'x1', 'x2', 'ap1', 'ap2'], webc = { E2: { t: 'n', v: 1 } }, celda = (v) => ({ t: typeof v === 'number' ? 'n' : 's', v });
+    cols.forEach((h, i) => { const l = C.letra(i + 6); webc[l + '1'] = celda(h); webc[l + '2'] = { t: 'n', v: 0, f: `CHOOSE(J_WEB,'_R1'!${l}2,'_R2'!${l}2)` }; });
+    const hojaR = (x1) => Object.fromEntries(['A', 'A|1', 1, x1, 0, fila.j1_apellido1, fila.j2_apellido1].map((v, i) => [C.letra(i + 6) + '2', celda(v)]));
+    const H = { _WEBC: webc, _R1: hojaR(0), _R2: hojaR(2001), semillas: { A: 1 } };
+    const uno = (k) => { const d = P.derivar(raw, H, k); assert.strictEqual(d.motivo, undefined); const x = d.participantes[0]; return [x.j1_nombre, x.j1_licencia, x.j2_licencia]; };
+    assert.deepStrictEqual(uno(2), [fila.j1_nombre, 90001, '99/9001']);
+    assert.deepStrictEqual(uno(1), ['Titular', null, '99/9001']);
+  });
   ok('jornadasNuevas acepta varias a la vez y conserva las demás', () => {
     const mk = (n, pub) => ({ torneo: { id: 'x' }, jornada: { numero: n, completa: true }, publicado: pub });
     const prev = { torneo: { id: 'x' }, jornadas: [{ numero: 1, completa: true, publicado: 'a' }, { numero: 5, completa: false, publicado: 'a' }] };

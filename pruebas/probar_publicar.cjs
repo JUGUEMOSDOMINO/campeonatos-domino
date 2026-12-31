@@ -786,6 +786,25 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       assert.strictEqual(api.json('web', `datos/${ID}/actual.json`).jornada.numero, 2);
       bien('subir solo la partida anterior: pide su confirmación y deja actual.json en la última publicada');
     }
+    // C2. Hoja WEB 1.2 (con licencias inventadas), parejas e individual: se ofrecen y se publican todas las partidas, cada una con sus licencias
+    for (const [tipo, id] of [['parejas', ID], ['individual', 'individual-ejemplo-2026-11-14']]) {
+      const f = path.join(tmp, `partidas-lic-${tipo}.xlsx`);
+      execFileSync('python3', [path.join(__dirname, 'hacer_xlsx_partidas.py'), path.join(__dirname, 'datos', id), '2', f, '--licencias']);
+      const { pg, api, errores } = await escenario({ semilla: sembrarWeb });
+      await abrir(pg);
+      await pg.setInputFiles('#archivo', f);
+      await pg.waitForSelector('#partidas');
+      assert.deepStrictEqual(await casillas(pg), [[1, true], [2, true]], tipo);
+      await pg.click('input[name=destino][value=web]');
+      await pg.waitForFunction(() => document.querySelector('#publicar').textContent === 'Publicar en la web (2 partidas)');
+      await pg.click('#publicar'); await pg.waitForSelector('text=Publicadas las partidas 1 y 2');
+      for (const k of [1, 2]) {
+        const q = api.json('web', `datos/${id}/jornada_0${k}.json`).participantes.find((x) => x.id === 1);
+        assert.deepStrictEqual([q.j1_licencia, q.j2_licencia], [90001, tipo === 'parejas' ? '99/9001' : null], `${tipo}, partida ${k}`);
+      }
+      assert.deepStrictEqual(api.enClaro, []); assert.deepStrictEqual(errores, []); assert.deepStrictEqual(api.violaciones, []);
+      bien(`${tipo} con hoja WEB 1.2: se ofrecen las dos partidas y las dos se publican con las licencias, solo dentro del JSON cifrado`);
+    }
     // D0. Una partida con resultados que no se puede sacar: no se ofrece y la página explica qué hacer
     {
       const { pg } = await escenario({ semilla: sembrarWeb });
