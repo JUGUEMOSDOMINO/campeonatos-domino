@@ -79,7 +79,7 @@ async function crear({ J = X.campeonato({ n: 8 }), forma = 'actas' } = {}) {
 
 /* Abre resultado.html o envios.html con ese intermediario. s.sinFugas(): ni CSP, ni errores, ni peticiones fuera, ni una licencia en pantalla, dirección, consola o almacén.
    Las excepciones: «quién envía» del panel (#eqm-forma; Jeel, 27/12); en el móvil, la hoja de alineaciones (#hoja-alineacion) y la alineación ya entregada (.eq-con-lic), con las del
-   equipo propio (Jeel, 28 y 29/12; que no sean de otro lo mira probar_equipos_envio); y en el panel, las alineaciones al verlas (.eqm-ver) y al escribirlas (#eqm-alinear) (Jeel, 29/12). */
+   equipo propio (Jeel, 28 y 29/12) y, cuando ya se ve, las del rival; la casilla de la licencia en el acta (.ap-lic) (Jeel, 31/12). Que no salgan antes lo mira probar_equipos_envio; y en el panel, las alineaciones al verlas (.eqm-ver) y al escribirlas (#eqm-alinear) (Jeel, 29/12). */
 async function abrir(b, w, pagina, { ancho = 320, alto = 800, movil = false, reloj = false, token = false, ctx: suyo = null } = {}) {
   const ctx = suyo || await b.newContext({ viewport: { width: ancho, height: alto }, locale: 'es-ES', timezoneId: 'Europe/Madrid', acceptDownloads: true, ...(movil ? { hasTouch: true, isMobile: true } : {}) });
   if (!suyo) {
@@ -103,7 +103,7 @@ async function abrir(b, w, pagina, { ancho = 320, alto = 800, movil = false, rel
   await pg.goto(`${base}/${pagina}${pagina.includes('?') ? '&' : '?'}d=datos/_prueba`);
   // Nada se sale a lo ancho y ninguna licencia a la vista.
   s.mirar = async (donde) => {
-    const r = await pg.evaluate(() => { const sin = document.documentElement.cloneNode(true); for (const x of sin.querySelectorAll('#eqm-forma, #hoja-alineacion, .eq-con-lic, .eqm-ver, #eqm-alinear')) x.remove(); return {
+    const r = await pg.evaluate(() => { const sin = document.documentElement.cloneNode(true); for (const x of sin.querySelectorAll('#eqm-forma, #hoja-alineacion, .eq-con-lic, .ap-lic, .eqm-ver, #eqm-alinear')) x.remove(); return {
       todo: [location.href, document.title, sin.outerHTML, sin.querySelector('body').textContent, JSON.stringify(localStorage), JSON.stringify(sessionStorage), ...[...document.querySelectorAll('input,textarea')].filter((x) => !x.closest('#eqm-forma, #hoja-alineacion, #eqm-alinear')).map((x) => x.value)].join('\n'),
       sobra: document.documentElement.scrollWidth - innerWidth, estilos: document.querySelectorAll('main [style]').length, csp: window.__csp,
       fuera: [...document.querySelectorAll('main *')].filter((e) => e.getClientRects().length && !e.classList.contains('solo-lector') && (e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5)).slice(0, 3).map((e) => e.tagName + '.' + e.className),

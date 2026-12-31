@@ -369,7 +369,9 @@
       if (!plantillas.has(j)) plantillas.set(j, A.plantillas(a, j));
       return plantillas.get(j).get(equipo) || [];
     }
-    const nombres = (d, equipo, par) => (par ? par.map((l) => { const p = plantilla(d, equipo).find((x) => x.lic === l); return p ? A.largo(p) : '(no está en la plantilla)'; }) : null);
+    const nombres = (d, equipo, par, nombre = A.largo) => (par ? par.map((l) => { const p = plantilla(d, equipo).find((x) => x.lic === l); return p ? nombre(p) : '(no está en la plantilla)'; }) : null);
+    // En las casillas del acta: la primera palabra del nombre y el primer apellido entero.
+    const corto = (p) => [String(p.nombre || '').trim().split(/\s+/)[0], p.apellido1].filter(Boolean).join(' ');
     const sePuedeAlinear = (d) => d.estado === 'abierta' && !(d.alineacion && (d.rival_alineada || d.alineacion.de_la_mesa));
     // Lo que falta por enviar de este equipo: ni decidido por la Mesa ni enviado ya (lo anulado se vuelve a enviar)
     const porEnviar = (d) => (d.estado === 'abierta' ? d.mesas.filter((m) => !m.oficial && (!m.envio || (m.envio.estado === 'descartado' && comoEsta(m)[2]))) : []);
@@ -446,12 +448,12 @@
         d.rivalActa && d.rivalActa.incidencias ? el('p', { class: 'eq-texto' }, el('b', null, `Incidencias de ${nombreEquipo(d.rival)}: `), d.rivalActa.incidencias) : null);
     }
 
-    /* ---------- el acta, como la de papel y sin licencias ---------- */
+    /* ---------- el acta, como la de papel, con la licencia en cada casilla de jugador (Jeel, 31/12) ---------- */
     // Lo que sabe este equipo del encuentro, en el orden local, visitante. incidencias: [[equipo, texto]]
     function documento(d, tt, incidencias, firmas, ok) {
       const x = a.encuentros.find((y) => y.ronda === d.ronda && [y.local, y.visitante].includes(R.equipo)), deSuLado = (e) => {
         const al = e === R.equipo ? d.nuestra : d.suya;
-        return al ? al.map((p) => nombres(d, e, p)) : MESAS.map(() => undefined);               // sin alineación, en blanco
+        return al ? al.map((p) => p && nombres(d, e, p, corto).map((n, i) => [p[i], n])) : MESAS.map(() => undefined);       // cada casilla, [licencia, nombre corto]; sin alineación, en blanco
       }, pl = deSuLado(x.local), pv = deSuLado(x.visitante);
       return { campeonato: a.torneo.nombre, ronda: d.ronda, jornada: x.jornada, lugar: a.torneo.lugar, fecha: x.fecha && raiz.TuMesa.fechaLarga(x.fecha), local: nombreEquipo(x.local), visitante: nombreEquipo(x.visitante),
         mesas: tt.map((tantos, i) => ({ local: pl[i], visitante: pv[i], tantos })), incidencias, firmas, validada: ok };
@@ -471,18 +473,18 @@
       } }, 'Guardar como imagen'), el('button', { type: 'button', class: 'boton sec', id: 'imprimir-acta', onclick: () => raiz.print() }, 'Imprimir o guardar en PDF'), enlace('volver', 'Volver', () => ir(null)), msg, el('p', { class: 'eq-paso' }, marcador(tt))), raiz.ActaPapel.nodo(doc));
     }
     // Quién juega en cada mesa. Lo del rival llega cuando los dos la han entregado: antes no sale del intermediario.
-    // conLic: solo en la alineación ya entregada, y solo delante de los nuestros.
+    // conLic: solo en la alineación ya entregada; delante de los nuestros y, cuando ya se ve, de los del rival (Jeel, 31/12).
     function juegan(d, n, conLic) {
       const una = (al, equipo, lic) => {
         if (!al) return null;
         const quienes = nombres(d, equipo, al[n - 1]) || ['Sin pareja'];
         return el('p', { class: lic ? 'eq-par eq-con-lic' : 'eq-par' }, el('b', null, nombreEquipo(equipo)), quienes.map((x, i) => el('span', null, lic && al[n - 1] ? `${al[n - 1][i]} · ${x}` : x)));
       };
-      return el('div', { class: 'eq-parejas' }, una(d.nuestra, R.equipo, conLic), una(d.suya, d.rival));
+      return el('div', { class: 'eq-parejas' }, una(d.nuestra, R.equipo, conLic), una(d.suya, d.rival, conLic));
     }
     /* ---------- «por actas»: la hoja de alineaciones ---------- */
     // b.alin, el borrador: por mesa, las licencias puestas; [] o null, nadie (así lo guardaba también la pantalla de antes).
-    // Las licencias solo se enseñan en esta hoja y en la alineación ya entregada (suAlineacion), y solo las del equipo propio.
+    // Las licencias solo se enseñan en esta hoja, en la alineación ya entregada (suAlineacion) y en el acta. Del rival, nada hasta que se ve su alineación.
     const aEnviar = (al) => al.map((p) => (p && p.length ? p : null));
     function alineacion(d, b) {
       const sitio = new Map(equipos.get(R.equipo).jugadores.map((p, i) => [String(p.lic).replace(/\s+/g, ''), i])), orden = (l) => sitio.get(l) ?? 99;

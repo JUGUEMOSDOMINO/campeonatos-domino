@@ -100,6 +100,7 @@
 .ap-mesas .ap-jug { grid-column: span 2; }
 .ap-mesas .ap-visitante { background: #f2f4f5; }
 .ap-mesas td::before { content: attr(data-l); display: block; font-size: .65rem; font-weight: 400; color: #555; }
+.ap-mesas .ap-lic { display: block; font-size: 1.15em; }
 .ap-mesas .ap-n { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ap-mesas tfoot th { grid-column: 1 / -1; background: #e6e9eb; }
 .ap-mesas tfoot td:first-of-type { grid-column: 2; }
@@ -149,10 +150,12 @@
   .ap-mesas { line-height: 1.15; margin: 0 0 4px; }
   .ap-mesas th, .ap-mesas td { padding: 1px 3px; }
   .ap-mesas tbody td, .ap-mesas tbody th { height: 2.2rem; }
-  .ap-mesas thead .ap-num { width: 3.6rem; }
-  .ap-mesas thead .ap-g { width: 2.3rem; }
+  .ap-mesas thead .ap-num { width: 3.2rem; }
+  .ap-mesas thead .ap-g { width: 1.8rem; }
   .acta-papel .ap-lugar { margin-top: 6px; }
-  .ap-mesas thead .ap-t { width: 2.6rem; }
+  .ap-mesas thead .ap-t { width: 2.4rem; }
+  /* Con la licencia encima, el nombre va algo menor: así los nombres más largos caben en la hoja */
+  .ap-mesas tbody .ap-jug { font-size: 8pt; line-height: 1.05; }
   .acta-papel .ap-ganador { padding: 3px; }
   .acta-papel .ap-rotulo { margin: 4px 0 0; }
   .ap-renglones { line-height: 1.5; min-height: 4.5em; margin: 0 0 6px; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.5em - 1px), #777 calc(1.5em - 1px), #777 1.5em); break-inside: avoid; }

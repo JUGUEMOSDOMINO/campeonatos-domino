@@ -1,5 +1,5 @@
-/* El acta del encuentro, con la forma de la de papel: para revisarla antes de enviar, verla, guardarla como imagen e imprimirla (o guardar en PDF). Sin red y sin licencias: solo nombres.
-   doc: { campeonato, ronda, jornada, local, visitante, lugar, fecha, mesas: [{ local: [nombres] | null | undefined, visitante, tantos }], incidencias: [[equipo, texto]],
+/* El acta del encuentro, con la forma de la de papel: para revisarla antes de enviar, verla, guardarla como imagen e imprimirla (o guardar en PDF). Sin red. Las licencias, solo en las casillas de los jugadores (Jeel, 31/12).
+   doc: { campeonato, ronda, jornada, local, visitante, lugar, fecha, mesas: [{ local: [[licencia, nombre corto], [licencia, nombre corto]] | null | undefined, visitante, tantos }], incidencias: [[equipo, texto]],
           firmas: [{ quien, nota }, { quien, nota }] (local y visitante), validada }
         en local y visitante de una mesa: null, «sin pareja»; sin dato, las casillas en blanco. P. G., P. P., T. F. y T. C. son siempre las del equipo local. */
 (function (raiz) {
@@ -8,7 +8,7 @@
   const TITULO = 'ACTA DEL ENCUENTRO', SELLO = { si: 'VALIDADA', no: 'SIN VALIDAR' }, CAPITAN = ['Capitán Equipo Local', 'Capitán Equipo Visitante'];
   // Sin partir «P. G.» y las demás en dos líneas
   const CIFRAS = ['P.\u00a0G.', 'P.\u00a0P.', 'T.\u00a0F.', 'T.\u00a0C.'];
-  const pareja = (p) => (p === null ? ['(sin pareja)', ''] : p || ['', '']);
+  const pareja = (p) => (p === null ? [['', '(sin pareja)'], ['', '']] : p || [['', ''], ['', '']]);
   const como = (t) => (!t ? '' : A.esAusencia(t) ? 'sin pareja' : A.porTiempo(t) ? 'por tiempo' : '');
   const cifras = (t) => (t ? [A.gana(t) === 0 ? 1 : 0, A.gana(t) === 1 ? 1 : 0, t[0], t[1]] : ['', '', '', '']);
   function totales(doc) {
@@ -16,12 +16,12 @@
     return { suma: r.mesas ? [r.partidas[0], r.partidas[1], r.tantos[0], r.tantos[1]] : ['', '', '', ''], ganador: r.completa ? (r.ganador ? doc.visitante : doc.local) : '' };
   }
   const cuando = (doc) => [doc.lugar && `En ${doc.lugar}`, doc.fecha && `a ${doc.fecha}`].filter(Boolean).join(', ');
-  const nota = (doc) => `P. G., P. P., T. F. y T. C. son del equipo local, ${doc.local}.`;
+  const nota = (doc) => `Las cuatro columnas son de ${doc.local}: partidas ganadas (${CIFRAS[0]}) y perdidas (${CIFRAS[1]}), tantos a favor (${CIFRAS[2]}) y en contra (${CIFRAS[3]}). Las de ${doc.visitante} son al revés.`;
 
   function nodo(doc) {
     const { suma, ganador } = totales(doc), equipo = [['Local', doc.local], ['Visitante', doc.visitante]];
     // data-l: en el móvil la tabla se reordena y cada casilla dice de quién es
-    const casillas = (p, de) => pareja(p).map((x) => el('td', { class: 'ap-jug ap-' + de.toLowerCase(), 'data-l': de }, x));
+    const casillas = (p, de) => pareja(p).map(([lic, n]) => el('td', { class: 'ap-jug ap-' + de.toLowerCase(), 'data-l': de }, lic ? el('b', { class: 'ap-lic' }, lic) : null, n));
     const numeros = (v) => v.map((x, i) => el('td', { class: 'ap-n', 'data-l': CIFRAS[i] }, String(x)));
     return el('article', { class: 'acta-papel', id: 'acta-papel', 'aria-label': 'Acta del encuentro' },
       el('p', { class: 'ap-camp' }, doc.campeonato), el('h2', null, TITULO), el('p', { class: 'ap-linea' }, `Ronda ${doc.ronda} · JORNADA ${doc.jornada}`),
@@ -62,14 +62,17 @@
           y += n * 1.3;
         }
       };
-      // Una fila de casillas: [ancho, líneas o texto, { gorda, centro, fondo, n }]. El alto, el de la casilla más llena.
+      // Una fila de casillas: [ancho, líneas o texto, { gorda, centro, fondo, n, primera: letra de la primera línea }]. El alto, el de la casilla más llena.
       const fila = (celdas, min) => {
-        const h = celdas.map(([w, t, o]) => { letra(o.n, o.gorda); return (Array.isArray(t) ? t : [t]).flatMap((x) => partir(x, w - 16)); }), alto = Math.max(min, ...h.map((l, i) => l.length * celdas[i][2].n * 1.3 + 14));
+        const h = celdas.map(([w, t, o]) => (Array.isArray(t) ? t : [t]).flatMap((x, j) => { const e = (!j && o.primera) || o; letra(e.n, e.gorda); return partir(x, w - 16).map((l) => [l, e]); }));
+        const mide = (l) => l.reduce((s, [, e]) => s + e.n * 1.3, 0), alto = Math.max(min, ...h.map((l) => mide(l) + 14));
         let x = M;
         celdas.forEach(([w, , o], i) => {
           if (o.fondo) { c.fillStyle = o.fondo; c.fillRect(x, y, w, alto); }
-          c.fillStyle = '#111'; c.strokeRect(x, y, w, alto); letra(o.n, o.gorda); c.textAlign = o.centro ? 'center' : 'left';
-          h[i].forEach((l, j) => c.fillText(l, o.centro ? x + w / 2 : x + 8, y + alto / 2 + (j - (h[i].length - 1) / 2) * o.n * 1.3)); x += w;
+          c.fillStyle = '#111'; c.strokeRect(x, y, w, alto); c.textAlign = o.centro ? 'center' : 'left';
+          let yy = y + (alto - mide(h[i])) / 2;
+          for (const [l, e] of h[i]) { letra(e.n, e.gorda); c.fillText(l, o.centro ? x + w / 2 : x + 8, yy + e.n * 0.65); yy += e.n * 1.3; }
+          x += w;
         });
         y += alto;
       };
@@ -78,8 +81,8 @@
       const K = { n: 18, gorda: true, centro: true, fondo: '#e6e9eb' }, N = { n: 20 }, D = { n: 28, gorda: true, centro: true }, MESA = { n: 20, gorda: true, centro: true };
       const mesa = 96, jug = 180, anchos = [64, 64, 88, 88], { suma, ganador } = totales(doc), numeros = (v, o) => v.map((x, i) => [anchos[i], String(x), o]);
       fila([[mesa, 'MESAS', K], [2 * jug, ['EQUIPO LOCAL', doc.local], K], [2 * jug, ['EQUIPO VISITANTE', doc.visitante], K], ...numeros(CIFRAS, K)], 56);
-      doc.mesas.forEach((m, i) => fila([[mesa, [`${i + 1}ª`, como(m.tantos)].filter(Boolean), MESA], ...[...pareja(m.local), ...pareja(m.visitante)].map((x) => [jug, x, N]), ...numeros(cifras(m.tantos), D)], 80));
-      fila([[mesa + 4 * jug, 'TOTALES', { n: 24, gorda: true, fondo: '#e6e9eb' }], ...numeros(suma, D)], 56);
+      doc.mesas.forEach((m, i) => fila([[mesa, [`${i + 1}ª`, como(m.tantos)].filter(Boolean), MESA], ...[...pareja(m.local), ...pareja(m.visitante)].map(([lic, n]) => (lic ? [jug, [lic, n], { ...N, primera: { n: 24, gorda: true } }] : [jug, n, N])), ...numeros(cifras(m.tantos), D)], 80));
+      fila([[mesa + 4 * jug, 'TOTALES', { n: 24, gorda: true, fondo: '#e6e9eb' }], ...numeros(suma, { ...D, n: 26 })], 56);     // más pequeña que en las mesas: cuatro cifras sin partirse
       y += 8; texto(nota(doc), 18); y += 16;
       fila([[W - 2 * M, 'EQUIPO GANADOR: ' + ganador, { n: 30, gorda: true, centro: true }]], 70);
       y += 24; texto('INCIDENCIAS', 24, true);
