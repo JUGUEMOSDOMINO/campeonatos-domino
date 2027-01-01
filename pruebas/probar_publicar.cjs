@@ -2152,7 +2152,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
         const f3 = await e3.pg.$$eval('#archivos-lista li.archivo', (l) => l.map((x) => [x.querySelector('.archivo-nombre').textContent, x.querySelector('.archivo-fecha').textContent]));
         assert.strictEqual(f3.length, 4);
         assert(f3.every((x) => x[1] === 'Fecha no disponible'), JSON.stringify(f3));
-        assert.deepStrictEqual(await e3.pg.$$eval('#archivos-lista li.archivo button', (l) => l.length), 4);
+        assert.deepStrictEqual(await e3.pg.$$eval('#archivos-lista li.archivo button:not(.eliminar)', (l) => l.length), 4);   // un «Descargar» por archivo
         assert.strictEqual(await e3.pg.textContent('#archivos-estado'), '');
         assert.deepStrictEqual(e3.errores, []);
         await e3.ctx.close();

@@ -11,6 +11,8 @@ const casos = [];
 const ok = (nombre, fn) => casos.push([nombre, fn]);
 
 const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+// La licencia de quien se da de alta: 9001 a 9999, porque la validación del ranking solo admite 4 cifras
+const NUEVA = 9001 + 599;
 const persona = (i) => { const c = L[i % 26], s = i >= 26 ? 'o' : ''; return { nombre: `${c}da${s}`, apellido1: `${c}rco${s}`, apellido2: `${c}lto${s}` }; };
 const completo = (i) => { const p = persona(i); return `${p.nombre} ${p.apellido1} ${p.apellido2}`; };
 const cod = (i) => 'J' + String(i + 1).padStart(4, '0');
@@ -67,14 +69,14 @@ ok('una licencia nueva cierra la anterior, conserva la asociación y no cambia e
   assert.deepStrictEqual(antes, base(), 'no cambia lo que recibe');
 });
 ok('una licencia de más de 4 cifras no se guarda y dice por qué; tampoco una que ya es de otro o un año que no vale', () => {
-  assert.throws(() => C.nuevaLicencia(base(), cod(0), { licencia: 10000, desde: 2027 }), /hasta 4 cifras/);
+  assert.throws(() => C.nuevaLicencia(base(), cod(0), { licencia: 99999, desde: 2027 }), /hasta 4 cifras/);
   assert.throws(() => C.nuevaLicencia(base(), cod(0), { licencia: 9002, desde: 2027 }), /ya es de otro jugador/);
   assert.throws(() => C.nuevaLicencia(base(), cod(0), { licencia: 9500, desde: 27 }), /año/);
   assert.throws(() => C.nuevaLicencia(base(), cod(0), { licencia: 9001, desde: 2027 }), /Ya tiene la licencia/);
 });
 ok('un jugador nuevo recibe el código siguiente y nunca reutiliza uno', () => {
   const datos = base(); datos.historial = [{ fecha: '2026-12-01T10:00:00Z', que: 'x', cambios: [['J0090', 1, 10, null, null]] }];
-  const r = C.nuevoJugador(datos, { nombre: 'Zoe', apellido1: 'Zarco', apellido2: 'Zalto', licencia: 9600, desde: 2027, asociacion: 'Otra' });
+  const r = C.nuevoJugador(datos, { nombre: 'Zoe', apellido1: 'Zarco', apellido2: 'Zalto', licencia: NUEVA, desde: 2027, asociacion: 'Otra' });
   assert.strictEqual(r.codigo, 'J0091');
   assert.deepStrictEqual(licsDe(r.datos, 'J0091'), [[9600, 2027, null]]);
   const j = r.datos.jugadores[r.datos.jugadores.length - 1];
@@ -178,7 +180,7 @@ ok('quién sale distinto, y el historial lo apunta con códigos, sin nombres, co
 /* ---------- comparar dos versiones: un Excel o una anterior ---------- */
 ok('un Excel antiguo: dice lo que SE PIERDE (torneo, jugador y licencia), lo que se añade y lo que cambia', () => {
   let actual = C.nuevaLicencia(base(), cod(0), { licencia: 9500, desde: 2027 });
-  actual = C.nuevoJugador(actual, { nombre: 'Zoe', apellido1: 'Zarco', licencia: 9600, desde: 2027 }).datos;
+  actual = C.nuevoJugador(actual, { nombre: 'Zoe', apellido1: 'Zarco', licencia: NUEVA, desde: 2027 }).datos;
   actual.torneos.push(torneo(3, '3º Torneo de prueba', '2026-11-14', 'sp', { web_id: 'tres-2026-11-14' }));
   actual.torneos[0].web_id = 'uno-2026-09-12';
   const viejo = base(); viejo.jugadores[1].apellido1 = 'Otro'; viejo.torneos[1].resultados[0].puesto = 2;
@@ -215,7 +217,7 @@ ok('del Excel a los datos: renuncias, «¿Va?», plazas a mano y temporada cerra
 ok('de los datos al Excel y vuelta: sale todo como estaba, también lo añadido en el panel', async () => {
   const bytes = excel(base());
   let d = C.nuevaLicencia(base(), cod(0), { licencia: 9500, desde: 2027, alta: '2027-01-15' });
-  d = C.nuevoJugador(d, { nombre: 'Zoe', apellido1: 'Zarco', apellido2: 'Zalto', licencia: 9600, desde: 2027, asociacion: 'Otra' }).datos;
+  d = C.nuevoJugador(d, { nombre: 'Zoe', apellido1: 'Zarco', apellido2: 'Zalto', licencia: NUEVA, desde: 2027, asociacion: 'Otra' }).datos;
   d.cerrada = true; d.plazas_manual = { sp: [9001, 9002, 9003, 9004], open: [9005, 9006] }; d.ajustes.normativa_url = 'https://ejemplo.invalid/normas';
   d.jugadores[0].renuncia_ce = true; d.jugadores[1].plaza_suelta = 'va'; d.jugadores[2].plaza_suelta = 'no_va'; d.jugadores[3].notas = 'Nota inventada';
   d = C.anotar(base(), C.apartar(d, 2, '2027-01-02T10:00:00Z'), 'x', '2027-01-02T10:00:00Z');
