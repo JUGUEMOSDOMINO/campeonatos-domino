@@ -14,15 +14,15 @@
     <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
     <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
     <title>JUGUEMOS DOMINÓ · Plataforma de Juego</title>
-    <link rel="stylesheet" href="mesa-domino.css?v=10">
+    <link rel="stylesheet" href="mesa-domino.css?v=11">
 </head>
 <body>
 
     <!-- Modal de Bienvenida / Registro de Alias -->
     <div id="login-modal" class="modal">
-        <div class="modal-content login-card">
+        <div class="modal-content login-card" role="dialog" aria-modal="true" aria-labelledby="titulo-entrada" tabindex="-1">
             <div class="modal-badge">NORMATIVA FED · POR PAREJAS</div>
-            <h2>🁣 MESA DE DOMINÓ</h2>
+            <h2 id="titulo-entrada"><span aria-hidden="true">🁣</span> MESA DE DOMINÓ</h2>
             <p class="modal-subtitle">Configura tu asiento y modalidad de partida</p>
             <div class="input-group">
                 <label for="player-alias">Tu Nombre o Apodo <span class="req">*</span></label>
@@ -33,39 +33,39 @@
                 <input type="text" id="player-club" placeholder="Ej. València, Club Turia..." maxlength="20">
             </div>
             <div class="input-group">
-                <label>Modalidad de Partida</label>
-                <div class="target-selector" id="target-selector">
-                    <button type="button" class="target-opt" data-target="200">200 tantos · Rápida</button>
-                    <button type="button" class="target-opt active" data-target="300">300 tantos · Oficial</button>
+                <label id="lbl-modalidad">Modalidad de Partida</label>
+                <div class="target-selector" id="target-selector" role="group" aria-labelledby="lbl-modalidad">
+                    <button type="button" class="target-opt" data-target="200" aria-pressed="false">200 tantos · Rápida</button>
+                    <button type="button" class="target-opt active" data-target="300" aria-pressed="true">300 tantos · Oficial</button>
                 </div>
             </div>
             <button id="btn-start-game" class="btn-primary-gold">Entrar a la Mesa</button>
-            <a href="./" class="link-volver">⬅ Volver a Campeonatos</a>
+            <a href="./" class="link-volver"><span aria-hidden="true">⬅&nbsp;</span>Volver a Campeonatos</a>
         </div>
     </div>
 
     <!-- Modal Resumen de Mano (con botón para iniciar la siguiente) -->
     <div id="hand-summary-modal" class="modal hidden">
-        <div class="modal-content summary-card">
+        <div class="modal-content summary-card" role="dialog" aria-modal="true" aria-labelledby="summary-title" tabindex="-1">
             <h2 id="summary-title">Resultado de la Mano</h2>
             <div id="summary-detail" class="summary-detail-box"></div>
             <div id="summary-scores" class="summary-scores-box"></div>
-            <button id="btn-next-hand" class="btn-primary-gold">▶ Jugar Siguiente Mano</button>
-            <button id="btn-exit-to-menu" class="btn-secondary hidden">⬅ Salir a la Ventana Principal</button>
+            <button id="btn-next-hand" class="btn-primary-gold" aria-label="Jugar Siguiente Mano">▶ Jugar Siguiente Mano</button>
+            <button id="btn-exit-to-menu" class="btn-secondary hidden" aria-label="Salir a la Ventana Principal">⬅ Salir a la Ventana Principal</button>
         </div>
     </div>
 
     <!-- Modal Top 10 Jugadores -->
     <div id="ranking-modal" class="modal hidden">
-        <div class="modal-content ranking-box">
-            <h2>🏆 Top 10 Jugadores</h2>
+        <div class="modal-content ranking-box" role="dialog" aria-modal="true" aria-labelledby="titulo-top" tabindex="-1">
+            <h2 id="titulo-top"><span aria-hidden="true">🏆</span> Top 10 Jugadores</h2>
             <table id="ranking-table">
                 <thead>
                     <tr>
-                        <th>#</th>
-                        <th>Jugador</th>
-                        <th>Ganadas</th>
-                        <th>Puntos</th>
+                        <th scope="col" aria-label="Puesto">#</th>
+                        <th scope="col">Jugador</th>
+                        <th scope="col">Ganadas</th>
+                        <th scope="col">Puntos</th>
                     </tr>
                 </thead>
                 <tbody id="ranking-body"></tbody>
@@ -76,8 +76,8 @@
 
     <!-- Modal Confirmar Reinicio / Abandono -->
     <div id="confirm-restart-modal" class="modal hidden">
-        <div class="modal-content confirm-card">
-            <h2>⚠️ Abandonar Partida</h2>
+        <div class="modal-content confirm-card" role="dialog" aria-modal="true" aria-labelledby="titulo-abandonar" tabindex="-1">
+            <h2 id="titulo-abandonar"><span aria-hidden="true">⚠️</span> Abandonar Partida</h2>
             <p class="modal-subtitle">Si reinicias, se dará la partida por perdida y ganan los rivales.</p>
             <div class="confirm-actions">
                 <button type="button" id="btn-cancel-restart" class="btn-primary-gold">Seguir jugando</button>
@@ -89,7 +89,7 @@
     <!-- Barra Superior de Información -->
     <header class="top-bar">
         <div class="scoreboard">
-            <a href="./" class="btn-back" title="Volver a resultados">⬅ Inicio</a>
+            <a href="./" class="btn-back" title="Volver a resultados"><span aria-hidden="true">⬅&nbsp;</span>Inicio</a>
             <div class="team us">
                 <span class="team-name">NOSOTROS (<span id="lbl-user-name">Tú</span> & <span id="lbl-partner-name">Eduardo</span>)</span>
                 <span class="score" id="score-us">0</span>
@@ -103,10 +103,13 @@
         <div class="controls">
             <div id="timer-box" class="timer">Tiempo: <span id="timer-val">20</span>s</div>
             <button id="btn-toggle-sound" class="btn-secondary" title="Activar/Silenciar sonido">🔊</button>
-            <button id="btn-show-ranking" class="btn-secondary">🏆 Top 10</button>
+            <button id="btn-show-ranking" class="btn-secondary" aria-label="Top 10 jugadores">🏆 Top 10</button>
             <button id="btn-new-match" class="btn-secondary">Reiniciar</button>
         </div>
     </header>
+
+    <!-- Lo que pasa en la mesa, para los lectores de pantalla (fuera de header y main: se sigue oyendo con una ventana abierta) -->
+    <div id="aviso-mesa" class="solo-lector" role="log" aria-label="Avisos de la mesa"></div>
 
     <!-- Mesa de Dominó -->
     <main class="table-container">
@@ -114,10 +117,10 @@
         <div class="player-zone top-zone">
             <div class="player-badge">
                 <span class="p-name" id="name-p2">Eduardo (Compañero)</span>
-                <span class="p-cards" id="count-p2">7 fichas</span>
+                <span class="p-cards" id="count-p2">7</span><span class="solo-lector">fichas</span>
                 <span class="thought-bubble" id="thought-p2"></span>
             </div>
-            <div class="bot-hand horizontal" id="hand-p2"></div>
+            <div class="bot-hand horizontal" id="hand-p2" aria-hidden="true"></div>
         </div>
 
         <!-- Zona Central: Rival Izquierda (J4), Tablero (Carro), Rival Derecha (J2) -->
@@ -125,17 +128,18 @@
             <div class="player-zone left-zone">
                 <div class="player-badge">
                     <span class="p-name" id="name-p3">Gaby (Izq)</span>
-                    <span class="p-cards" id="count-p3">7 fichas</span>
+                    <span class="p-cards" id="count-p3">7</span><span class="solo-lector">fichas</span>
                     <span class="thought-bubble" id="thought-p3"></span>
                 </div>
-                <div class="bot-hand vertical" id="hand-p3"></div>
+                <div class="bot-hand vertical" id="hand-p3" aria-hidden="true"></div>
             </div>
 
             <div class="board-area" id="board-area">
-                <div id="game-log" class="game-log"><div>¡Comienza la partida!</div></div>
-                <div id="carro-container" class="carro-container"></div>
-                <div id="side-selector" class="side-selector hidden">
-                    <span>¿Por qué extremo jugar?</span>
+                <div id="game-log" class="game-log" role="region" aria-label="Historial de la mano" tabindex="0"><div>¡Comienza la partida!</div></div>
+                <p id="mesa-texto" class="solo-lector"></p>
+                <div id="carro-container" class="carro-container" aria-hidden="true"></div>
+                <div id="side-selector" class="side-selector hidden" role="group" aria-labelledby="lbl-lado">
+                    <span id="lbl-lado">¿Por qué extremo jugar?</span>
                     <button id="btn-play-left">Izquierda (<span id="val-left"></span>)</button>
                     <button id="btn-play-right">Derecha (<span id="val-right"></span>)</button>
                 </div>
@@ -144,10 +148,10 @@
             <div class="player-zone right-zone">
                 <div class="player-badge">
                     <span class="p-name" id="name-p1">Jesús (Der)</span>
-                    <span class="p-cards" id="count-p1">7 fichas</span>
+                    <span class="p-cards" id="count-p1">7</span><span class="solo-lector">fichas</span>
                     <span class="thought-bubble" id="thought-p1"></span>
                 </div>
-                <div class="bot-hand vertical" id="hand-p1"></div>
+                <div class="bot-hand vertical" id="hand-p1" aria-hidden="true"></div>
             </div>
         </div>
 
@@ -158,11 +162,11 @@
                 <span class="thought-bubble" id="thought-p0"></span>
                 <button id="btn-pass" class="btn-pass hidden">PASO</button>
             </div>
-            <div class="user-hand" id="hand-p0"></div>
+            <div class="user-hand" id="hand-p0" role="group" aria-label="Tu mano" tabindex="-1"></div>
         </div>
     </main>
 
     <script src="domino-ai.js?v=4"></script>
-    <script src="mesa-domino.js?v=28"></script>
+    <script src="mesa-domino.js?v=29"></script>
 </body>
 </html>

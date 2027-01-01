@@ -229,6 +229,261 @@ function llegaAPuntC() {
   return f;
 }
 
+// === jugar.html: pantalla y accesibilidad ===
+// Todo lo que se pulsa mide 44 px o más, la letra no baja de 12 px, el texto contrasta (4,5 a 1), nada queda cortado ni tapado, se juega con el teclado, un lector de pantalla
+// se entera de lo que pasa en la mesa, «reducir movimiento» quita las animaciones y un guardado estropeado no impide arrancar. Las partidas son inventadas.
+const T = (a, b) => ({ a, b });
+const MIA = [T(3, 6), T(0, 3), T(6, 6), T(1, 2), T(0, 0), T(4, 5), T(2, 2)];   // con 6|3 en la mesa, el 3-6 entra por los dos lados
+const NADA = [T(1, 2), T(0, 0), T(4, 5), T(2, 2), T(1, 1), T(4, 4), T(5, 5)];  // ninguna casa: sale «PASO»
+function partida(mano, extra = {}) {
+  return { targetScore: 300, userName: 'Prueba', userClub: '', botSeats: [null, 'Jesús', 'Eduardo', 'Gaby'], playerNames: ['Prueba', 'Jesús (Der)', 'Eduardo (Compañero)', 'Gaby (Izq)'],
+    scores: { us: 0, them: 0 }, scoreHistory: [], hands: [mano, [T(0, 1), T(0, 2), T(0, 4)], [T(1, 3), T(1, 4), T(1, 5)], [T(2, 4), T(2, 5), T(4, 6)]],
+    board: [{ left: 6, right: 3, isDouble: false, isCenter: true }], leftEnd: 6, rightEnd: 3, currentTurn: 0, startingPlayer: 1, isFirstHand: false, consecutivePasses: 0,
+    gameActive: true, revealHands: false, memory: null, summaryVisible: false, logHtml: '', ...extra };
+}
+const FIN = partida(MIA, { gameActive: false, revealHands: true, summaryVisible: true, summaryTitle: '¡DOMINÓ de Prueba!', summaryScoresText: 'Marcador: Nosotros 45 — Rivales 0 (Meta: 300)',
+  summaryDetailHtml: '<div class="scoresheet-paper"><div class="scoresheet-header"><div class="scoresheet-col left">Nosotros</div><div class="scoresheet-col right">Ellos</div></div><div class="scoresheet-body"><div class="scoresheet-row latest"><div class="scoresheet-col left">45 - 45</div><div class="scoresheet-col right"></div></div></div><div class="scoresheet-footer-note">¡¡¡Dominada!!!</div></div>' });
+
+// Abre jugar.html con lo guardado que se diga (silenciado, para no depender del audio) y devuelve la página y los errores que dé
+async function abrirJuego(b, viewport, guardado = {}, opciones = {}) {
+  const ctx = await b.newContext({ viewport, ...opciones }), pg = await ctx.newPage(), errores = [];
+  pg.on('pageerror', (e) => errores.push(e.message));
+  await pg.addInitScript((g) => { if (sessionStorage.getItem('puesto')) return; sessionStorage.setItem('puesto', '1'); localStorage.setItem('domino_fed_muted_v1', 'true'); for (const [k, v] of Object.entries(g)) localStorage.setItem(k, v); }, guardado);
+  await pg.goto(`${base}/jugar.html`); await pg.waitForTimeout(150);
+  return { ctx, pg, errores };
+}
+const conPartida = (p) => ({ domino_fed_active_match_v1: JSON.stringify(p) });
+
+// Se ejecuta en la página: tamaños (A), letra y contraste (B) y que a todo se llegue sin que nada lo tape (C). Con una ventana abierta, solo lo de la ventana.
+function pantallaJuego() {
+  const f = [], iw = document.documentElement.clientWidth, ih = document.documentElement.clientHeight;
+  const raiz = [...document.querySelectorAll('.modal:not(.hidden)')].pop() || document.body;
+  const vivo = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.solo-lector, .hidden');
+  const quien = (e) => '«' + (e.id || e.getAttribute('aria-label') || e.textContent.trim() || e.className).slice(0, 30) + '»';
+  const pulsables = [...raiz.querySelectorAll('button, a[href], input')].filter(vivo);
+  for (const e of pulsables) {
+    e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = e.getBoundingClientRect();
+    if (r.width < 43.9 || r.height < 43.9) f.push(`(A) ${quien(e)} mide ${Math.round(r.width * 10) / 10} x ${Math.round(r.height * 10) / 10}`);
+    // lo que solo se alcanza desplazando una caja «hidden» no se alcanza con el dedo
+    for (let a = e.parentElement; a; a = a.parentElement) {
+      const s = getComputedStyle(a === document.documentElement ? document.body : a);
+      if ((a.scrollTop > 0 && !/auto|scroll/.test(s.overflowY) && a !== document.documentElement) || (a.scrollLeft > 0 && !/auto|scroll/.test(s.overflowX))) { f.push(`(C) ${quien(e)} está cortado dentro de ${a.id || a.className}`); a.scrollTop = 0; a.scrollLeft = 0; }
+    }
+    if (r.left < -0.5 || r.right > iw + 0.5 || r.top < -0.5 || r.bottom > ih + 0.5) f.push(`(C) no se llega a ${quien(e)}: ${Math.round(r.left)},${Math.round(r.top)} a ${Math.round(r.right)},${Math.round(r.bottom)} en ${iw}x${ih}`);
+    else { const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (t !== e && !e.contains(t)) f.push(`(C) ${quien(e)} está tapado por ${t && (t.id || t.className)}`); }
+  }
+  for (let i = 0; i < pulsables.length; i++) for (let j = i + 1; j < pulsables.length; j++) {
+    const a = pulsables[i].getBoundingClientRect(), b = pulsables[j].getBoundingClientRect();
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) f.push(`(A) ${quien(pulsables[i])} y ${quien(pulsables[j])} se solapan`);
+  }
+  const rgba = (s) => { const n = s.match(/[\d.]+/g).map(Number); return [n[0], n[1], n[2], n[3] === undefined ? 1 : n[3]]; };
+  const sobre = (c, fondo) => [0, 1, 2].map((i) => c[i] * c[3] + fondo[i] * (1 - c[3]));
+  const luz = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const fondos = (e) => { // todos los fondos posibles bajo el texto (en un degradado, cada uno de sus colores)
+    const cadena = []; for (let a = e; a; a = a.parentElement) cadena.unshift(a);
+    let cs = [[255, 255, 255]];
+    for (const a of cadena) {
+      const s = getComputedStyle(a), color = rgba(s.backgroundColor);
+      cs = cs.map((c) => sobre(color, c));
+      const paradas = s.backgroundImage.includes('gradient') ? s.backgroundImage.match(/rgba?\([^)]*\)/g) : null;
+      if (paradas && !s.backgroundImage.startsWith('repeating')) cs = cs.flatMap((c) => paradas.map((p) => sobre(rgba(p), c)));
+    }
+    return cs;
+  };
+  const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+  for (let t; (t = w.nextNode());) {
+    const e = t.parentElement;
+    if (!/[\p{L}\p{N}]/u.test(t.nodeValue) || !vivo(e)) continue;
+    const s = getComputedStyle(e), px = parseFloat(s.fontSize), txt = t.nodeValue.trim().slice(0, 30);
+    if (px < 11.99) f.push(`(B) letra de ${Math.round(px * 10) / 10} px: «${txt}»`);
+    let opacidad = 1; for (let a = e; a; a = a.parentElement) opacidad *= parseFloat(getComputedStyle(a).opacity);
+    const color = rgba(s.color); color[3] *= opacidad;
+    const peor = Math.min(...fondos(e).map((c) => { const a = luz(sobre(color, c)), b = luz(c); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }));
+    const grande = px >= 24 || (px >= 18.66 && +s.fontWeight >= 700);
+    if (peor < (grande ? 3 : 4.5)) f.push(`(B) contraste ${peor.toFixed(1)}: «${txt}»`);
+  }
+  // las fichas puestas en la mesa caben enteras en su hueco (si no, quedan tapadas por el historial)
+  const mesa = raiz === document.body && document.getElementById('carro-container').getBoundingClientRect();
+  if (mesa && [...document.querySelectorAll('.carro-stage .domino-tile')].some((e) => { const r = e.getBoundingClientRect(); return r.left < mesa.left - 1 || r.right > mesa.right + 1 || r.top < mesa.top - 1 || r.bottom > mesa.bottom + 1; })) f.push('(C) las fichas de la mesa se salen de su hueco');
+  // los títulos de la hoja de tantos, enteros en una línea
+  for (const c of raiz.querySelectorAll('.scoresheet-header .scoresheet-col')) { const r = document.createRange(); r.selectNodeContents(c); if (r.getClientRects().length > 1) f.push(`(C) «${c.textContent}» se parte`); }
+  scrollTo(0, 0);
+  return [...new Set(f)];
+}
+
+// A, B y C en un tamaño: la tarjeta de entrada, la mesa, elegir lado, pasar, el resumen y las ventanas
+async function juegoEnPantalla(b, w, h, fallos) {
+  const mira = async (pg, donde) => { for (const x of [...await pg.evaluate(revisar), ...await pg.evaluate(pantallaJuego)]) fallos.push(`${w}x${h} · ${donde} · ${x}`); };
+  let n = 0;
+  const caso = async (donde, guardado, pasos) => {
+    const { ctx, pg, errores } = await abrirJuego(b, { width: w, height: h }, guardado);
+    if (pasos) await pasos(pg);
+    await pg.waitForTimeout(300);   // el tablero tarda 0,25 s en ajustar su escala
+    await mira(pg, donde); n++;
+    for (const e of errores) fallos.push(`${w}x${h} · ${donde} · error: ${e}`);
+    await ctx.close();
+  };
+  await caso('juego · entrada', {});
+  await caso('juego · mesa', conPartida(partida(MIA)));
+  await caso('juego · mesa con nombre y peña largos', conPartida(partida(MIA, { userName: 'Supercalifragilístic', userClub: 'Peña Interminable SA' })));
+  await caso('juego · elegir lado', conPartida(partida(MIA)), (pg) => pg.click('#hand-p0 .domino-tile >> nth=0'));
+  await caso('juego · paso', conPartida(partida(NADA)));
+  const larga = Array.from({ length: 14 }, (_, i) => ({ left: i % 2 ? 3 : 6, right: i % 2 ? 6 : 3, isDouble: false, isCenter: i === 0 }));
+  await caso('juego · tablero largo y paso', conPartida(partida(NADA, { board: larga, leftEnd: 6, rightEnd: 6 })));
+  await caso('juego · resumen', conPartida(FIN));
+  await caso('juego · top 10', { ...conPartida(partida(MIA)), domino_fed_ranking_v2: JSON.stringify([{ name: 'Supercalifragilístic (Peña Interminable SA)', wins: 12, points: 3456 }]) }, (pg) => pg.click('#btn-show-ranking'));
+  await caso('juego · reiniciar', conPartida(partida(MIA)), (pg) => pg.click('#btn-new-match'));
+  {   // el barajado, con el azar en su peor caso: ninguna ficha se sale del hueco mientras se revuelven
+    const { ctx, pg } = await abrirJuego(b, { width: w, height: h });
+    await pg.evaluate(() => { Math.random = () => 0.999; });
+    await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game'); await pg.waitForSelector('.shuffle-tile', { state: 'attached' });
+    const r = await pg.evaluate(() => {
+      const c = document.getElementById('carro-container').getBoundingClientRect(); let vistas = 0, fuera = 0;
+      for (const an of document.getAnimations()) {
+        const e = an.effect.target; if (!e.classList.contains('shuffle-tile')) continue;
+        an.pause(); vistas++;
+        for (const p of [0.25, 0.4, 0.5, 0.65]) { an.currentTime = p * an.effect.getComputedTiming().duration; const q = e.getBoundingClientRect(); if (q.left < c.left - 1 || q.right > c.right + 1 || q.top < c.top - 1 || q.bottom > c.bottom + 1) fuera++; }
+      }
+      return { vistas, fuera };
+    });
+    if (r.vistas !== 28 || r.fuera) fallos.push(`${w}x${h} · juego · barajado · (C) ${r.vistas} fichas, ${r.fuera} veces fuera de su hueco`);
+    n++; await ctx.close();
+  }
+  return n;
+}
+
+// D: entera con el teclado
+async function juegoConTeclado(b, fallos) {
+  const vista = { width: 320, height: 568 };
+  const donde = (pg) => pg.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return { id: a.id, etiqueta: a.getAttribute('aria-label') || a.textContent.trim(), mano: !!a.closest('#hand-p0'), ventana: a.closest('.modal') && a.closest('.modal').id, marco: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 }; });
+  const tab = async (pg, vale, tope = 30) => { for (let i = 0; i < tope; i++) { await pg.keyboard.press('Tab'); const d = await donde(pg); if (vale(d)) return d; } throw new Error('con el tabulador no se llega: ' + vale); };
+  const ok = (v, t) => { if (!v) fallos.push('(D) ' + t); };
+  {
+    const { ctx, pg } = await abrirJuego(b, vista);
+    const d = await tab(pg, (x) => x.ventana === 'login-modal' || x.id === 'btn-new-match'); ok(d.ventana === 'login-modal', 'el primer tabulador sale de la tarjeta de entrada');
+    await tab(pg, (x) => x.id === 'player-alias'); ok((await donde(pg)).marco, 'el campo del nombre no enseña el foco');
+    await pg.keyboard.type('Prueba'); await tab(pg, (x) => x.id === 'btn-start-game'); ok((await donde(pg)).marco, '«Entrar» no enseña el foco');
+    await pg.keyboard.press('Enter'); await pg.waitForTimeout(100);
+    ok(await pg.locator('#login-modal').evaluate((e) => e.classList.contains('hidden')), '«Entrar» con Enter no entra');
+    ok(await pg.evaluate(() => !!document.activeElement.closest('.bottom-zone')), 'al entrar, el foco no queda en tu mano');
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await abrirJuego(b, vista, conPartida(partida(MIA)));
+    const d = await tab(pg, (x) => x.mano); ok(d.marco, 'la ficha elegida no enseña el foco');
+    await pg.keyboard.press('Enter'); await pg.waitForTimeout(50);
+    ok((await donde(pg)).id === 'btn-play-left', 'al elegir lado, el foco no va a los botones de lado');
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(50);
+    ok(await pg.locator('#side-selector').evaluate((e) => e.classList.contains('hidden')), 'Escape no cierra la elección de lado');
+    ok((await donde(pg)).etiqueta === d.etiqueta, 'tras Escape el foco no vuelve a la ficha');
+    await pg.keyboard.press('Enter'); await tab(pg, (x) => x.id === 'btn-play-right', 4); await pg.keyboard.press('Enter'); await pg.waitForTimeout(100);
+    ok(await pg.locator('#hand-p0 .domino-tile').count() === 6, 'con Enter no se juega la ficha');
+    ok((await donde(pg)).mano, 'después de jugar, el foco se sale de tu mano');
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await abrirJuego(b, vista, conPartida(partida(NADA)));
+    const d = await tab(pg, (x) => x.id === 'btn-pass'); ok(d.marco, '«PASO» no enseña el foco');
+    await pg.keyboard.press('Enter'); await pg.waitForTimeout(100);
+    ok(await pg.evaluate(() => /Prueba pasa/.test(document.getElementById('game-log').textContent)), 'con Enter no se pasa');
+    ok(await pg.evaluate(() => !!document.activeElement.closest('.bottom-zone')), 'después de pasar, el foco se pierde');
+    await ctx.close();
+  }
+  for (const [boton, ventana] of [['btn-show-ranking', 'ranking-modal'], ['btn-new-match', 'confirm-restart-modal']]) {
+    const { ctx, pg } = await abrirJuego(b, vista, conPartida(partida(MIA)));
+    await tab(pg, (x) => x.id === boton); await pg.keyboard.press('Enter'); await pg.waitForTimeout(80);
+    ok((await donde(pg)).ventana === ventana, `${ventana} no coge el foco`);
+    for (let i = 0; i < 6; i++) { await pg.keyboard.press(i < 3 ? 'Tab' : 'Shift+Tab'); const x = await donde(pg); if (x.ventana !== ventana && x.id !== '') { ok(false, `en ${ventana}, el tabulador llega a ${x.id || x.etiqueta}, que está detrás`); break; } }
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(80);
+    ok(await pg.locator('#' + ventana).evaluate((e) => e.classList.contains('hidden')), `Escape no cierra ${ventana}`);
+    ok((await donde(pg)).id === boton, `al cerrar ${ventana} el foco no vuelve a su botón`);
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await abrirJuego(b, vista, conPartida(FIN));
+    ok((await donde(pg)).ventana === 'hand-summary-modal', 'el resumen no coge el foco');
+    await tab(pg, (x) => x.id === 'btn-next-hand', 6); await pg.keyboard.press('Enter'); await pg.waitForTimeout(100);
+    ok(await pg.evaluate(() => !!document.activeElement.closest('.bottom-zone')), 'al seguir con la mano siguiente, el foco no queda en tu mano');
+    await ctx.close();
+  }
+}
+
+// E: lo que oye quien usa un lector de pantalla
+async function juegoConLector(b, fallos) {
+  const vista = { width: 390, height: 844 };
+  const ok = (v, t) => { if (!v) fallos.push('(E) ' + t); };
+  const sinNombre = () => [...document.querySelectorAll('button, a[href], input')].filter((e) => !/[\p{L}]/u.test(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].textContent) || e.textContent)).map((e) => e.id || e.className);
+  const avisos = (pg) => pg.evaluate(() => [...document.querySelectorAll('#aviso-mesa[role=log] > *')].map((e) => e.textContent).join(' / '));
+  const rotulos = (pg) => pg.evaluate(() => [...document.querySelectorAll('[aria-label]')].filter((e) => !e.closest('[aria-hidden=true]')).map((e) => e.getAttribute('aria-label')));
+  {
+    const { ctx, pg } = await abrirJuego(b, vista, conPartida(partida(MIA)));
+    for (const x of await pg.evaluate(sinNombre)) ok(false, 'sin nombre: ' + x);
+    const manos = await pg.locator('#hand-p0 .domino-tile').evaluateAll((l) => l.map((e) => e.tagName + ' ' + e.getAttribute('aria-label')));
+    ok(manos[0] && manos[0].startsWith('BUTTON Ficha 3 y 6') && manos[2].startsWith('BUTTON Doble 6'), 'las fichas no se leen por sus números: ' + manos.join('; '));
+    ok(await pg.evaluate(() => [1, 2, 3].every((p) => document.getElementById('hand-p' + p).getAttribute('aria-hidden') === 'true')), 'las manos tapadas no están ocultas al lector');
+    ok(!(await rotulos(pg)).some((r) => /\b(0 y [124]|1 y [345]|2 y [45]|4 y 6)\b/.test(r)), 'se lee alguna ficha de otro jugador');
+    ok(/6 y 3|extremos/i.test(await pg.locator('#mesa-texto').textContent()), 'la mesa no se puede leer');
+    await pg.click('#hand-p0 .domino-tile >> nth=1'); await pg.waitForTimeout(100);     // el 0-3 solo entra por el 3
+    ok(/Prueba jugó 0 y 3/.test(await avisos(pg)), 'no avisa de quién juega qué: ' + await avisos(pg));
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await abrirJuego(b, vista, conPartida(partida(NADA)));
+    await pg.click('#btn-pass'); await pg.waitForTimeout(100);
+    ok(/Prueba pasa/.test(await avisos(pg)), 'no avisa de quién pasa: ' + await avisos(pg));
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await abrirJuego(b, vista, conPartida(partida([T(3, 3)])));     // última ficha: dominó
+    await pg.click('#hand-p0 .domino-tile'); await pg.waitForTimeout(150);
+    const a = await avisos(pg);
+    ok(/DOMINÓ/.test(a) && /puntos/.test(a) && /Marcador: Nosotros \d+/.test(a), 'no avisa del fin de la mano y los tantos: ' + a);
+    ok((await rotulos(pg)).some((r) => /^(Ficha|Doble) /.test(r)), 'al destaparse las manos no se leen');
+    await ctx.close();
+  }
+}
+
+// F: con «reducir movimiento», sin animaciones largas, y las pausas del juego como estaban
+async function juegoSinMovimiento(b, fallos) {
+  const { ctx, pg } = await abrirJuego(b, { width: 390, height: 844 }, {}, { reducedMotion: 'reduce' });
+  const t0 = Date.now();
+  await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game'); await pg.waitForTimeout(300);
+  const largas = await pg.evaluate(() => document.getAnimations().filter((a) => { const t = a.effect.getComputedTiming(); return t.activeDuration > 200; }).length);
+  if (largas) fallos.push(`(F) ${largas} animaciones largas con «reducir movimiento»`);
+  await pg.waitForFunction(() => /Sorteo/.test(document.getElementById('game-log').textContent), null, { timeout: 15000 });
+  if (Date.now() - t0 < 2400) fallos.push('(F) «reducir movimiento» ha acortado la pausa del barajado');
+  await ctx.close();
+}
+
+// G: lo guardado en el navegador, estropeado
+async function juegoEstropeado(b, fallos) {
+  const M = 'domino_fed_active_match_v1', R = 'domino_fed_ranking_v2';
+  const malos = [
+    ...['no es json', 'null', '{"hands":[null,null,null,null]}', '{"hands":[[],[],[],[]],"gameActive":true,"board":5}', JSON.stringify(partida(MIA, { hands: [[{ a: 9, b: 'x' }], [], [], []] })), JSON.stringify(partida(MIA, { scores: 'x' })), JSON.stringify(partida(MIA, { botSeats: 7 }))].map((v) => ({ [M]: v })),
+    ...['{}', '[null]', '"x"', 'no es json', '[{"name":5}]'].map((v) => ({ [R]: v })),
+    { domino_player_alias: 'x'.repeat(5000), domino_player_club: 'y'.repeat(5000), domino_target_score: 'muchos', domino_fed_muted_v1: 'quizá' },
+  ];
+  for (const g of malos) {
+    const que = '(G) ' + JSON.stringify(g).slice(0, 70);
+    const { ctx, pg, errores } = await abrirJuego(b, { width: 390, height: 844 }, g);
+    try {
+      await pg.waitForSelector('#login-modal:not(.hidden)', { timeout: 2000 });
+      if ((await pg.inputValue('#player-alias')).length > 18) fallos.push(que + ' · el nombre guardado sale más largo de lo que se puede escribir');
+      await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game'); await pg.click('#btn-show-ranking', { timeout: 2000 });
+      await pg.waitForSelector('#ranking-modal:not(.hidden)', { timeout: 2000 });
+    } catch (e) { fallos.push(que + ' · no arranca: ' + e.message.split('\n')[0]); }
+    for (const e of errores) fallos.push(que + ' · error: ' + e);
+    await ctx.close();
+  }
+  // la memoria de los bots estropeada, con turno de un bot: se rehace y el bot juega o pasa
+  const { ctx, pg, errores } = await abrirJuego(b, { width: 390, height: 844 }, conPartida(partida(MIA, { currentTurn: 1, memory: { voids: 5 } })));
+  await pg.waitForFunction(() => /Jesús \(Der\) (jugó|pasa)/.test(document.getElementById('game-log').textContent), null, { timeout: 20000 }).catch(() => fallos.push('(G) con la memoria de los bots estropeada, el bot no juega'));
+  for (const e of errores) fallos.push('(G) memoria estropeada · error: ' + e);
+  await ctx.close();
+}
+// === fin del juego ===
+
 (async () => {
   const b = await chromium.launch();
   const fallos = []; let n = 0;
@@ -321,6 +576,11 @@ function llegaAPuntC() {
     await pg.goto(`${base}/jugar.html`); await pg.waitForTimeout(400); await mira('jugar');
     await pg.goto(`${base}/retos.html?${D}`); await pg.waitForSelector('#selector-anexos button'); await pg.click('#btn-siguiente'); await pg.click('#btn-siguiente'); await pg.waitForSelector('.carro-continuo .ficha'); await mira('retos · paso 3');
     await pg.goto(`${base}/jugar.html`); await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game'); await pg.waitForTimeout(800); await mira('jugar · mesa');
+    n += await juegoEnPantalla(b, w, h, fallos);
+    if (w === 320) {   // una sola vez (320 está en un solo trozo): el móvil más bajo, de pie y tumbado, y lo que no depende del tamaño
+      n += await juegoEnPantalla(b, 320, 568, fallos) + await juegoEnPantalla(b, 568, 320, fallos);
+      for (const prueba of [juegoConTeclado, juegoConLector, juegoSinMovimiento, juegoEstropeado]) { await prueba(b, fallos).catch((e) => fallos.push(`juego · ${prueba.name}: ${e.message.split('\n')[0]}`)); n++; }
+    }
 
     for (const [t, q] of [['sp-grande', D + '&'], ['nombres-largos', D + '&'], ['sp-ejemplo', D + '&'], ['parejas-ejemplo-2026-11-14', D + '&'], ['individual-ejemplo-2026-11-14', D + '&'], ['parejas-largos', D + '&'], ['parejas-sin-fecha', D + '&']]) {
       for (const ver of PESTANAS) {
