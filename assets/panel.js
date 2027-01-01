@@ -16,6 +16,7 @@
     funciona: 'La conexión con el intermediario funciona.',
     sinAbrir: 'Los envíos de este campeonato todavía no están abiertos. Ábrelos en publicar.html (paso 7).',
     sinSp: 'No hay ningún campeonato de Super-Prestigio publicado. Solo ellos reciben envíos desde el móvil.',
+    soloTerminados: 'No hay ningún campeonato sin terminar que reciba envíos. Para ver los terminados, marca «Ver también los terminados».',
     sinPersonas: 'Sin identificar: búscalo en el paso 6 de la mesa de control',
     sinLicencia: 'Sin licencia en los datos: no puede enviar (envía su compañero o la otra pareja)',
     noLeer: 'No he podido leer el campeonato publicado. Comprueba la conexión y prueba otra vez dentro de un minuto.',
@@ -54,13 +55,31 @@
     /* ---------- elegir campeonato ---------- */
     let indice = null;
     try { indice = await det.leer(`${det.base}/indice.json`, true); } catch (e) { indice = null; }
-    const sp = ((indice && indice.torneos) || []).filter((x) => x && TIPOS_CON_ENVIOS.includes(x.tipo) && (x.tipo !== 'parejas' || x.estado === 'en_juego') && ID.test(x.id || ''));   // parejas: solo los que están en juego (los de los sábados); del SP, todos
-    const sel = $('#campeonato');
-    for (const x of sp) sel.append(el('option', { value: x.id }, x.nombre || x.id));
-    if (!sp.length) estado('#campeonato-estado', indice ? T.sinSp : T.noLeer, !indice);
+    const todos = ((indice && indice.torneos) || []).filter((x) => x && TIPOS_CON_ENVIOS.includes(x.tipo) && ID.test(x.id || ''));
+    const terminado = (x) => x.estado === 'terminado';
+    const vivos = todos.filter((x) => !terminado(x) && (x.tipo !== 'parejas' || x.estado === 'en_juego'));   // parejas: solo los que están en juego (los de los sábados)
+    const hayTerminados = todos.some(terminado);
+    const sel = $('#campeonato'), ver = $('#ver-terminados');
+    // Los terminados (de cualquier tipo) solo salen con la casilla marcada. Si el elegido deja de estar, el desplegable se queda en «Elige un campeonato…».
+    function rellenar() {
+      const antes = sel.value;
+      poner(sel, sel.options[0], todos.filter((x) => vivos.includes(x) || (ver.checked && terminado(x))).map((x) => el('option', { value: x.id }, (x.nombre || x.id) + (terminado(x) ? ' (terminado)' : ''))));
+      sel.value = antes;
+      if (sel.selectedIndex < 0) sel.value = '';
+      return sel.value !== antes;
+    }
+    const avisoLista = () => {
+      if (sel.value) return;
+      const txt = !indice ? T.noLeer : vivos.length || (ver.checked && hayTerminados) ? '' : hayTerminados ? T.soloTerminados : T.sinSp;
+      estado('#campeonato-estado', txt, !indice);
+    };
+    const alElegir = () => { elegir(sel.value).then(avisoLista).catch(() => { estado('#campeonato-estado', T.noLeer, true); }); };
+    ver.checked = false; $('#terminados-caja').hidden = !hayTerminados;
+    rellenar(); avisoLista();
     pintarConexion();
 
-    sel.addEventListener('change', () => { elegir(sel.value).catch(() => { estado('#campeonato-estado', T.noLeer, true); }); });
+    sel.addEventListener('change', alElegir);
+    ver.addEventListener('change', () => { if (rellenar()) alElegir(); else avisoLista(); });
 
     async function leerPersonas() {
       try { const l = Pe.leer(await det.leer(`${det.base}/personas.json`, true)); return l.error ? Pe.vacio() : l.datos; } catch (e) { return Pe.vacio(); }
@@ -86,16 +105,22 @@
       if (!ID.test(id)) return estado('#campeonato-estado', T.noLeer, true);
       if (sinWorker) return estado('#campeonato-estado', T.prueba, true);
       estado('#campeonato-estado', 'Leyendo el campeonato…');
-      actual = await det.leer(`${det.base}/${id}/actual.json`, true);
+      const leido = await det.leer(`${det.base}/${id}/actual.json`, true);
+      if (sel.value !== id) return;
+      actual = leido;
       if (!actual.torneo || !TIPOS_CON_ENVIOS.includes(actual.torneo.tipo)) return estado('#campeonato-estado', T.sinSp, true);
-      kEnv = await E.claveEnvios(det.leer, `${det.base}/${id}/envios.json`);
+      const clave = await E.claveEnvios(det.leer, `${det.base}/${id}/envios.json`);
+      if (sel.value !== id) return;
+      kEnv = clave;
       if (!kEnv) { poner($('#campeonato-estado'), T.sinAbrir + ' ', el('a', { href: 'publicar.html' }, 'Ir a publicar.html')); $('#campeonato-estado').classList.remove('malo'); return; }
       t = id;
       $('#envio-enlace-url').textContent = new URL(raiz.TuMesa.url('resultado.html', { t: id }), raiz.document.baseURI).href; $('#envio-enlace').hidden = false;
       try {
         cliente = B.cliente({ base: meta && meta.content, t, token: () => M.tokenEnv.obtener(), alCaducar: () => M.tokenEnv.borrar() });
         if (actual.torneo.tipo === 'equipos') await cliente.estadoCampeonato(); else await refrescar();   // la primera petición: comprueba el token
+        if (sel.value !== id) return;
       } catch (e) {
+        if (sel.value !== id) return;
         cliente = null; t = null; ocultarTodo();
         if (e && e.estado === 401) pintarConexion();
         conexion(e && e.message ? e.message : T.noLeer, true);

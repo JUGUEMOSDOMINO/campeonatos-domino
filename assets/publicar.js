@@ -187,8 +187,8 @@
   function pintarEnvios() {
     const caja = $('#envios-caja');
     if (!M.token.obtener()) return poner(caja, el('p', { class: 'nota' }, 'Pega el token de GitHub en el paso 1 para abrir los envíos.'));
-    const sp = (((E.indices && E.indices.web) || {}).torneos || []).filter((x) => x && (x.tipo === 'sp' || (x.tipo === 'parejas' && x.estado === 'en_juego') || (x.tipo === 'equipos' && x.estado !== 'terminado')) && M.ID_OK.test(x.id || ''));
-    if (!sp.length) return poner(caja, el('p', { class: 'nota' }, 'No hay ningún campeonato de Super-Prestigio, de parejas en juego ni por equipos publicado en la web.'));
+    const sp = (((E.indices && E.indices.web) || {}).torneos || []).filter((x) => x && x.estado !== 'terminado' && (x.tipo === 'sp' || x.tipo === 'equipos' || (x.tipo === 'parejas' && x.estado === 'en_juego')) && M.ID_OK.test(x.id || ''));
+    if (!sp.length) return poner(caja, el('p', { class: 'nota' }, 'En la web no hay ningún campeonato al que abrir los envíos: ni de Super-Prestigio o por equipos sin terminar, ni de parejas en juego.'));
     const sel = el('select', { id: 'envios-campeonato', class: 'campo-panel', 'aria-label': 'Campeonato' }, el('option', { value: '' }, 'Elige un campeonato…'), sp.map((x) => el('option', { value: x.id }, x.nombre || x.id)));
     const estado = el('p', { id: 'envios-estado', role: 'status' }), boton = el('button', { type: 'button', id: 'envios-abrir', class: 'boton', disabled: true }, 'Abrir los envíos de este campeonato');
     // Con envios.json ya creado el botón se apaga: reabrir no cambia nada, y así no se puede confundir con crear otra clave. Solo se mira que el archivo exista (nunca se lee la K_env).
