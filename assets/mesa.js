@@ -39,6 +39,8 @@
   // El archivo de nombres de los jugadores (formato en assets/nombres.js): ruta exacta, solo en programas-domino. Lleva nombres reales y no sale nunca de ese repositorio privado.
   const NOMBRES_RUTA = 'entregables/del_arbitro/ranking-fvd/nombres_jugadores.json';
   const NOMBRES_DESCARGA = 'Nombres de los jugadores: cómo se registró cada uno en cada campeonato y qué nombre sale en el ranking. Lo escribe la mesa de control. Lleva nombres reales: no lo subas a ninguna web pública.';
+  const GIT = Symbol('git');        // marca privada: las llamadas a la API de Git de unCommit (un commit por publicación, solo en la web)
+  const SHA = /^[0-9a-f]{40}$/;
   const GRAFQL = Symbol('graphql'); // marca privada (no sale de este archivo): la única consulta GraphQL permitida (fechas de los archivos de programas-domino), por POST a /graphql
   const POR_CONSULTA = 50;   // rutas por consulta GraphQL
   const BLOB_OK = /^\/git\/blobs\/[0-9a-f]{40}$/; // archivos de más de 1 MB: la API de contenidos no trae el contenido
@@ -84,8 +86,10 @@
     const nombre = Object.prototype.hasOwnProperty.call(REPOS, clave) ? REPOS[clave] : null; // «__proto__» o «constructor» no son repositorios
     if (!nombre) throw new ErrorGH(0, 'Repositorio no permitido: ' + clave);
     const metodo = (opciones && opciones.method) || 'GET';
+    const deGit = !!opciones && opciones.git === GIT;
+    if (deGit && (clave !== 'web' || !gitPermitido(metodo, sufijo, opciones.body, permiso))) throw new ErrorGH(0, 'Operación no permitida: ' + metodo + ' ' + sufijo);
     if ((typeof sufijo !== 'string' && sufijo !== GRAFQL) || sufijo === '@graphql' || (sufijo === GRAFQL && (clave !== 'prog' || metodo !== 'POST' || !graphqlPermitido(opciones && opciones.body)))) throw new ErrorGH(0, 'Operación no permitida: GraphQL');
-    if (sufijo && sufijo !== GRAFQL && !BLOB_OK.test(sufijo) && !(clave === 'prog' && sufijo === ARBOL_OK)) {
+    if (!deGit && sufijo && sufijo !== GRAFQL && !BLOB_OK.test(sufijo) && !(clave === 'prog' && sufijo === ARBOL_OK)) {
       const ruta = sufijo.replace(/^\/contents\//, '');
       const limpia = quitarQuery(ruta);
       const decodificada = (() => { try { return decodeURIComponent(limpia); } catch (e) { return '%'; } })();
@@ -130,7 +134,9 @@
   /* Archivo tal cual está en el repositorio → { sha, texto } o null si no existe. En la web, `texto` es el sobre cifrado. */
   async function leerArchivo(clave, ruta) {
     try {
-      let r = await llamar(clave, `/contents/${ruta}?ref=${RAMA}`);
+      const enLote = lote && clave === 'web';
+      if (enLote && lote.cambios.has(ruta)) { const t = lote.cambios.get(ruta); return t === null ? null : { sha: lote.cabeza, texto: t }; }   // lo que ya ha apuntado otro paso de este commit
+      let r = await llamar(clave, `/contents/${ruta}?ref=${enLote ? lote.cabeza : RAMA}`);
       if (r && r.content === '' && r.encoding === 'none' && /^[0-9a-f]{40}$/.test(r.sha || '')) r = await llamar(clave, `/git/blobs/${r.sha}`); // más de 1 MB
       if (!r || typeof r.content !== 'string') throw new ErrorGH(0, 'GitHub no ha devuelto el contenido de ' + ruta, clave);
       return { sha: r.sha, texto: new TextDecoder().decode(bytesDe(r.content)) };
@@ -223,12 +229,14 @@
   async function escribir(clave, ruta, texto, sha, mensaje) {
     if (!RUTA_OK.test(ruta) || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se escribe en datos/indice.json, datos/clave.json y datos/<id>/jornada_NN.json, actual.json o normativa.pdf.cifrado.');
     exigirCifrado(clave, ruta, texto);
+    if (lote && clave === 'web') { lote.cambios.set(ruta, texto); return null; }   // se sube todo junto (unCommit)
     const cuerpo = { message: mensaje, content: aBase64(texto), branch: RAMA, author: AUTOR, committer: AUTOR };
     if (sha) cuerpo.sha = sha;
     return llamar(clave, `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
   }
   async function borrar(clave, ruta, sha, mensaje) {
     if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, '')) || ruta === PERSONAS || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json, actual.json, normativa.pdf.cifrado o (en la web) envios.json.');
+    if (lote && clave === 'web') { lote.cambios.set(ruta, null); return null; }
     return llamar(clave, `/contents/${ruta}`, { method: 'DELETE', body: JSON.stringify({ message: mensaje, sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
   }
   const choque = (e) => e.estado === 409 || e.estado === 422;
@@ -574,10 +582,10 @@
     if (!entrada) throw new ErrorGH(0, 'Ese borrador no está en el índice de borradores, así que no sé cómo apuntarlo en la web.', 'borr');
     const msg = `Publicar borrador ${id}`;
     const otros = t.normativa ? [...t.otros, NORMATIVA] : t.otros;
-    const cola = [
+    const cola = [   // «despues»: lo de borradores va después de que todo esté en la web (publicar.js junta lo demás en un commit)
       pasoIndice('borr', msg, (i) => C().indiceSin(i, id, ahora())),
       ...pasosBorrar('borr', id, t.archivos.map((x) => x.nombre), msg),
-    ];
+    ].map((p) => ({ ...p, despues: true }));
     const rActual = `datos/${id}/actual.json`;
     const partidas = t.archivos.filter((x) => x.nombre !== 'actual.json' || (x.json && x.json.jornada !== undefined));
     if (!partidas.length) return publicarTalCual(); // el ranking no tiene partidas: se publica como siempre
@@ -820,13 +828,116 @@
     return { estado: 'adoptado' };
   }
 
+  /* ---------- una publicación, un commit ---------- */
+  /* GitHub Pages admite pocas publicaciones por hora: en vez de un commit por archivo, los pasos de la web se juntan en uno (API de Git: árbol, commit y mover main sin forzar).
+     Mientras se juntan (`lote`), leer lee la web en el commit de partida y escribir y borrar solo apuntan. Lo que va a los repositorios privados se escribe al momento, en su sitio.
+     Si main se mueve, se recalcula sobre lo nuevo; si GitHub rechaza esta forma (una regla de main, permisos), se publica como siempre, archivo a archivo. */
+  let lote = null;      // { cabeza, cambios: Map(ruta → texto, o null si se borra) }
+  let permiso = null;   // lo único que gitPermitido deja enviar: { cabeza, base (su árbol), arbol (el creado), commit (el creado) }
+  const claves = (o) => (o && typeof o === 'object' ? Object.keys(o).sort().join() : '');
+  const autorDeSiempre = (a) => claves(a) === 'email,name' && a.name === AUTOR.name && a.email === AUTOR.email;
+  function entradaPermitida(e) {
+    if (!e || e.mode !== '100644' || e.type !== 'blob' || typeof e.path !== 'string' || !RUTA_OK.test(e.path)) return false;
+    if (claves(e) === 'mode,path,sha,type') return e.sha === null && !EXTRA.test(e.path.replace(/^datos\//, '')) && e.path !== PERSONAS;   // borrar: como borrar()
+    if (claves(e) !== 'content,mode,path,type' || typeof e.content !== 'string') return false;
+    try { exigirCifrado('web', e.path, e.content); return true; } catch (x) { return false; }
+  }
+  function gitPermitido(metodo, sufijo, cuerpo, permiso) {
+    if (metodo === 'GET') return cuerpo === undefined && (sufijo === '/git/ref/heads/main' || (!!permiso && sufijo === '/git/commits/' + permiso.cabeza));
+    let c; try { c = JSON.parse(cuerpo); } catch (e) { return false; }
+    if (!permiso) return false;
+    if (metodo === 'POST' && sufijo === '/git/trees') return claves(c) === 'base_tree,tree' && !!permiso.base && c.base_tree === permiso.base && Array.isArray(c.tree) && c.tree.length > 0 && c.tree.every(entradaPermitida);   // sin base_tree el commit borraría el resto de la web
+    if (metodo === 'POST' && sufijo === '/git/commits') return claves(c) === 'author,committer,message,parents,tree' && typeof c.message === 'string' && !!permiso.arbol && c.tree === permiso.arbol
+      && Array.isArray(c.parents) && c.parents.length === 1 && c.parents[0] === permiso.cabeza && autorDeSiempre(c.author) && autorDeSiempre(c.committer);
+    return metodo === 'PATCH' && sufijo === '/git/refs/heads/main' && claves(c) === 'force,sha' && c.force === false && !!permiso.commit && c.sha === permiso.commit;
+  }
+  const git = (sufijo, method, cuerpo) => llamar('web', sufijo, { git: GIT, method, ...(cuerpo ? { body: JSON.stringify(cuerpo), headers: { 'Content-Type': 'application/json' } } : {}) });
+  const shaDe = (x) => { if (!x || !SHA.test(x.sha || '')) throw new ErrorGH(0, 'GitHub no ha contestado lo que esperaba. Prueba otra vez.', 'web'); return x.sha; };
+  const leerCabeza = async () => { const r = await git('/git/ref/heads/main', 'GET'); return shaDe(r && r.object); };
+  async function crearCommit(cabeza, cambios, mensaje) {
+    permiso = { cabeza };
+    const c = await git('/git/commits/' + cabeza, 'GET');
+    permiso.base = shaDe(c && c.tree);
+    const tree = [...cambios].map(([path, texto]) => ({ path, mode: '100644', type: 'blob', ...(texto === null ? { sha: null } : { content: texto }) }));
+    permiso.arbol = shaDe(await git('/git/trees', 'POST', { base_tree: permiso.base, tree }));
+    permiso.commit = shaDe(await git('/git/commits', 'POST', { message: mensaje, tree: permiso.arbol, parents: [cabeza], author: AUTOR, committer: AUTOR }));
+    return permiso.commit;
+  }
+  const moverMain = (sha) => git('/git/refs/heads/main', 'PATCH', { sha, force: false });
+  // Lo que no cambia no se sube: repetir una publicación que ya entró no hace un segundo commit. Los sobres se comparan descifrados (cada cifrado es distinto).
+  async function sinLoQueYaEsta(cabeza, cambios) {
+    for (const [ruta, texto] of [...cambios]) {
+      lote = { cabeza, cambios: new Map() };
+      let antes;
+      try { antes = await leerArchivo('web', ruta); } finally { lote = null; }
+      if (texto === null ? !antes : antes && (texto === antes.texto || (Cifra.esSobreTexto(antes.texto) && (await textoDe('web', ruta, antes.texto)).texto === (await textoDe('web', ruta, texto)).texto))) cambios.delete(ruta);
+    }
+    return cambios;
+  }
+  // Ejecuta los pasos apuntando lo de la web. Los privados («privado: true») se hacen una sola vez, aunque haya que recalcular.
+  async function juntar(cabeza, subpasos, hechos) {
+    if (lote) throw new ErrorGH(0, 'Hay otra publicación en marcha. Espera a que termine.', 'web');
+    const cambios = new Map();
+    try {
+      for (const p of subpasos) {
+        if (p.privado && hechos.has(p)) continue;
+        lote = { cabeza, cambios };
+        await p.fn();
+        if (p.privado) hechos.add(p);
+      }
+    } catch (e) { e.dePaso = true; throw e; } finally { lote = null; }
+    return sinLoQueYaEsta(cabeza, cambios);
+  }
+  const rechazo = (e) => [403, 404, 409, 422].includes(e.estado);
+  // → null si ha entrado todo en un commit (o no había nada que subir); 'archivo a archivo' si GitHub rechaza esta forma.
+  async function enUnCommit(subpasos, mensaje, hechos) {
+    for (let movidas = 0, cortes = 0; ;) {
+      let cabeza = null, nuevo = null;
+      try {
+        cabeza = await leerCabeza();
+        const cambios = await juntar(cabeza, subpasos, hechos);
+        if (cambios.size) { nuevo = await crearCommit(cabeza, cambios, mensaje); await moverMain(nuevo); }
+        return null;
+      } catch (e) {
+        if (e.dePaso || e.estado === 401) throw e;
+        // No se decide por el número del error (una regla de main puede contestar 409 o 422, como un choque): se mira dónde ha quedado main.
+        let ahora = null;
+        if (cabeza) try { ahora = await leerCabeza(); } catch (x) { throw e; }
+        if (nuevo && ahora === nuevo) return null;                                  // entró: solo se perdió la respuesta
+        if (ahora !== cabeza) { if (++movidas > 3) throw new ErrorGH(0, 'Se está publicando a la vez desde otro sitio. Espera un momento y pulsa «Reintentar».', 'web'); }
+        else if (rechazo(e)) return 'archivo a archivo';
+        else if (++cortes > 2) throw e;                                             // corte de red o error de GitHub
+        else await espera(400 * cortes);
+      } finally { permiso = null; }
+    }
+  }
+  /* Junta varios pasos en uno que ejecutar entiende: todo lo de la web en un commit o, si GitHub no deja, paso a paso como siempre. */
+  function unCommit(subpasos, mensaje) {
+    const fn = async (anotar) => {
+      const hechos = new Set(), dichos = new Set();
+      const decir = (p) => { if (!dichos.has(p)) { dichos.add(p); anotar(p.txt); } };
+      let aparte = false;
+      try {
+        aparte = (await enUnCommit(subpasos, mensaje, hechos)) !== null;
+        if (!aparte) { subpasos.forEach(decir); return; }
+        for (const p of subpasos) { if (!hechos.has(p)) { await p.fn(); hechos.add(p); } decir(p); }   // empieza de cero: nada de lo apuntado se ha subido
+      } catch (e) {
+        subpasos.filter((p) => hechos.has(p)).forEach(decir);
+        const quedan = subpasos.filter((p) => !hechos.has(p));
+        e.pendientes = aparte ? quedan : [unCommit(quedan, mensaje)];
+        throw e;
+      }
+    };
+    return { txt: subpasos.map((p) => p.txt).join('; '), subpasos, fn };
+  }
+
   /* Ejecuta los pasos en orden. Si uno falla, devuelve lo hecho y lo que queda para poder repetirlo. */
   async function ejecutar(pasos, alAnotar) {
     const hechos = [];
+    const anotar = (t) => { hechos.push(t); if (alAnotar) alAnotar(t); };
     for (let i = 0; i < pasos.length; i++) {
-      try { await pasos[i].fn(); } catch (error) { return { hechos, pendientes: pasos.slice(i), error }; }
-      hechos.push(pasos[i].txt);
-      if (alAnotar) alAnotar(pasos[i].txt);
+      try { await pasos[i].fn(anotar); } catch (error) { return { hechos, pendientes: [...(error.pendientes || [pasos[i]]), ...pasos.slice(i + 1)], error }; }
+      if (!pasos[i].subpasos) anotar(pasos[i].txt);
     }
     return { hechos, pendientes: [], error: null };
   }
@@ -846,7 +957,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

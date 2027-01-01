@@ -1,6 +1,8 @@
 // GitHub simulado en memoria para las pruebas de assets/mesa.js que no necesitan navegador. Tres repositorios (web, borradores y programas-domino), la web siempre cifrada con la clave de la prueba.
 // Como GitHub de verdad: un PUT sin sha sobre un archivo que ya existe da 422; con un sha que no es el actual, 409; un DELETE con otro sha, 409.
 // Ganchos para las carreras: `antesDeEscribir(metodo, repo, ruta)` se llama justo antes de procesar un PUT o un DELETE (aquí otra mesa puede escribir primero) y `trasLeer(repo, ruta)` justo después de un GET de un archivo.
+// También la API de Git de la web (unCommit): cada estado de la web es un commit; PATCH mueve main solo si avanza. `s.regla` = número con el que GitHub rechaza ese PATCH (una regla de main)
+// y `s.trasMover()` permite perder la respuesta después de haberlo movido. Los commits entrados por ahí quedan en s.commits.
 // Todo inventado. Uso: const s = await simular(); (carga globalThis.Cifra, Mesa y fetch).
 const crypto = require('crypto');
 globalThis.Cifra = globalThis.Cifra || require('../assets/cifra.js');
@@ -19,6 +21,15 @@ async function simular() {
   const s = { repos: { [WEB]: new Map(), [BORR]: new Map(), [PROG]: new Map() }, llamadas: [], escrituras: [], cabeceras: [], fallar: null, sinShaDa: 422, antesDeEscribir: null, trasLeer: null, n: 0, clave: cj.clave, cj, enClaro: [] };
   s.poner = (repo, r, texto) => { s.repos[repo].set(r, { sha: crypto.createHash('sha1').update(String(++s.n)).digest('hex'), texto }); };
   s.ponerWeb = async (r, texto) => s.poner(WEB, r, JSON.stringify(await Cifra.cifrarTexto(s.clave, texto)) + '\n');
+  const hex = (x) => crypto.createHash('sha1').update(x).digest('hex');
+  const historia = new Map(), arboles = new Map();   // commit → { arbol, padres, archivos }; árbol → archivos
+  let cabeza = null, foto = null;
+  s.regla = null; s.trasMover = null; s.commits = [];
+  s.cabeza = () => {   // el commit de main: si la web ha cambiado por otro lado (poner, PUT), es uno nuevo
+    const ahora = JSON.stringify([...s.repos[WEB]].map(([k, v]) => [k, v.sha]).sort());
+    if (ahora !== foto) { foto = ahora; const padre = cabeza; cabeza = hex('commit' + (++s.n)); historia.set(cabeza, { arbol: hex('arbol' + cabeza), padres: padre ? [padre] : [], archivos: new Map(s.repos[WEB]) }); arboles.set(historia.get(cabeza).arbol, historia.get(cabeza).archivos); }
+    return cabeza;
+  };
   s.web = async (r, k) => { const f = s.repos[WEB].get(r); return f ? JSON.parse(new TextDecoder().decode(await Cifra.descifrar(k || s.clave, JSON.parse(f.texto)))) : null; };
   s.poner(WEB, 'datos/clave.json', JSON.stringify(cj.json));
   globalThis.fetch = async (url, op = {}) => {
@@ -28,8 +39,51 @@ async function simular() {
     const res = (estado, o) => ({ ok: estado < 300, status: estado, json: async () => o });
     const mr = /^\/repos\/JUGUEMOSDOMINO\/([^/]+)$/.exec(u.pathname);
     if (mr && s.repos[mr[1]]) return res(200, { permissions: { push: true } });
+    const mg = /^\/repos\/JUGUEMOSDOMINO\/campeonatos-domino(\/git\/.*)$/.exec(u.pathname);
+    if (mg) {
+      const r = mg[1], cuerpo = op.body ? JSON.parse(op.body) : null;
+      s.llamadas.push({ metodo, repo: WEB, ruta: r });
+      const forzado = s.fallar && s.fallar(metodo, WEB, r);
+      if (forzado) { if (forzado === 'red') throw new TypeError('red'); return res(forzado, {}); }
+      s.cabeza();
+      if (metodo === 'GET' && r === '/git/ref/heads/main') return res(200, { object: { sha: cabeza } });
+      if (metodo === 'GET' && r.startsWith('/git/commits/')) { const c = historia.get(r.slice(13)); return c ? res(200, { tree: { sha: c.arbol } }) : res(404, {}); }
+      if (metodo === 'POST' && r === '/git/trees') {
+        const base = arboles.get(cuerpo.base_tree);
+        if (!base) return res(422, {});
+        const archivos = new Map(base);
+        for (const e of cuerpo.tree) {
+          if (e.sha === null) archivos.delete(e.path);
+          else { if (e.path !== 'datos/clave.json' && !Cifra.esSobreTexto(e.content)) s.enClaro.push(e.path); archivos.set(e.path, { sha: hex('blob' + (++s.n)), texto: e.content }); }
+        }
+        const sha = hex('arbol' + (++s.n));
+        arboles.set(sha, archivos);
+        return res(201, { sha });
+      }
+      if (metodo === 'POST' && r === '/git/commits') {
+        const sha = hex('commit' + (++s.n));
+        historia.set(sha, { arbol: cuerpo.tree, padres: cuerpo.parents, archivos: arboles.get(cuerpo.tree), cuerpo });
+        return res(201, { sha });
+      }
+      if (metodo === 'PATCH' && r === '/git/refs/heads/main') {
+        if (s.antesDeEscribir) await s.antesDeEscribir(metodo, WEB, r);
+        s.cabeza();
+        const c = historia.get(cuerpo.sha);
+        if (s.regla) return res(s.regla, {});
+        if (!c || c.padres[0] !== cabeza) return res(422, {});   // no avanza: otro ha publicado antes
+        const antes = new Map(s.repos[WEB]);
+        s.commits.push({ mensaje: c.cuerpo.message, autor: c.cuerpo.author, rutas: [...new Set([...antes.keys(), ...c.archivos.keys()])].filter((k) => antes.get(k) !== c.archivos.get(k)).sort() });
+        s.repos[WEB].clear(); for (const [k, v] of c.archivos) s.repos[WEB].set(k, v);
+        cabeza = cuerpo.sha; foto = JSON.stringify([...s.repos[WEB]].map(([k, v]) => [k, v.sha]).sort());
+        const perdida = s.trasMover && await s.trasMover();
+        if (perdida === 'red') throw new TypeError('red');
+        return res(perdida || 200, {});
+      }
+      return res(404, {});
+    }
     if (!m || !s.repos[m[1]]) return res(404, {});
-    const repo = s.repos[m[1]], r = decodeURIComponent(m[2]);
+    const ref = u.searchParams.get('ref');
+    const repo = m[1] === WEB && metodo === 'GET' && historia.has(ref) ? historia.get(ref).archivos : s.repos[m[1]], r = decodeURIComponent(m[2]);
     s.llamadas.push({ metodo, repo: m[1], ruta: r });
     const forzado = s.fallar && s.fallar(metodo, m[1], r);
     if (forzado) return res(forzado, {});

@@ -320,7 +320,7 @@
   const correr = (pasos, salida, final, alTerminar, repetido) => Espera.tarea('escribir', fraseDe(final), () => correrPasos(pasos, salida, final, alTerminar, repetido), { escribe: true });
   async function correrPasos(pasos, salida, final, alTerminar, repetido) {
     const { pre, acc } = salida;
-    const n = pasos.length, enPaso = (i) => Espera.paso(i < n ? (n > 1 ? `Paso ${i + 1} de ${n}: ` : '') + pasos[i].txt : '');
+    const sueltos = pasos.flatMap((p) => p.subpasos || [p]), n = sueltos.length, enPaso = (i) => Espera.paso(i < n ? (n > 1 ? `Paso ${i + 1} de ${n}: ` : '') + sueltos[i].txt : '');
     let hechosN = 0; enPaso(0);
     pre.hidden = false; acc.hidden = true; acc.replaceChildren();
     if (!repetido) pre.textContent = '';
@@ -354,10 +354,12 @@
     if (tipo !== 'equipos') return hacerPlan();
     const enJornadas = (x) => { if (x && x.message) x.message = x.message.replace(/partida/g, 'jornada'); throw x; };
     const plan = await hacerPlan().catch(enJornadas);
-    return { ...plan, unidad: 'jornada', pasos: plan.pasos.filter((p) => !p.txt.includes('personas.json')).map((p) => ({ txt: p.txt.replace(/partida/g, 'jornada'), fn: () => p.fn().catch(enJornadas) })) };
+    return { ...plan, unidad: 'jornada', pasos: plan.pasos.filter((p) => !p.txt.includes('personas.json')).map((p) => ({ ...p, txt: p.txt.replace(/partida/g, 'jornada'), fn: () => p.fn().catch(enJornadas) })) };
   }
   function panelPublicar(e, panel) {
-    conPlan(panel, () => paraEquipos(e.tipo, () => M.planPublicarBorrador(e.id)), (plan) => {
+    // Lo de la web va en un solo commit; lo de borradores, después.
+    const junto = (plan) => ({ ...plan, pasos: [M.unCommit(plan.pasos.filter((p) => !p.despues), `Publicar borrador ${e.id}`), ...plan.pasos.filter((p) => p.despues)] });
+    conPlan(panel, async () => junto(await paraEquipos(e.tipo, () => M.planPublicarBorrador(e.id))), (plan) => {
       if (!plan.mezcla) {
         confirmar(panel, plan, [
           el('p', null, el('b', null, `Publicar «${nombreDe(e)}» en la web`)),
@@ -1356,6 +1358,8 @@
     const ultimo = js[js.length - 1];
     return [M.pasoPersonas(id, () => (esReciente ? M.calcularPersonas(id, M.participantesDe(ultimo), antes) : undefined), `Publicar ${id}`)];
   }
+  // Lo que va a la web, en un solo commit (mesa.js, unCommit). En borradores (repositorio privado), como siempre.
+  const enUnCommit = (clave, id, pasos) => (clave === 'web' ? [M.unCommit(pasos, `Publicar ${id}`)] : pasos);
   async function publicar() {
     if (E.modo === 'guardar') { await guardarSolo(); return; }
     if (E.modo === 'ranking') { await publicarRanking(); return; }
@@ -1374,7 +1378,7 @@
       ? (esReciente ? (varias ? `Publicadas las ${u}s ${lista}. La web las mostrará en uno o dos minutos.` : 'Publicado. La web lo mostrará en uno o dos minutos.')
         : (varias ? `Publicadas las ${u}s ${lista}. Eran anteriores a la última publicada: solo se han corregido sus archivos.` : 'Publicado. Era una jornada anterior: solo se ha corregido su archivo.'))
       : (varias ? `Guardadas las ${u}s ${lista} como borrador. Solo las ves tú, con el token de este navegador.` : 'Guardado como borrador. Solo lo ves tú, con el token de este navegador.');
-    const ok = await correr([...planExcel(clave, js, esReciente), ...pasosCopia().pasos], salida, conCopia(final), async () => {
+    const ok = await correr([...enUnCommit(clave, id, planExcel(clave, js, esReciente)), ...pasosCopia().pasos], salida, conCopia(final), async () => {
       poner($('#resultado'), el('a', { href: clave === 'web' ? `torneo.html?t=${encodeURIComponent(id)}` : `torneo.html?t=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' }, clave === 'web' ? 'Abrir el campeonato en la web' : 'Ver el borrador'));
       $('#resultado').hidden = false;
       E.pub = await estadoPublicado(id, clave, E.partidas.map((p) => p.k)).catch(() => E.pub);
@@ -1568,7 +1572,7 @@
       { txt: 'Escribir indice.json', fn: async () => { const i = await M.leer(clave, 'datos/indice.json'); await M.poner(clave, 'datos/indice.json', C.aTexto(C.indiceCon(i && i.json, RK.entradaIndice(E.rk.doc), ahora)), msg); } },
     ];
     const final = clave === 'web' ? 'Ranking publicado. La web lo mostrará en uno o dos minutos.' : 'Ranking guardado como borrador. Solo lo ves tú, con el token de este navegador.';
-    const ok = await correr([...pasosNombres(plan), ...pasos, ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
+    const ok = await correr([...enUnCommit(clave, id, [...pasosNombres(plan), ...pasos]), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
       refrescarArchivos();
       if (E.copia && !E.copia.motivo && E.copia.categoria) { E.ix = null; E.ixBytes = null; }      // la copia nueva es ya el Excel del árbitro: la próxima subida lo vuelve a leer
       poner($('#resultado'), el('a', { href: clave === 'web' ? `ranking.html?r=${encodeURIComponent(id)}` : `ranking.html?r=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' },
@@ -1845,7 +1849,7 @@
     const p = planNombres();
     poner($('#nombres-plan'), p ? el('p', { class: 'nota sin-margen', id: 'nombres-plan-texto' }, el('b', null, 'Nombres de los jugadores. '), p.texto.join(' ')) : null);
   }
-  const pasosNombres = (p) => (p && p.guardar ? [{ txt: 'Guardar los nombres de los jugadores en programas-domino (privado)', fn: async () => { const r = await M.guardarNombres(p.ops); Object.assign(E.nom, { datos: r.datos, nuevo: false, ops0: [] }); } }, { txt: 'Añadir su línea a DESCARGAS.md (nombres de los jugadores)', fn: () => M.anotarNombresEnDescargas(AR.fechaHoy()) }] : []);
+  const pasosNombres = (p) => (p && p.guardar ? [{ privado: true, txt: 'Guardar los nombres de los jugadores en programas-domino (privado)', fn: async () => { const r = await M.guardarNombres(p.ops); Object.assign(E.nom, { datos: r.datos, nuevo: false, ops0: [] }); } }, { privado: true, txt: 'Añadir su línea a DESCARGAS.md (nombres de los jugadores)', fn: () => M.anotarNombresEnDescargas(AR.fechaHoy()) }] : []);
   const conNombres = (final, p) => (p && p.guardar ? `${final} Nombres de los jugadores guardados en programas-domino.` : final);
 
   // Las tarjetas: una por jugador con más de un nombre conocido. Cambiar una opción repinta la revisión y devuelve el foco a esa opción.
@@ -2286,7 +2290,7 @@
   function pasosReconocer(clave, esReciente, js) {
     if (clave !== 'web' || !esReciente) return [];
     const ultimo = js[js.length - 1];
-    return [{ txt: 'Anotar los nombres de los jugadores en programas-domino (privado)', fn: async () => {
+    return [{ privado: true, txt: 'Anotar los nombres de los jugadores en programas-domino (privado)', fn: async () => {
       try {
         if (!E.prog || !E.prog.ok || !E.prog.push) return;
         await asegurarRanking();
@@ -2563,7 +2567,8 @@
       ? (esReciente ? (varias ? `Publicadas las partidas ${lista}. La web las mostrará en uno o dos minutos.` : 'Publicado. La web lo mostrará en uno o dos minutos.')
         : (varias ? `Publicadas las partidas ${lista}. Eran anteriores a la última publicada: la clasificación que ve la web no ha cambiado.` : 'Publicado. Era una partida anterior a la última publicada: la clasificación que ve la web no ha cambiado.'))
       : (varias ? `Guardadas las partidas ${lista} como borrador. Solo las ves tú, con el token de este navegador.` : 'Guardado como borrador. Solo lo ves tú, con el token de este navegador.');
-    const ok = await correr([...planExcel(clave, js, esReciente), ...pasosNombres(plan), ...pasosReconocer(clave, esReciente, js), ...pasosPersonas(clave, id, esReciente, js, act && act.torneo.id === id ? M.participantesDe(act) : undefined), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
+    const deWeb = [...planExcel(clave, js, esReciente), ...pasosNombres(plan), ...pasosReconocer(clave, esReciente, js), ...pasosPersonas(clave, id, esReciente, js, act && act.torneo.id === id ? M.participantesDe(act) : undefined)];
+    const ok = await correr([...enUnCommit(clave, id, deWeb), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
       refrescarArchivos();
       poner($('#resultado'), el('a', { href: clave === 'web' ? `torneo.html?t=${encodeURIComponent(id)}` : `torneo.html?t=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' }, clave === 'web' ? 'Abrir el campeonato en la web' : 'Ver el borrador'));
       $('#resultado').hidden = false;
