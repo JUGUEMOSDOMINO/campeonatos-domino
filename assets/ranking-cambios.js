@@ -353,6 +353,9 @@
     return d;
   }
 
-  const API = { copia, avisos, nuevosErrores, cambiosEntre, anotar, MAX_HISTORIAL, diferencias, importarSobre, paraFila, corregirFila, corregirTorneo, quitar, apartar, recuperar, comprobar, malaLicencia, nuevoCodigo, repetidos, nuevaLicencia, nuevoJugador, corregirJugador, vigenteDe, leerLista, planEnero, aplicarEnero };
+  // Cuántos jugadores tienen una licencia o un «nombre en el ranking» corregidos en «Nombres y jugadores»: con los datos en el panel ya no se aplican.
+  const correccionesDelApartado6 = (nombres) => Object.values((nombres && nombres.personas) || {}).filter((p) => p.lic || (p.nom && p.nom.rk)).length;
+
+  const API = { correccionesDelApartado6, copia, avisos, nuevosErrores, cambiosEntre, anotar, MAX_HISTORIAL, diferencias, importarSobre, paraFila, corregirFila, corregirTorneo, quitar, apartar, recuperar, comprobar, malaLicencia, nuevoCodigo, repetidos, nuevaLicencia, nuevoJugador, corregirJugador, vigenteDe, leerLista, planEnero, aplicarEnero };
   if (nodo) module.exports = API; else raiz.RankingCambios = API;
 })(typeof window !== 'undefined' ? window : globalThis);

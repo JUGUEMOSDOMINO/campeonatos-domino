@@ -367,6 +367,26 @@
     const f = await leerArchivo('prog', rutaDatosRanking(temporada));
     return f ? { sha: f.sha, datos: datosDeRanking(f.texto, temporada) } : null;
   }
+  /* El archivo de datos se crea una sola vez (al pasar el ranking al panel): SIN sha, así que nunca pisa uno que ya exista. Repetirlo con lo mismo no es un error. */
+  async function crearDatosRanking(temporada, datos) {
+    const ruta = rutaDatosRanking(temporada), texto = JSON.stringify(datos, null, 1) + '\n';
+    datosDeRanking(texto, temporada);
+    const yaEsta = async () => { const f = await leerArchivo('prog', ruta); if (!f) return false; if (f.texto === texto) return true; throw new ErrorGH(409, `Ya hay datos del ranking ${temporada} en programas-domino (quizá de otra mesa). No los toco.`, 'prog'); };
+    if (await yaEsta()) return;
+    const cuerpo = { message: `Datos del ranking ${temporada}`, content: aBase64(texto), branch: RAMA, author: AUTOR, committer: AUTOR };
+    try { await llamar('prog', `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) }); } catch (e) { if (!choque(e) || !(await yaEsta())) throw e; }
+  }
+  /* El Excel del ranking que usa el panel, el de la temporada: 'no' si no hay, 'igual' o 'distinto'. Y guardarlo. */
+  const excelDeTemporada = (temporada) => { rutaDatosRanking(temporada); return `del_arbitro/ranking-fvd/Ranking_FVD_${temporada}.xlsx`; };
+  async function estadoExcelRanking(temporada, bytes) {
+    const sha = await shaEntregable(excelDeTemporada(temporada));
+    if (!sha) return 'no';
+    const r = await llamar('prog', `/git/blobs/${sha}`);
+    return String((r && r.content) || '').replace(/\s/g, '') === aBase64Bytes(bytes) ? 'igual' : 'distinto';
+  }
+  const guardarExcelRanking = (temporada, bytes) => guardarCopia(excelDeTemporada(temporada), bytes, `Excel del ranking ${temporada}`);
+  const anotarExcelRankingEnDescargas = (temporada, fecha) => anotarEnDescargas(`entregables/${excelDeTemporada(temporada)}`,
+    `Excel del ranking ${temporada}: el de la Mesa, el que usa el panel. Lleva nombres y licencias: no lo subas a ninguna web pública.`, fecha);
   /* Lee los datos, deja que `transformar` (datos → datos nuevos, o null) los cambie y los escribe con el sha de lo leído. Si otra mesa guardó entre medias, relee, vuelve a aplicar y lo intenta
      una vez más. No escribe si no cambia nada. → los datos que quedan guardados. */
   async function guardarDatosRanking(temporada, transformar) {
@@ -1007,7 +1027,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, crearDatosRanking, estadoExcelRanking, guardarExcelRanking, anotarExcelRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

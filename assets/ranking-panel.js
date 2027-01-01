@@ -184,9 +184,19 @@
     return { errores, dudas };
   }
 
+  // Con el ranking en el panel, la licencia y el «nombre en el ranking» mandan desde los datos: lo que se corrigió en su día en «Nombres y jugadores» ya no los pisa.
+  function sinCorreccionesDelRanking(nombres) {
+    if (!nombres || !nombres.personas) return nombres || null;
+    const personas = {};
+    for (const [cod, p] of Object.entries(nombres.personas)) {
+      const { lic, nom, ...resto } = p, { rk, ...otros } = nom || {};
+      personas[cod] = Object.keys(otros).length ? { ...resto, nom: otros } : resto;
+    }
+    return { ...nombres, personas };
+  }
   // El ranking que se publica: el mismo documento que hoy sale del Excel, con los nombres, las otras formas y los códigos del archivo de nombres (NM = assets/nombres.js).
   function documento(datos, NM, nombres) {
-    const doc = NM.aplicarARanking(M.calcular(datos).doc, jugadoresDe(datos), nombres || null, null).doc;
+    const doc = NM.aplicarARanking(M.calcular(datos).doc, jugadoresDe(datos), sinCorreccionesDelRanking(nombres), null).doc;
     return { ...doc, version: doc.ranking.some((f) => f.codigo || f.apellido2) ? '1.6' : doc.ranking.some((f) => f.otros_nombres) ? '1.5' : doc.version };
   }
 

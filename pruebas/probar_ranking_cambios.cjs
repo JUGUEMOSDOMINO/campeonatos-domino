@@ -228,6 +228,17 @@ ok('de los datos al Excel y vuelta: sale todo como estaba, también lo añadido 
   assert.deepStrictEqual(deEntrada(leer(Buffer.from(await X.rellenar(relleno, sin))).datos), deEntrada(sin));
 });
 
+ok('las correcciones de licencia o de nombre del apartado 6 no pisan los datos, y se cuentan', () => {
+  const NM = require('../assets/nombres.js'), R = require('../assets/ranking-panel.js');
+  let nombres = NM.aplicar(NM.vacio(), [{ op: 'persona', j: cod(0) }]);
+  const persona0 = Object.keys(nombres.personas)[0];
+  nombres = NM.aplicar(nombres, [{ op: 'lic', cod: persona0, actual: 9999 }, { op: 'nombre', cod: persona0, en: 'rk', de: { n: 'Ada', a: 'Arco', a2: '' }, a: { n: 'Otra', a: 'Arco', a2: '' } }]);
+  assert.strictEqual(C.correccionesDelApartado6(nombres), 1);
+  const f = R.documento(base(), NM, nombres).ranking.find((x) => x.licencia === '46/ 9001');
+  assert.deepStrictEqual([f.nombre, f.codigo], ['Ada', persona0]);
+  assert.strictEqual(nombres.personas[persona0].lic.actual, 9999, 'no cambia el archivo de nombres');
+});
+
 (async () => {
   for (const [nombre, fn] of casos) {
     try { await fn(); hechos++; console.log('  ok  ' + nombre); }

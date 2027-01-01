@@ -2649,12 +2649,16 @@
         privado('Guardar el torneo en los datos del ranking (privado)', async () => { await M.guardarDatosRanking(temporada, (d) => RP.meter(d, torneo).datos); }),
         privado('Añadir su línea a DESCARGAS.md (datos del ranking)', () => M.anotarDatosRankingEnDescargas(temporada, AR.fechaHoy())),
       ],
-      web: [{ txt: 'Escribir el ranking', fn: async () => {
-        const doc = await M.publicarRankingDeDatos(temporada, (datos, nombres) => ({ ...RP.documento(datos, NM, nombres), publicado: ahora }), RK.aTexto, `Ranking ${temporada}`);
-        const i = await M.leer('web', 'datos/indice.json');
-        await M.poner('web', 'datos/indice.json', C.aTexto(C.indiceCon(i && i.json, RK.entradaIndice(doc), ahora)), `Ranking ${temporada}`);
-      } }],
+      web: [pasoWebRanking(temporada, ahora)],
     };
+  }
+  // El ranking de la web, sacado de los datos de ahora, y su línea en el índice.
+  function pasoWebRanking(temporada, ahora) {
+    return { txt: 'Escribir el ranking', fn: async () => {
+      const doc = await M.publicarRankingDeDatos(temporada, (datos, nombres) => ({ ...RP.documento(datos, NM, nombres), publicado: ahora }), RK.aTexto, `Ranking ${temporada}`);
+      const i = await M.leer('web', 'datos/indice.json');
+      await M.poner('web', 'datos/indice.json', C.aTexto(C.indiceCon(i && i.json, RK.entradaIndice(doc), ahora)), `Ranking ${temporada}`);
+    } };
   }
 
   // En la vista previa del PDF, los nombres como vienen (el PDF no separa nombre y apellidos); en la Hoja, el nombre corto.
@@ -2852,6 +2856,8 @@
     subir.disabled = false;
   }
 
+  // Lo que comparte el apartado «Ranking» (assets/ranking-apartado.js). alGuardar: lo leído del ranking anterior ya no vale.
+  window.Publicar = { correr, siCaduco, cargarTorneos, pasoWebRanking, alGuardar: () => { E.ix = null; E.ixBytes = null; E.ixDe = ''; E.rkp = null; } };
   document.addEventListener('DOMContentLoaded', () => {
     if (document.body.dataset.pagina !== 'publicar') return;
     pintarToken(); pintarTokenEnv();
