@@ -33,6 +33,9 @@
   // Las carpetas de categoría son las de Archivos.carpetaDe(CATEGORIAS_SUBIR) (assets/archivos.js); «mantenimiento» no está: no se sube ahí. probar_archivos.cjs vigila que coincidan.
   const PROG_ESCRIBIR = /^entregables\/(del_arbitro\/(programas-de-campeonato|ranking-fvd|rankings-publicados|torneos|manuales-y-guias|otros)\/(?!\.{1,2}$)[^/\\?#%]+|DESCARGAS\.md)$/;
   const ARBOL_OK = '/git/trees/main?recursive=1';
+  // Los datos del ranking, uno por temporada: datos_ranking_AAAA-AA.json en esa carpeta de programas-domino.
+  const RANKING_DIR = 'entregables/del_arbitro/ranking-fvd';
+  const DATOS_RANKING = /^datos_ranking_(\d{4}-\d{2})\.json$/;
   // El archivo de nombres de los jugadores (formato en assets/nombres.js): ruta exacta, solo en programas-domino. Lleva nombres reales y no sale nunca de ese repositorio privado.
   const NOMBRES_RUTA = 'entregables/del_arbitro/ranking-fvd/nombres_jugadores.json';
   const NOMBRES_DESCARGA = 'Nombres de los jugadores: cómo se registró cada uno en cada campeonato y qué nombre sale en el ranking. Lo escribe la mesa de control. Lleva nombres reales: no lo subas a ninguna web pública.';
@@ -307,17 +310,66 @@
     }
   }
   /* Su línea en entregables/DESCARGAS.md, en «Ranking FVD», con la fecha de hoy. Si ya está con esa fecha, no escribe. */
-  async function anotarNombresEnDescargas(fecha) {
+  async function anotarEnDescargas(rutaEntera, descripcion, fecha) {
     return conReintentos(async () => {
       const d = await leerArchivo('prog', 'entregables/DESCARGAS.md');
-      const ruta = NOMBRES_RUTA.replace(/^entregables\//, '');
+      const ruta = rutaEntera.replace(/^entregables\//, '');
       if (d && AR().leerDescargas(d.texto).some((x) => x.ruta === ruta && x.fecha === fecha)) return false;
-      const cuerpo = { message: `Descargas: línea de ${ruta}`, content: aBase64(AR().conLinea(d && d.texto, ruta, NOMBRES_DESCARGA, fecha, 'Ranking FVD')), branch: RAMA, author: AUTOR, committer: AUTOR };
+      const cuerpo = { message: `Descargas: línea de ${ruta}`, content: aBase64(AR().conLinea(d && d.texto, ruta, descripcion, fecha, 'Ranking FVD')), branch: RAMA, author: AUTOR, committer: AUTOR };
       if (d) cuerpo.sha = d.sha;
       await llamar('prog', '/contents/entregables/DESCARGAS.md', { method: 'PUT', body: JSON.stringify(cuerpo) });
       return true;
     });
   }
+  const anotarNombresEnDescargas = (fecha) => anotarEnDescargas(NOMBRES_RUTA, NOMBRES_DESCARGA, fecha);
+
+  /* ---------- los datos del ranking (programas-domino, privado; formato en docs/ranking/Datos_ranking.md) ---------- */
+  // Uno por temporada. Mientras no exista, la web funciona como siempre: aquí no se crea nunca.
+  function rutaDatosRanking(temporada) {
+    if (!/^\d{4}-\d{2}$/.test(temporada || '')) throw new ErrorGH(0, 'Temporada no válida: ' + temporada, 'prog');
+    return `${RANKING_DIR}/datos_ranking_${temporada}.json`;
+  }
+  const dañadoRanking = () => new ErrorGH(0, 'El archivo de datos del ranking de programas-domino está dañado o no es el que espero. No lo toco: avisa a quien mantiene la web.', 'prog');
+  const esObjeto = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  function datosDeRanking(texto, temporada) {
+    let d = null;
+    try { d = JSON.parse(texto); } catch (e) { /* d sigue en null */ }
+    const vale = esObjeto(d) && d.formato === 'ranking-fvd-datos' && d.version === 1 && d.temporada === temporada && esObjeto(d.ajustes)
+      && ['jugadores', 'licencias', 'torneos'].every((k) => Array.isArray(d[k]) && d[k].every(esObjeto))
+      && d.torneos.every((t) => Number.isInteger(t.col) && Array.isArray(t.resultados) && t.resultados.every(esObjeto));
+    if (!vale) throw dañadoRanking();
+    return d;
+  }
+  /* Las temporadas que tienen archivo de datos, la última primero; [] si ninguna. Si el token no llega a programas-domino no se puede saber: lanza. */
+  async function temporadasRanking() {
+    const l = await listar('prog', RANKING_DIR);
+    if (!l) { const a = await acceso('prog'); if (!a.ok) throw new ErrorGH(a.estado, a.msg, 'prog'); return []; }
+    return l.map((x) => x.type === 'file' && DATOS_RANKING.exec(x.name)).filter(Boolean).map((m) => m[1]).sort().reverse();
+  }
+  /* → { sha, datos } o null si no existe. */
+  async function leerDatosRanking(temporada) {
+    const f = await leerArchivo('prog', rutaDatosRanking(temporada));
+    return f ? { sha: f.sha, datos: datosDeRanking(f.texto, temporada) } : null;
+  }
+  /* Lee los datos, deja que `transformar` (datos → datos nuevos, o null) los cambie y los escribe con el sha de lo leído. Si otra mesa guardó entre medias, relee, vuelve a aplicar y lo intenta
+     una vez más. No escribe si no cambia nada. → los datos que quedan guardados. */
+  async function guardarDatosRanking(temporada, transformar) {
+    const ruta = rutaDatosRanking(temporada);
+    for (let intento = 0; ; intento++) {
+      const f = await leerArchivo('prog', ruta);
+      if (!f) throw new ErrorGH(0, 'El archivo de datos del ranking ya no está en programas-domino. No escribo nada del ranking.', 'prog');
+      const antes = JSON.stringify(datosDeRanking(f.texto, temporada));
+      const datos = transformar(JSON.parse(antes));
+      if (!datos || JSON.stringify(datos) === antes) return JSON.parse(antes);
+      const texto = JSON.stringify(datos, null, 1) + '\n';
+      datosDeRanking(texto, temporada);   // no se guarda nada que luego no se pueda leer
+      const cuerpo = { message: `Datos del ranking ${temporada}`, content: aBase64(texto), sha: f.sha, branch: RAMA, author: AUTOR, committer: AUTOR };
+      try { await llamar('prog', `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) }); return datos; }
+      catch (e) { if (!choque(e) || intento) throw e; }
+    }
+  }
+  const anotarDatosRankingEnDescargas = (temporada, fecha) => anotarEnDescargas(rutaDatosRanking(temporada),
+    `Datos del ranking ${temporada}: jugadores, licencias y torneos. Lo escribe la mesa de control. Lleva nombres reales: no lo subas a ninguna web pública.`, fecha);
   /* ---------- datos/personas.json: los códigos de persona de cada campeonato (web, cifrado) ---------- */
   const PE = () => raiz.Persona;
   /* Lee personas.json de la web, deja que `transformar` (código → archivo nuevo) lo cambie y lo escribe con el sha de lo que acaba de leer; si otro dispositivo escribió entre medias, vuelve a leer
@@ -421,6 +473,7 @@
     if (!bytes.length || bytes.length > A.MAX_SUBIDA) throw new ErrorGH(0, 'Ese archivo está vacío o es demasiado grande.', 'prog');
     if (!A.CATEGORIAS_SUBIR.includes(categoria)) throw new ErrorGH(0, 'Elige la categoría del archivo: es obligatoria.', 'prog');
     if (rutaCopia(categoria, nombre) === NOMBRES_RUTA.replace(/^entregables\//, '')) throw new ErrorGH(0, 'Ese nombre es el del archivo de nombres de los jugadores, que escribe la mesa de control sola. Cambia el nombre del archivo para guardarlo.', 'prog');
+    if (DATOS_RANKING.test(nombre) && rutaCopia(categoria, nombre) === `${RANKING_DIR.replace(/^entregables\//, '')}/${nombre}`) throw new ErrorGH(0, 'Ese nombre es el de los datos del ranking, que escribe la mesa de control sola. Cambia el nombre del archivo para guardarlo.', 'prog');
     if (!A.descripcionValida(descripcion)) throw new ErrorGH(0, 'Escribe qué es el archivo: la descripción es obligatoria.', 'prog');
     const ruta = rutaCopia(categoria, nombre), linea = { ruta, descripcion, fecha: A.fechaHoy(), categoria };
     return { ruta, pasos: [
@@ -793,7 +846,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

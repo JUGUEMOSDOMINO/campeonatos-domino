@@ -366,6 +366,7 @@
   "pruebas/probar_personas_mesa.cjs",
   "pruebas/probar_plegables.cjs",
   "pruebas/probar_publicar.cjs",
+  "pruebas/probar_publicar_commit.cjs",
   "pruebas/probar_ranking_yo.cjs",
   "pruebas/probar_reclamaciones.cjs",
   "pruebas/probar_reparto.cjs",
