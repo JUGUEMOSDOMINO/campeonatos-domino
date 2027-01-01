@@ -172,6 +172,47 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     const w = W.crear(), r = await abrir(b, { w }); await elegir(r.pg); await r.pg.waitForSelector('#paso-licencias:not([hidden])'); assert(w.peticiones.length > 0); await r.cerrar();
   }
   bien('B7: en modo de prueba, sin la marca de las pruebas, el panel no crea el cliente del Worker (ninguna petición, aunque la dirección o el almacenamiento digan «prueba»); con ella, funciona como siempre');
+  // ---- los terminados no salen salvo con «Ver también los terminados» ----
+  {
+    const e = (id, tipo, estado) => ({ id, nombre: id.toUpperCase(), tipo, estado, n_jornadas: 14, jornada_actual: 3 });
+    const vivos = [e('sp-vivo', 'sp', 'en_juego'), e('parejas-vivas', 'parejas', 'en_juego'), e('equipos-vivos', 'equipos', 'proximo')];
+    const fin = [e(T, 'sp', 'terminado'), e('parejas-fin', 'parejas', 'terminado'), e('equipos-fin', 'equipos', 'terminado')];
+    const ind = (torneos) => ({ version: '1.0', publicado: '2026-12-07T10:00:00Z', torneos });
+    const opciones = (pg) => pg.$$eval('#campeonato option', (o) => o.map((x) => x.value).filter(Boolean));
+    const textos = (pg) => pg.$$eval('#campeonato option', (o) => o.slice(1).map((x) => x.textContent));
+    const actual = actualChico(); actual.torneo.estado = 'terminado';
+
+    const s = await abrir(b, { ind: ind(vivos) }); await s.pg.waitForSelector('#campeonato option[value="sp-vivo"]', { state: 'attached' });
+    assert(await s.pg.isHidden('#terminados-caja'), 'sin terminados no sale la casilla'); await s.cerrar();
+
+    const r = await abrir(b, { actual, ind: ind([...vivos, ...fin]) }); await r.pg.waitForSelector('#campeonato option[value="sp-vivo"]', { state: 'attached' });
+    assert.deepStrictEqual(await opciones(r.pg), vivos.map((x) => x.id), 'los terminados no salen');
+    assert(await r.pg.isVisible('#terminados-caja') && !(await r.pg.isChecked('#ver-terminados')), 'la casilla, sin marcar');
+    await r.pg.check('#ver-terminados');
+    assert.deepStrictEqual(await opciones(r.pg), [...vivos, ...fin].map((x) => x.id), 'con la casilla salen los tres tipos');
+    assert.deepStrictEqual(await textos(r.pg), [...vivos.map((x) => x.nombre), ...fin.map((x) => x.nombre + ' (terminado)')]);
+    await sinCortes(r.pg, 'con la casilla');
+    await elegir(r.pg); await r.pg.waitForSelector('#paso-licencias:not([hidden])');
+    if (!(await r.pg.isVisible('#licencias-registrar'))) await r.pg.click('#plegar-licencias > summary');
+    await r.pg.click('#licencias-registrar'); await r.pg.waitForSelector('#licencias-estado:has-text("Registradas")');
+    await r.pg.selectOption('#campeonato', ''); await elegir(r.pg); await r.pg.waitForSelector('#paso-cierre:not([hidden])');
+    await r.pg.click('#plegar-cierre > summary'); await r.pg.waitForSelector('#cierre-abrir:not([disabled])');
+    await r.pg.click('#cierre-abrir'); await r.pg.click('#confirmar-si'); await r.pg.fill('#confirmar-escribir', 'CERRAR'); await r.pg.click('#confirmar-si');
+    await r.pg.waitForSelector('#cierre-reabrir:not([disabled])');
+    await r.pg.click('#cierre-reabrir'); await r.pg.click('#confirmar-si'); await r.pg.fill('#confirmar-escribir', 'REABRIR'); await r.pg.click('#confirmar-si');
+    await r.pg.waitForSelector('#cierre-abrir:not([disabled])');
+    await r.pg.uncheck('#ver-terminados');
+    assert.deepStrictEqual([await r.pg.inputValue('#campeonato'), await opciones(r.pg)], ['', vivos.map((x) => x.id)], 'vuelve a «Elige un campeonato…»');
+    for (const id of ['#paso-licencias', '#paso-jornada', '#paso-excel', '#paso-cierre', '#envio-enlace']) assert(await r.pg.isHidden(id), id + ' se oculta');
+    await r.cerrar();
+
+    const v = await abrir(b, { ind: ind(fin) }); await v.pg.waitForSelector('#campeonato-estado:has-text("Ver también los terminados")');
+    assert.deepStrictEqual(await opciones(v.pg), []);
+    await v.pg.check('#ver-terminados'); assert.strictEqual(await v.pg.textContent('#campeonato-estado'), '', 'con la casilla el aviso sobra');
+    await v.pg.uncheck('#ver-terminados'); await v.pg.waitForSelector('#campeonato-estado:has-text("Ver también los terminados")');
+    await v.cerrar();
+  }
+  bien('terminados: fuera de la lista hasta marcar la casilla; se cierran y reabren igual; con solo terminados el aviso nombra la casilla');
   // ---- B8: dentro de otra página (clickjacking) el panel no se abre ----
   {
     const w = W.crear(), r = await abrir(b, { w, enMarco: true }), f = r.marco;
