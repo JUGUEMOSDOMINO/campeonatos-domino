@@ -21,7 +21,7 @@ body {
     height: 100vh;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow: auto;
 }
 
 .top-bar {
@@ -50,6 +50,12 @@ body {
     font-size: 0.85rem;
     font-weight: bold;
     border: 1px solid #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
 }
 
 .team {
@@ -58,6 +64,8 @@ body {
     background: #222;
     padding: 4px 12px;
     border-radius: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .team.us { border-left: 4px solid #4caf50; }
@@ -98,6 +106,8 @@ button {
     padding: 7px 14px;
     font-weight: bold;
     transition: 0.2s;
+    min-width: 44px;
+    min-height: 44px;
 }
 
 .btn-secondary { background: #37474f; color: #fff; }
@@ -136,6 +146,8 @@ button {
     align-items: center;
     gap: 8px;
     margin-bottom: 5px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 .player-badge.active-turn {
     border: 2px solid var(--accent-gold);
@@ -300,6 +312,9 @@ button {
 .user-hand .domino-tile {
     width: 46px;
     height: 92px;
+    min-width: 0;
+    padding: 0;
+    flex-shrink: 0;
     cursor: pointer;
 }
 
@@ -310,6 +325,10 @@ button {
 
 .user-hand .domino-tile.playable:hover {
     transform: translateY(-10px);
+}
+
+.user-hand .domino-tile[aria-disabled="true"] {
+    cursor: default;
 }
 
 .user-hand .domino-tile.disabled {
@@ -326,6 +345,10 @@ button {
     border: 1px solid var(--accent-gold);
     display: flex;
     align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    text-align: center;
+    max-width: 100%;
     gap: 10px;
     z-index: 20;
 }
@@ -341,8 +364,7 @@ button {
     backdrop-filter: blur(5px);
     -webkit-backdrop-filter: blur(5px);
     display: flex;
-    align-items: center;
-    justify-content: center;
+    overflow: auto;
     padding: 16px;
     z-index: 100;
 }
@@ -362,6 +384,9 @@ button {
     flex-direction: column;
     gap: 14px;
     color: #f4f7f5;
+    margin: auto;
+    flex-shrink: 0;
+    overflow-wrap: break-word;
 }
 
 .modal-badge {
@@ -369,7 +394,7 @@ button {
     background: rgba(251, 192, 45, 0.14);
     color: #ffd966;
     border: 1px solid rgba(251, 192, 45, 0.35);
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     font-weight: 700;
     letter-spacing: 0.08em;
     padding: 4px 10px;
@@ -408,6 +433,7 @@ button {
 
 .modal-content input {
     padding: 11px 13px;
+    min-height: 44px;
     border-radius: 10px;
     border: 1.5px solid rgba(255, 255, 255, 0.16);
     background: rgba(0, 0, 0, 0.32);
@@ -437,6 +463,7 @@ button {
     border: 1.5px solid rgba(255, 255, 255, 0.16);
     border-radius: 10px;
     padding: 10px 8px;
+    min-height: 44px;
     font-size: 0.82rem;
     font-weight: 600;
     transition: all 0.2s ease;
@@ -478,6 +505,10 @@ button {
     text-decoration: none;
     margin-top: 2px;
     transition: color 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
 }
 
 .link-volver:hover { color: #ffd966; }
@@ -514,7 +545,7 @@ button {
 .summary-pair-card.them-card { border-left: 3px solid #ef5350; }
 
 .summary-pair-title {
-    font-size: 0.74rem;
+    font-size: 0.75rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -571,20 +602,24 @@ th, td {
 
 th { color: #ffd966; }
 
+/* Un nombre largo baja de línea en vez de ensanchar la tabla */
+#ranking-body td:nth-child(2) { overflow-wrap: anywhere; }
+
 /* =========================================================
    ADAPTACIÓN RESPONSIVE PARA MÓVILES (IPHONE / ANDROID)
    ========================================================= */
 @media (max-width: 900px) {
-    body { height: 100dvh; overflow: hidden; }
+    body { height: 100dvh; }
     .top-bar { padding: 4px 6px; gap: 4px; }
     .scoreboard { gap: 5px; }
-    .btn-back { padding: 3px 6px; font-size: 0.7rem; }
+    .btn-back { padding: 3px 6px; font-size: 0.75rem; }
     .team { padding: 2px 5px; }
-    .team-name { font-size: 0.6rem; }
-    .score { font-size: 0.9rem; }
-    .target-score { font-size: 0.68rem; }
-    .timer { padding: 3px 6px; font-size: 0.72rem; }
-    button { padding: 4px 7px; font-size: 0.7rem; }
+    .team-name { font-size: 0.75rem; }
+    .score { font-size: 1rem; }
+    .target-score { font-size: 0.75rem; }
+    .timer { padding: 3px 6px; font-size: 0.75rem; }
+    button { padding: 4px 7px; font-size: 0.75rem; }
+    .controls { gap: 6px; flex-wrap: wrap; }
 
     .table-container {
         padding: 4px 3px calc(8px + env(safe-area-inset-bottom, 14px)) 3px;
@@ -597,25 +632,24 @@ th { color: #ffd966; }
         flex-shrink: 0;
     }
 
-    .player-badge { padding: 2px 7px; font-size: 0.68rem; gap: 4px; margin-bottom: 3px; }
-    .left-zone, .right-zone { width: 56px; min-width: 56px; max-width: 56px; }
+    .player-badge { padding: 2px 7px; font-size: 0.75rem; gap: 4px; margin-bottom: 3px; }
+    .left-zone, .right-zone { width: 66px; min-width: 66px; max-width: 66px; }
     .left-zone .player-badge, .right-zone .player-badge {
         flex-direction: column;
         text-align: center;
         padding: 3px 2px;
-        font-size: 0.6rem;
+        font-size: 0.75rem;
         width: 100%;
     }
     .left-zone .thought-bubble, .right-zone .thought-bubble {
-        font-size: 0.6rem;
-        white-space: nowrap;
+        font-size: 0.75rem;
         letter-spacing: -0.2px;
     }
 
         .tile-back { width: 16px; height: 28px; border-width: 1.5px; }
     .bot-hand.vertical .tile-back { width: 28px; height: 16px; }
 
-    .middle-row { height: 100%; min-height: 0; }
+    .middle-row { height: 100%; min-height: 190px; }
     .board-area { padding: 2px; height: 100%; min-height: 0; overflow: hidden; }
     .game-log {
 
@@ -652,21 +686,32 @@ th { color: #ffd966; }
     .carro-container .domino-tile .half { padding: 1.5px; }
     .carro-container .pip { width: 3px; height: 3px; }
 
+    /* La mano ocupa todo el ancho: con 320 px caben las siete a 44 px sin solaparse */
+    .bottom-zone { margin: 0 -3px; }
     .user-hand {
-        gap: 1.4vw;
-        padding: 2px 2px 4px 2px;
+        gap: 2px;
+        padding: 2px 0 4px;
         flex-wrap: nowrap;
     }
     .user-hand .domino-tile {
-        width: 9.2vw;
-        height: 17.5vw;
-        max-width: 35px;
-        max-height: 66px;
+        width: min(46px, calc((100vw - 12px) / 7));
+        height: min(88px, calc((100vw - 12px) / 7 * 1.9));
         border-width: 1.5px;
     }
     .user-hand .pip { width: 4px; height: 4px; }
-    .side-selector { bottom: 4px; padding: 6px 10px; font-size: 0.75rem; gap: 6px; }
+    .side-selector { bottom: 4px; padding: 6px; font-size: 0.75rem; gap: 6px; width: 100%; }
     .modal-content button { padding: 12px 18px; font-size: 1.05rem; }
+}
+/* Móvil tumbado: la mesa no cabe en el alto, así que la página se desplaza en vez de aplastar el tablero */
+@media (max-width: 900px) and (max-height: 500px) {
+    body { height: auto; min-height: 100dvh; }
+    .table-container { flex: 1 0 auto; }
+    .middle-row { height: 196px; flex: none; }
+    .top-zone, .bottom-zone { flex-direction: row; gap: 8px; }
+    .top-zone .player-badge, .bottom-zone .player-badge { margin-bottom: 0; }
+    .bottom-zone { padding-bottom: 0; }
+    .bottom-zone .player-badge { flex-direction: column; max-width: 150px; }
+    .user-hand .domino-tile { width: 44px; height: 72px; }
 }
 /* Fichas descubiertas de los bots al terminar la mano */
 .bot-hand .domino-tile.revealed-tile {
@@ -711,6 +756,7 @@ th { color: #ffd966; }
     border-radius: 6px;
     padding: 12px 14px 10px;
     margin: 10px auto 12px;
+    width: 100%;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
     border: 1px solid #d8d2c5;
     font-family: 'Georgia', 'Times New Roman', serif;
@@ -863,4 +909,32 @@ th { color: #ffd966; }
 .btn-danger-outline:hover {
     background: rgba(211, 47, 47, 0.32);
     color: #ffffff;
+}
+
+/* === TECLADO, LECTOR DE PANTALLA Y MOVIMIENTO REDUCIDO === */
+:focus-visible,
+.modal-content input:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+}
+
+.game-log:focus-visible,
+.scoresheet-body:focus-visible { outline-offset: -3px; }
+.scoresheet-body:focus-visible { outline-color: #1b2a4a; }
+
+.solo-lector {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

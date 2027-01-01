@@ -1828,9 +1828,10 @@ document.addEventListener('DOMContentLoaded', () => {
     dom.btnCloseRanking.addEventListener('click', () => {
         dom.rankingModal.classList.add('hidden');
     });
-    window.addEventListener('resize', () => {
+    // El tablero se vuelve a colocar si cambia su hueco: al girar el móvil, al salir «PASO» o al crecer la mano
+    new ResizeObserver(() => {
         if (state.board.length > 0) renderBoard();
-    });
+    }).observe(dom.carroContainer);
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') saveMatchState();
