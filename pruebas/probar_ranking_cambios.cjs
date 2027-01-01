@@ -239,6 +239,21 @@ ok('las correcciones de licencia o de nombre del apartado 6 no pisan los datos, 
   assert.strictEqual(nombres.personas[persona0].lic.actual, 9999, 'no cambia el archivo de nombres');
 });
 
+ok('un torneo apartado no cuenta como perdido; uno quitado, sí', () => {
+  const d = base(), a = C.diferencias(d, C.apartar(d, 1, '2027-01-02'));
+  assert.deepStrictEqual(a.pierde.torneos, []);
+  assert(/1º Torneo.*deja de puntuar/.test(a.cambia.torneos[0]), a.cambia.torneos.join());
+  assert.deepStrictEqual(C.diferencias(d, C.quitar(d, 1)).pierde.torneos.length, 1);
+});
+
+ok('para enseñarlos, el resumen del torneo no se repite si ya sale su fila', () => {
+  const d = base(); d.torneos[0].resultados[2].retirada = 9;
+  assert.deepStrictEqual(C.visibles(d).filter((x) => x.nivel === '✖').map((x) => x.fila), [3]);
+  assert.strictEqual(C.avisos(d).filter((x) => x.nivel === '✖').length, 2);
+  d.torneos[0].fecha = null;
+  assert(C.visibles(d).some((x) => /Falta la fecha/.test(x.texto)));
+});
+
 (async () => {
   for (const [nombre, fn] of casos) {
     try { await fn(); hechos++; console.log('  ok  ' + nombre); }

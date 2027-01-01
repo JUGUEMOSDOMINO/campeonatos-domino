@@ -226,6 +226,63 @@ function excel(datos, web) {
     await limpio(x);
   }
 
+  console.log('C. Corregir un torneo');
+  for (const ancho of [1000, 320]) {
+    const datos = datosDePrueba();
+    datos.torneos[0].resultados[2].retirada = 9;                       // dos ✖ en filas distintas
+    datos.torneos[0].resultados[3].retirada = 12;
+    const x = await escenario({ datos, ancho });
+    assert((await x.pg.textContent('#rk8-bloqueos')).includes('grupo A, puesto 3: Retirada'), await x.pg.textContent('#rk8-cab'));
+    assert.strictEqual(await x.pg.locator('#rk8-publicar').count(), 0);
+    await vista(x.pg, 'torneos');
+    assert((await x.pg.textContent('#rk8-torneos')).includes('2 ✖'));
+    await x.pg.locator('#rk8-torneos button').first().click();
+    await sinCortes(x.pg);
+    const arreglar = async (fila) => {
+      await x.pg.click(`#rk8-filas [data-fila="${fila}"] button:text-is("Corregir")`);
+      await x.pg.fill('#rk8-f-ret', ''); await x.pg.click('#rk8-f button[type=submit]'); await x.pg.waitForSelector('#rk8-guardar');
+      await sinCortes(x.pg);
+      await guardar(x);
+    };
+    await arreglar(3);
+    assert.strictEqual(datosDe(x.api).torneos[0].resultados[2].retirada, null);
+    assert.strictEqual(webDe(x), null, 'con un ✖ pendiente la web no cambia');
+    assert(/puesto 4/.test(await x.pg.textContent('#rk8-bloqueos')));
+    await arreglar(4);
+    await x.pg.waitForSelector('#rk8-al-dia');
+    assert.strictEqual(webDe(x).ranking.length, 40);
+    // cambiar quién es un jugador: el que no jugó el torneo 1 entra en la fila 1
+    await x.pg.click('#rk8-filas [data-fila="1"] button:text-is("Corregir")');
+    await x.pg.fill('#rk8-f-1-buscar', 'odao orcoo');
+    await x.pg.click('#rk8-f fieldset:first-of-type .vals button');
+    assert.deepStrictEqual([await x.pg.inputValue('#rk8-f-1-lic'), await x.pg.inputValue('#rk8-f-1-nombre')], ['9041', completo(40)]);
+    await x.pg.click('#rk8-f button[type=submit]'); await guardar(x);
+    assert.deepStrictEqual([datosDe(x.api).torneos[0].resultados[0].lic1, datosDe(x.api).torneos[0].resultados[0].nombre1], [9041, completo(40)]);
+    // un error nuevo no se deja guardar
+    await x.pg.click('#rk8-filas [data-fila="2"] button:text-is("Corregir")');
+    await x.pg.fill('#rk8-f-1-lic', '9041'); await x.pg.click('#rk8-f button[type=submit]');
+    assert(/No se puede guardar/.test(await x.pg.textContent('#rk8-f-prev')));
+    assert.strictEqual(await x.pg.locator('#rk8-guardar').count(), 0);
+    // no puntúa y vuelve
+    await x.pg.click('#rk8-t-apartar');
+    assert(/deja de puntuar/.test(await x.pg.textContent('#rk8-cambia')) && !(await x.pg.locator('#rk8-pierde').count()));
+    await guardar(x);
+    assert.deepStrictEqual([datosDe(x.api).torneos.map((t) => t.nombre), datosDe(x.api).apartados.length, webDe(x).torneos.length], [['2º Open de prueba'], 1, 1]);
+    await x.pg.click('#rk8-menu button[data-vista=torneos]');
+    await x.pg.click('#rk8-apartados button'); await guardar(x);
+    assert.deepStrictEqual([datosDe(x.api).torneos.map((t) => t.nombre), webDe(x).torneos.length], [['1º Torneo de prueba', '2º Open de prueba'], 2]);
+    // quitar: dice que se pierde
+    await x.pg.click('#rk8-menu button[data-vista=torneos]');
+    await x.pg.locator('#rk8-torneos button').last().click();
+    await x.pg.click('#rk8-t-quitar');
+    assert(/2º Open/.test(await x.pg.textContent('#rk8-pierde')));
+    await guardar(x);
+    assert.strictEqual(datosDe(x.api).torneos.length, 1);
+    await sinCortes(x.pg);
+    bien(`${ancho} px: los ✖ con su puesto, se corrigen, cambiar un jugador, no puntúa y vuelve, quitar`);
+    await limpio(x);
+  }
+
   console.log(`\n${hechos} comprobaciones bien`);
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

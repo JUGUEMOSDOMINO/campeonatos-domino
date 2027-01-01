@@ -245,6 +245,14 @@
     }
     return out;
   }
+  // Para enseñarlos: sin el resumen del torneo cuando ya sale la fila que lo causa (el Excel dice las dos cosas)
+  const RESUMEN = [[/^Algún puesto no tiene/, /Este puesto no tiene/], [/^Licencia fuera/, /Licencia que no está/], [/^Un jugador sale dos/, /sale dos veces en el torneo/],
+    [/^Retirada fuera/, /Retirada: escribe/], [/^Falta el caso de una/, /Falta el caso de la/]];
+  function visibles(datos) {
+    const todos = avisos(datos);
+    return todos.filter((a) => a.fila !== null || !RESUMEN.some(([resumen, fila]) => resumen.test(a.texto.slice(a.donde ? a.donde.length + 2 : 0))
+      && todos.some((b) => b.col === a.col && b.fila !== null && fila.test(b.texto))));
+  }
   /* Los ✖ que un cambio crea y antes no estaban. El Excel dice un solo error por fila: si la fila ya estaba en rojo y al arreglarlo asoma otro,
      no es nuevo (los que de verdad se crean salen también en el aviso del torneo). */
   function nuevosErrores(antes, despues) {
@@ -317,12 +325,16 @@
     const out = { pierde: {}, anade: {}, cambia: {}, ajustes: cambiosDe(DE_AJUSTES, antes.ajustes, despues.ajustes) };
     const tor = (t) => `«${t.nombre || 'Torneo sin nombre'}» (${aFecha(t.fecha)})`;
     const { de, sobran } = parejasDeTorneos(antes.torneos, despues.torneos);
-    out.pierde.torneos = sobran.map(tor);
+    // Un torneo que pasa a «no puntúa» no se pierde: se guarda aparte
+    const yaApartados = new Set((antes.apartados || []).map((t) => JSON.stringify(t))), recienApartados = (despues.apartados || []).filter((t) => !yaApartados.has(JSON.stringify(t)));
+    const aparte = new Set(parejasDeTorneos(sobran, recienApartados).de.values());
+    out.pierde.torneos = sobran.filter((t) => !aparte.has(t)).map(tor);
     out.anade.torneos = despues.torneos.filter((t) => !de.has(t)).map(tor);
     out.cambia.torneos = despues.torneos.filter((t) => de.has(t)).map((t) => {
       const filas = filasQueCambian(de.get(t), t), c = [...cambiosDe(DE_TORNEOS, de.get(t), t), ...(filas ? [filas] : [])];
       return c.length ? `${tor(t)}: ${c.join(' · ')}` : null;
     }).filter(Boolean);
+    out.cambia.torneos.unshift(...[...aparte].map((t) => `${tor(t)}: deja de puntuar (se guarda aparte)`));
     const clavesJ = [(j) => j.codigo || LP.norm(`${j.nombre} ${j.apellido1}`)];
     const J = emparejar(antes.jugadores, despues.jugadores, clavesJ);
     const nombreJ = (j) => `${[j.nombre, j.apellido1].filter(Boolean).join(' ')} (${j.codigo || 'sin código'})`;
@@ -356,6 +368,6 @@
   // Cuántos jugadores tienen una licencia o un «nombre en el ranking» corregidos en «Nombres y jugadores»: con los datos en el panel ya no se aplican.
   const correccionesDelApartado6 = (nombres) => Object.values((nombres && nombres.personas) || {}).filter((p) => p.lic || (p.nom && p.nom.rk)).length;
 
-  const API = { correccionesDelApartado6, copia, avisos, nuevosErrores, cambiosEntre, anotar, MAX_HISTORIAL, diferencias, importarSobre, paraFila, corregirFila, corregirTorneo, quitar, apartar, recuperar, comprobar, malaLicencia, nuevoCodigo, repetidos, nuevaLicencia, nuevoJugador, corregirJugador, vigenteDe, leerLista, planEnero, aplicarEnero };
+  const API = { correccionesDelApartado6, copia, avisos, visibles, nuevosErrores, cambiosEntre, anotar, MAX_HISTORIAL, diferencias, importarSobre, paraFila, corregirFila, corregirTorneo, quitar, apartar, recuperar, comprobar, malaLicencia, nuevoCodigo, repetidos, nuevaLicencia, nuevoJugador, corregirJugador, vigenteDe, leerLista, planEnero, aplicarEnero };
   if (nodo) module.exports = API; else raiz.RankingCambios = API;
 })(typeof window !== 'undefined' ? window : globalThis);

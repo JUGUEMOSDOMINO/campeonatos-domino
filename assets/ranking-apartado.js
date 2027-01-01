@@ -11,7 +11,7 @@
       RK = window.Ranking, NM = window.Nombres, AR = window.Archivos, SO = window.RankingSombra, XLSX = window.XLSX;
     const $ = (s) => document.querySelector(s);
     // temporadas: las que tienen datos; datos: los de la última; web: lo publicado de su ranking (o null).
-    const S = { leido: false, temporadas: [], temporada: null, datos: null, nombres: null, sinNombres: '', web: null, indice: null, vista: null, jugador: null };
+    const S = { leido: false, temporadas: [], temporada: null, datos: null, nombres: null, sinNombres: '', web: null, indice: null, vista: null, jugador: null, torneo: null };
     const salida = () => ({ pre: $('#rk8-registro'), acc: $('#rk8-reintento') });
     const limpiarSalida = () => { $('#rk8-registro').hidden = true; $('#rk8-reintento').hidden = true; poner($('#rk8-reintento')); };
     const nota = (t, mal) => el('p', { class: 'nota' + (mal ? ' caja' : '') }, t);
@@ -66,7 +66,7 @@
     const bloqueos = (datos) => M.bloqueosDelRanking(datos, documento(datos), S.indice);
     const cuentas = (datos) => `${plural(datos.jugadores.length, 'jugador', 'jugadores')}, ${plural(datos.licencias.length, 'licencia', 'licencias')} y ${plural(datos.torneos.length, 'torneo', 'torneos')}`;
 
-    const VISTAS = [['jugadores', 'Jugadores y licencias', () => vistaJugadores()], ['enero', 'Lista de enero', () => vistaEnero()]];
+    const VISTAS = [['jugadores', 'Jugadores y licencias', () => vistaJugadores()], ['enero', 'Lista de enero', () => vistaEnero()], ['torneos', 'Torneos', () => vistaTorneos()]];
     function abrirVista(id) {
       S.vista = id; limpiarSalida();
       for (const x of $('#rk8-menu').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.vista === id));
@@ -91,12 +91,12 @@
         mal.length ? el('div', { id: 'rk8-bloqueos' }, nota('La web no puede cambiar hasta corregir esto:', true), listaLarga(bloqueosDichos(S.datos, mal), 'bloquea'))
           : dia ? el('p', { class: 'nota sin-margen', id: 'rk8-al-dia' }, 'La web está al día.')
           : el('div', { id: 'rk8-atrasada' }, nota('La web no tiene los últimos cambios.', true), acciones(boton('Publicar', publicar, false, 'rk8-publicar'))));
-      poner($('#rk8-menu'), VISTAS.map(([id, txt]) => el('button', { type: 'button', class: 'boton sec', 'data-vista': id, 'aria-pressed': 'false', onclick: () => { S.jugador = null; abrirVista(id); } }, txt)));
+      poner($('#rk8-menu'), VISTAS.map(([id, txt]) => el('button', { type: 'button', class: 'boton sec', 'data-vista': id, 'aria-pressed': 'false', onclick: () => { S.jugador = null; S.torneo = null; abrirVista(id); } }, txt)));
       if (S.vista) abrirVista(S.vista); else poner($('#rk8-caja'));
     }
     // Los ✖, cada uno con su torneo y su puesto o su jugador; si lo que bloquea es otra cosa, la frase de la web
     function bloqueosDichos(datos, mal) {
-      const equis = C.avisos(datos).filter((a) => a.nivel === '✖').map((a) => a.texto);
+      const equis = C.visibles(datos).filter((a) => a.nivel === '✖').map((a) => a.texto);
       return equis.length ? equis : mal;
     }
 
@@ -307,7 +307,7 @@
       }
       await leerNombres();
       const web = await webDe(datos), enWeb = web ? SO.comparar(web, RP.documento(datos, NM, S.nombres)) : null;
-      const avisos = C.avisos(datos), malos = avisos.filter((a) => a.nivel === '✖'), antiguas = C.correccionesDelApartado6(S.nombres);
+      const avisos = C.visibles(datos), malos = avisos.filter((a) => a.nivel === '✖'), antiguas = C.correccionesDelApartado6(S.nombres);
       const excel = await M.estadoExcelRanking(temporada, bytes);
       const pasar = boton('Pasar el ranking al panel', () => {
         pasar.disabled = true;
@@ -344,6 +344,114 @@
       if (AR && AR.refrescar) AR.refrescar();
       await leerTodo();
       await P.cargarTorneos();
+    }
+
+    /* ---------- C. corregir un torneo ---------- */
+    const TIPOS_TORNEO = [['sp', 'Súper Prestigio'], ['federacion', 'Open de la Federación'], ['asociacion', 'De una asociación']];
+    const CATEGORIAS = [['', 'La que salga por el número de parejas'], ['1000', '1000'], ['800', '800'], ['600', '600'], ['400', '400']];
+    const CASOS = [['', 'Ninguno'], ['E', 'E · sustituto un rato: los puntos son del titular'], ['10', '10 · puntos por partidas jugadas'], ['9', '9 · abandono: no puntúa'], ['9J1', '9J1 · solo abandonó el jugador 1'], ['9J2', '9J2 · solo abandonó el jugador 2']];
+    const fechaCorta = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-').reverse().join('/') : 'sin fecha');
+    const tituloDe = (t) => t.nombre || 'Torneo sin nombre';
+    const vacia = (v) => v === null || v === undefined || v === '';
+    const numeroOTexto = (t) => (t === '' ? null : /^\d+$/.test(t) ? Number(t) : t);
+    const selector = (id, rotulo, opciones, elegido) => [el('label', { for: id, class: 'etiqueta-campo' }, rotulo),
+      el('select', { id }, (opciones.some((o) => o[0] === String(elegido)) ? opciones : [...opciones, [String(elegido), String(elegido)]]).map(([v, t]) => el('option', { value: v, selected: v === String(elegido) }, t)))];
+    const filaNum = (f, i) => f.fila || i + 1;
+    const equisDe = (col, fila) => C.visibles(S.datos).filter((a) => a.col === col && (fila === undefined || a.fila === fila));
+
+    function vistaTorneos() {
+      const t = S.datos.torneos.find((x) => x.col === S.torneo);
+      if (t) { pintarTorneo(t); return; }
+      S.torneo = null;
+      const equis = (col) => equisDe(col).filter((a) => a.nivel === '✖').length;
+      const aparte = S.datos.apartados || [];
+      poner($('#rk8-caja'), el('h3', { class: 'subtitulo' }, 'Torneos'),
+        S.datos.torneos.length ? el('ul', { class: 'vals', id: 'rk8-torneos' }, S.datos.torneos.map((x) => el('li', { class: equis(x.col) ? 'bloquea' : null },
+          el('button', { type: 'button', class: 'boton sec rk8-ancho', onclick: () => { S.torneo = x.col; limpiarSalida(); pintarTorneo(x); } },
+            `${tituloDe(x)} · ${fechaCorta(x.fecha)} · ${plural(x.resultados.length, 'fila', 'filas')}${equis(x.col) ? ` · ${equis(x.col)} ✖` : ''}`))))
+          : nota('Todavía no hay torneos en el ranking.'),
+        aparte.length ? [el('h4', null, 'No puntúan'), el('ul', { class: 'vals', id: 'rk8-apartados' }, aparte.map((x, i) => el('li', null, `${tituloDe(x)} · ${fechaCorta(x.fecha)}`,
+          acciones(boton('Volver a puntuar', () => revisar($('#rk8-rec-prev'), 'Un torneo vuelve a puntuar', (d) => C.recuperar(d, i)), true))))), el('div', { id: 'rk8-rec-prev', 'aria-live': 'polite' })] : null);
+    }
+
+    function pintarTorneo(t) {
+      const { col } = t, prev = () => $('#rk8-t-prev');
+      const malos = equisDe(col);
+      const buscador = campo('rk8-t-buscar', 'Buscar en este torneo', { type: 'search' });
+      poner($('#rk8-caja'),
+        acciones(boton('← Todos los torneos', () => { S.torneo = null; limpiarSalida(); vistaTorneos(); }, true)),
+        el('h3', { class: 'subtitulo' }, tituloDe(t)),
+        malos.length ? listaLarga(malos.map((a) => `${a.nivel} ${a.texto}`), 'bloquea', 'rk8-t-avisos') : null,
+        formulario('rk8-t', [
+          campo('rk8-t-nombre', 'Nombre', { value: t.nombre || '' }), campo('rk8-t-fecha', 'Fecha', { type: 'date', value: t.fecha || '' }),
+          selector('rk8-t-tipo', 'Tipo', TIPOS_TORNEO, t.tipo || ''), campo('rk8-t-partidas', 'Partidas', { inputmode: 'numeric', value: vacia(t.partidas) ? '' : t.partidas }),
+          selector('rk8-t-cat', 'Categoría', CATEGORIAS, vacia(t.categoria_forzada) ? '' : t.categoria_forzada),
+          campo('rk8-t-flic', 'Fecha para las licencias (solo si no es la del torneo)', { type: 'date', value: t.fecha_licencias || '' })],
+        () => revisar($('#rk8-t-prev'), 'Corregido un torneo', (d) => C.corregirTorneo(d, col, { nombre: valor('rk8-t-nombre'), fecha: valor('rk8-t-fecha'), tipo: valor('rk8-t-tipo'),
+          partidas: numeroOTexto(valor('rk8-t-partidas')), categoria_forzada: numeroOTexto(valor('rk8-t-cat')), fecha_licencias: valor('rk8-t-flic') }))),
+        acciones(
+          boton('No puntúa', () => revisar(prev(), 'Un torneo deja de puntuar', (d) => C.apartar(d, col, AR.fechaHoy()), nota('Se guarda aparte: lo puedes recuperar cuando quieras.')), true, 'rk8-t-apartar'),
+          boton('Quitar del ranking', () => revisar(prev(), 'Quitado un torneo', (d) => C.quitar(d, col), nota('Quitarlo borra sus filas de los datos. Si solo no tiene que contar, usa «No puntúa».', true)), true, 'rk8-t-quitar')),
+        el('h4', null, 'Filas'), buscador, el('div', { id: 'rk8-filas' }, t.resultados.map((f, i) => tarjetaFila(t, f, filaNum(f, i)))));
+      $('#rk8-t-buscar').addEventListener('input', () => {
+        const q = window.LeerPdf.norm(valor('rk8-t-buscar')).split(' ');
+        for (const c of $('#rk8-filas').children) c.hidden = !q.every((p) => window.LeerPdf.norm(c.querySelector('h4').textContent + ' ' + c.querySelector('p').textContent).includes(p));
+      });
+      $('#rk8-caja').scrollIntoView({ block: 'nearest' });
+    }
+    function tarjetaFila(t, f, fila) {
+      const quien = (lic, nombre) => (vacia(lic) && vacia(nombre) ? null : `${vacia(nombre) ? 'sin nombre' : nombre} (${vacia(lic) ? 'sin licencia' : window.MotorRanking.lic(lic) === null ? 'no federado' : conCero(lic)})`);
+      const datos = [[quien(f.lic1, f.nombre1), quien(f.lic2, f.nombre2)].filter(Boolean).join(' y '),
+        vacia(f.retirada) ? null : `retirada desde la partida ${f.retirada}`,
+        quien(f.lic_sust, f.nombre_sust) ? `sustituto: ${quien(f.lic_sust, f.nombre_sust)}` : null,
+        vacia(f.caso) ? null : `caso ${f.caso}`].filter(Boolean).join(' · ');
+      const equis = equisDe(t.col, fila), editor = el('div', null);
+      const corregir = boton('Corregir', () => {
+        if (editor.childElementCount) { poner(editor); return; }
+        for (const x of $('#rk8-filas').querySelectorAll('[data-editor]')) poner(x);   // una fila abierta cada vez
+        poner(editor, formularioFila(t, f, fila));
+      }, true);
+      editor.dataset.editor = '1';
+      return el('div', { class: 'nom-tarjeta', 'data-fila': fila },
+        el('h4', null, `Grupo ${f.grupo || '—'} · puesto ${vacia(f.puesto) ? '—' : f.puesto}`), el('p', { class: 'nota sin-margen' }, datos),
+        equis.length ? lista(equis.map((a) => `${a.nivel} ${a.texto.slice(a.donde.length + 2)}`), 'bloquea') : null,
+        acciones(corregir), editor);
+    }
+    // Quién es: se busca entre los jugadores del ranking (pone su licencia en la fecha del torneo y su nombre) o se escribe a mano
+    function huecoJugador(t, id, rotulo, lic, nombre) {
+      const hallados = el('ul', { class: 'vals', 'aria-live': 'polite' });
+      const inLic = el('input', { id: `${id}-lic`, type: 'text', autocomplete: 'off', value: vacia(lic) ? '' : lic });
+      const inNombre = el('input', { id: `${id}-nombre`, type: 'text', autocomplete: 'off', value: nombre || '' });
+      const buscar = el('input', { id: `${id}-buscar`, type: 'search', autocomplete: 'off' });
+      buscar.addEventListener('input', () => {
+        const q = window.LeerPdf.norm(buscar.value.trim());
+        const hay = q.length < 2 ? [] : S.datos.jugadores.filter((j) => q.split(' ').every((p) => window.LeerPdf.norm(nombreCompleto(j)).includes(p)));
+        poner(hallados, hay.slice(0, 8).map((j) => el('li', null, el('button', { type: 'button', class: 'boton sec rk8-ancho', onclick: () => {
+          const v = C.paraFila(S.datos, j.codigo, t.fecha_licencias || t.fecha);
+          inLic.value = v.lic; inNombre.value = v.nombre; buscar.value = ''; poner(hallados);
+        } }, nombreCompleto(j)))), hay.length > 8 ? el('li', null, `Y ${hay.length - 8} más: escribe algo más.`) : null);
+      });
+      return el('fieldset', { class: 'destino' }, el('legend', null, rotulo),
+        el('label', { for: `${id}-buscar`, class: 'etiqueta-campo' }, 'Cambiar por otro jugador (buscar por nombre)'), buscar, hallados,
+        el('label', { for: `${id}-lic`, class: 'etiqueta-campo' }, 'Licencia (o NO si no está federado)'), inLic,
+        el('label', { for: `${id}-nombre`, class: 'etiqueta-campo' }, 'Nombre en el torneo'), inNombre);
+    }
+    function formularioFila(t, f, fila) {
+      const id = 'rk8-f', pareja = !vacia(f.lic2) || !vacia(f.nombre2);
+      const licDe = (x) => { const v = valor(x); return v === '' ? null : /^no$/i.test(v) ? 'NO' : numeroOTexto(v.replace(/^46\s*\/\s*/, '')); };
+      const conSust = !vacia(f.lic_sust) || !vacia(f.nombre_sust) || !vacia(f.sustituye_a);
+      return formulario(id, [
+        huecoJugador(t, `${id}-1`, 'Jugador 1', f.lic1, f.nombre1), pareja ? huecoJugador(t, `${id}-2`, 'Jugador 2', f.lic2, f.nombre2) : null,
+        el('details', { class: 'sep-10', open: !vacia(f.retirada) || conSust || !vacia(f.caso) }, el('summary', null, 'Retirada o sustitución'),
+          campo(`${id}-ret`, 'Retirada desde la partida', { inputmode: 'numeric', value: vacia(f.retirada) ? '' : f.retirada }),
+          selector(`${id}-caso`, 'Caso', CASOS, f.caso || ''),
+          selector(`${id}-sa`, 'El sustituto juega por', [['', 'No hay sustituto'], ['1', 'El jugador 1'], ['2', 'El jugador 2']], f.sustituye_a || ''),
+          huecoJugador(t, `${id}-s`, 'Sustituto', f.lic_sust, f.nombre_sust),
+          campo(`${id}-ps`, 'Partidas que jugó el sustituto', { inputmode: 'numeric', value: vacia(f.partidas_sust) ? '' : f.partidas_sust }))],
+      () => revisar($('#rk8-f-prev'), 'Corregida una fila de un torneo', (d) => C.corregirFila(d, t.col, fila, {
+        lic1: licDe(`${id}-1-lic`), nombre1: valor(`${id}-1-nombre`), ...(pareja ? { lic2: licDe(`${id}-2-lic`), nombre2: valor(`${id}-2-nombre`) } : {}),
+        retirada: numeroOTexto(valor(`${id}-ret`)), caso: valor(`${id}-caso`), sustituye_a: numeroOTexto(valor(`${id}-sa`)),
+        lic_sust: licDe(`${id}-s-lic`), nombre_sust: valor(`${id}-s-nombre`), partidas_sust: numeroOTexto(valor(`${id}-ps`)) })));
     }
 
     $('#plegar-ranking').addEventListener('toggle', () => { if ($('#plegar-ranking').open && !S.leido) cargar(); });
