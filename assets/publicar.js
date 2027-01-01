@@ -1470,7 +1470,7 @@
     $('#registro').hidden = true; $('#reintento').hidden = true; $('#resultado').hidden = true;
   }
   /* ---------- el ranking en sombra (assets/ranking-sombra.js): calcula por su cuenta y compara con la hoja WEB. Solo avisa: se publica lo del Excel ---------- */
-  const SOMBRA_JS = 'assets/ranking-sombra.js?v=20261231a', SOMBRA_MAX_MS = 30000;
+  const SOMBRA_JS = 'assets/ranking-sombra.js?v=20270102a', SOMBRA_MAX_MS = 30000;
   const SOMBRA_ERROR = { antiguo: 'El cálculo nuevo no puede leer este Excel: es antiguo o le falta una hoja.', tarda: 'El cálculo nuevo tarda demasiado y se ha dejado.', fallo: 'No se ha podido hacer el cálculo nuevo.' };
   let sombraW = null;
   function pararSombra() { if (sombraW) { sombraW.terminate(); sombraW = null; } }

@@ -57,8 +57,9 @@
   const resumen = (lista) => [`Ranking: el cálculo nuevo no coincide en ${lista.length === 1 ? '1 jugador' : lista.length + ' jugadores'}. Cada par de cifras: Excel / cálculo nuevo.`,
     ...lista.map((j) => `Puesto ${j.puesto}: ${j.texto}`)].join('\n');
 
-  const API = { comparar, resumen };
+  const API = { comparar, resumen, unir };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
+  if (typeof raiz.importScripts !== 'function') { raiz.RankingSombra = API; return; }   // en la página (apartado «Ranking») solo se usa la comparación
 
   raiz.onmessage = (e) => {
     try {
