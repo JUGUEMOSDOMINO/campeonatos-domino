@@ -69,9 +69,10 @@ Adónde va cada dato:
 
 ### Un commit por publicación
 
-Publicar un campeonato, un ranking o un borrador cambia varios archivos de la web. GitHub Pages admite pocas construcciones por hora, así que `Mesa.unCommit` junta todos esos cambios en un solo commit con la API de datos de git: se publican todos o ninguno. Solo en `campeonatos-domino` y solo estas cinco llamadas, que comprueba `Mesa.gitPermitido`:
+Publicar un campeonato, un ranking o un borrador cambia varios archivos de la web. GitHub Pages admite pocas construcciones por hora, así que `Mesa.unCommit` junta todos esos cambios en un solo commit con la API de datos de git: se publican todos o ninguno. Solo en `campeonatos-domino` y solo estas seis llamadas, que comprueba `Mesa.gitPermitido`:
 
 - leer la punta de `main` (`GET git/ref/heads/main`) y su commit;
+- leer la lista de archivos de esa punta (`GET git/trees/<commit>?recursive=1`), solo para confirmar un «no existe»: mientras se juntan los cambios, un 404 al leer un archivo no basta (el árbol que se crea escribiría encima sin la protección del sha). Si el archivo está, o la lista no se puede leer o viene cortada, no se publica nada y se reintenta;
 - crear un árbol **sobre el de la `main` leída** (`base_tree`; sin él, el commit borraría el resto de la web), solo con archivos normales (`100644`, `blob`) en las rutas de siempre, cifrados, y con la lista no vacía; borrar, solo lo que ya se podía borrar;
 - crear el commit, con el autor «Mesa de control» y como único padre esa punta;
 - mover `refs/heads/main` a ese commit, sin forzar (`force: false`).
@@ -199,6 +200,7 @@ Un archivo por temporada, `entregables/del_arbitro/ranking-fvd/datos_ranking_AAA
 
 - Con el archivo, publicar un campeonato terminado de parejas, Súper Prestigio o individual (nunca equipos) enseña el apartado «Ranking», y la lista de campeonatos permite sumarlo después.
 - Lo escribe solo `Mesa.guardarDatosRanking`: ruta exacta, rama `main`, con el sha de lo leído (si otra mesa guardó entre medias, se relee, se vuelve a meter el torneo y se reintenta una vez) y solo si el resultado pasa las comprobaciones. «Subir archivo» no puede sustituirlo. Un archivo dañado no se toca y no se publica ningún ranking.
+- Antes de escribirse, ese ranking pasa las mismas comprobaciones que el del Excel (`Ranking.validar`: identificador sin nombres de jugadores ni de un campeonato, sin errores en los datos, forma de licencias y nombres, totales y plazas). El panel las enseña antes de guardar nada; si aun así fallan al escribir, el ranking de la web no cambia y la pantalla dice que el torneo puede haber quedado guardado en los datos.
 - El ranking que va a la web se calcula de los datos recién leídos y sale cifrado, con lo mismo que hoy: puestos, nombres, otros nombres, códigos y licencias.
 - Los commits dicen «Datos del ranking <temporada>» y «Ranking <temporada>», sin nombres ni licencias.
 

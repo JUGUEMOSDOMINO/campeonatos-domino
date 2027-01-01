@@ -10,6 +10,8 @@ globalThis.Contrato = globalThis.Contrato || require('../assets/contrato.js');
 globalThis.Persona = globalThis.Persona || require('../assets/persona.js');
 globalThis.Nombres = globalThis.Nombres || require('../assets/nombres.js');
 globalThis.Archivos = globalThis.Archivos || require('../assets/archivos.js');
+globalThis.Ranking = globalThis.Ranking || require('../assets/ranking.js');
+globalThis.DatosRanking = globalThis.DatosRanking || require('../assets/datos_ranking.js');
 const M = require('../assets/mesa.js');
 
 const WEB = 'campeonatos-domino', BORR = 'campeonatos-borradores', PROG = 'programas-domino';
@@ -48,6 +50,7 @@ async function simular() {
       s.cabeza();
       if (metodo === 'GET' && r === '/git/ref/heads/main') return res(200, { object: { sha: cabeza } });
       if (metodo === 'GET' && r.startsWith('/git/commits/')) { const c = historia.get(r.slice(13)); return c ? res(200, { tree: { sha: c.arbol } }) : res(404, {}); }
+      if (metodo === 'GET' && r.startsWith('/git/trees/')) { const c = historia.get(r.slice(11)), a = c && c.archivos; return a && u.search === '?recursive=1' ? res(200, { truncated: !!s.truncado, tree: [...a.keys()].map((path) => ({ path, type: 'blob' })) }) : res(404, {}); }
       if (metodo === 'POST' && r === '/git/trees') {
         const base = arboles.get(cuerpo.base_tree);
         if (!base) return res(422, {});

@@ -10,7 +10,8 @@
    de campeonato, y «Subir archivo» no puede sustituirlo. Con las mismas cautelas, los datos del ranking de cada temporada (datos_ranking_AAAA-AA.json en esa carpeta, ruta exacta: guardarDatosRanking),
    que nunca se crean aquí; publicarRankingDeDatos saca de ellos el ranking que va cifrado a la web. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
    Lo que una publicación deja en la web va en un solo commit (unCommit) con la API de datos de git, solo en campeonatos-domino: leer main y su commit, crear un árbol sobre el de main (base_tree), el
-   commit y mover main sin forzar (gitPermitido); si main no deja moverlo así, se escribe archivo a archivo.
+   commit y mover main sin forzar (gitPermitido); si main no deja moverlo así, se escribe archivo a archivo. Mientras se juntan, un 404 se confirma en el árbol de esa main: si el archivo está,
+   o no se puede saber, no se publica nada.
    Además, en la web (nunca en borradores), datos/<id>/envios.json: la clave K_env de los envíos de los jugadores de un campeonato del Súper Prestigio (abrirEnvios). Se crea una sola vez, SIN sha, y si ya existe se
    adopta; si existe y está dañado, se para sin tocarlo. Cambiar la contraseña la conserva (planRecifrar), eliminar el campeonato la borra y ocultarlo la deja donde está. mesa.js nunca devuelve K_env.
    Guarda además un segundo token, el del intermediario de resultados (tokenEnv): solo lo guarda y lo quita; mesa.js nunca se lo manda a nadie (lo usa assets/buzon.js, que habla con su Worker).
@@ -136,14 +137,18 @@
   }
   /* Archivo tal cual está en el repositorio → { sha, texto } o null si no existe. En la web, `texto` es el sobre cifrado. */
   async function leerArchivo(clave, ruta) {
+    const enLote = !!lote && clave === 'web', cabeza = enLote ? lote.cabeza : null;
     try {
-      const enLote = lote && clave === 'web';
       if (enLote && lote.cambios.has(ruta)) { const t = lote.cambios.get(ruta); return t === null ? null : { sha: lote.cabeza, texto: t }; }   // lo que ya ha apuntado otro paso de este commit
-      let r = await llamar(clave, `/contents/${ruta}?ref=${enLote ? lote.cabeza : RAMA}`);
+      let r = await llamar(clave, `/contents/${ruta}?ref=${cabeza || RAMA}`);
       if (r && r.content === '' && r.encoding === 'none' && /^[0-9a-f]{40}$/.test(r.sha || '')) r = await llamar(clave, `/git/blobs/${r.sha}`); // más de 1 MB
       if (!r || typeof r.content !== 'string') throw new ErrorGH(0, 'GitHub no ha devuelto el contenido de ' + ruta, clave);
       return { sha: r.sha, texto: new TextDecoder().decode(bytesDe(r.content)) };
-    } catch (e) { if (noEncontrado(e)) return null; throw e; } // 404 de un archivo = no existe; el del repositorio entero se distingue antes con acceso()
+    } catch (e) {
+      if (!noEncontrado(e)) throw e;   // 404 de un archivo = no existe; el del repositorio entero se distingue antes con acceso()
+      if (enLote) await confirmarQueNoEsta(cabeza, ruta);
+      return null;
+    }
   }
 
   /* Fecha del último commit que tocó cada archivo de programas-domino/entregables/: Map(ruta relativa a entregables/ → fecha ISO en UTC).
@@ -379,6 +384,13 @@
       catch (e) { if (!choque(e) || intento) throw e; }
     }
   }
+  /* El ranking sacado de los datos pasa las mismas comprobaciones que el del Excel (assets/ranking.js, validar). → lo que impide publicarlo, en frases */
+  function bloqueosDelRanking(datos, doc, indice) {
+    const D = raiz.DatosRanking, errores = D.contarErrores(D.validar(datos));
+    const mal = raiz.Ranking.validar({ doc, estructura: [], celdasError: [], errores }, { indice }).filter((x) => x.gravedad === 'bloquea')
+      .map((x) => (x.cod === 'VR6' ? `Los datos del ranking tienen ${errores} error${errores === 1 ? '' : 'es'} (✖) y hay que corregirlo antes de publicar el ranking.` : x.msg.replace(/(en|de) la hoja INICIO/g, 'en los datos del ranking')));
+    return mal.length > 3 ? [...mal.slice(0, 3), `Y ${mal.length - 3} fallos más como estos.`] : mal;
+  }
   /* El ranking que se publica sale siempre de los datos de ahora: primero se mira lo publicado (su sha) y después los datos, para que no se quede fuera lo que sumó otra mesa.
      construir(datos, nombres) → documento; aTexto: el de assets/ranking.js. → el documento escrito. */
   async function publicarRankingDeDatos(temporada, construir, aTexto, mensaje) {
@@ -390,6 +402,8 @@
       const ruta = `datos/${id}/actual.json`, viejo = await leerArchivo('web', ruta);
       const n = await leerNombres(), d = await leerDatosRanking(temporada);
       const doc = construir(d.datos, n && n.datos);
+      const indice = await leer('web', 'datos/indice.json'), mal = bloqueosDelRanking(d.datos, doc, indice && indice.json);
+      if (mal.length) throw new ErrorGH(0, `No publico el ranking. ${mal.join(' ')} El ranking de la web no se ha cambiado. Si este torneo ya se guardó en los datos del ranking (programas-domino), sigue guardado. Para publicar el campeonato sin el ranking, elige «Ahora no» en «Ranking».`, 'web');
       try { await escribir('web', ruta, await cifrarPara('web', ruta, aTexto(doc)), viejo && viejo.sha, mensaje); return doc; }
       catch (e) { if (!choque(e) || intento >= 3) throw e; }
     }
@@ -852,6 +866,22 @@
      Si main se mueve, se recalcula sobre lo nuevo; si GitHub rechaza esta forma (una regla de main, permisos), se publica como siempre, archivo a archivo. */
   let lote = null;      // { cabeza, cambios: Map(ruta → texto, o null si se borra) }
   let permiso = null;   // lo único que gitPermitido deja enviar: { cabeza, base (su árbol), arbol (el creado), commit (el creado) }
+  let enCabeza = null;  // { cabeza, rutas }: los archivos de la main de partida (un commit no cambia)
+  async function archivosDeLaCabeza(cabeza) {
+    if (!enCabeza || enCabeza.cabeza !== cabeza) {
+      permiso = { cabeza };
+      const t = await git(`/git/trees/${cabeza}?recursive=1`, 'GET');   // GitHub admite el commit en lugar de su árbol
+      if (!t || t.truncated || !Array.isArray(t.tree)) throw new ErrorGH(0, 'GitHub no ha dado la lista completa de archivos.', 'web');
+      enCabeza = { cabeza, rutas: new Set(t.tree.map((x) => x.path)) };
+    }
+    return enCabeza.rutas;
+  }
+  // Mientras se juntan los cambios, un 404 no basta para dar un archivo por inexistente: se escribiría encima un índice o unas personas vacíos.
+  async function confirmarQueNoEsta(cabeza, ruta) {
+    let esta = true;
+    try { esta = (await archivosDeLaCabeza(cabeza)).has(ruta); } catch (e) { if (e.estado === 401) throw e; }
+    if (esta) throw Object.assign(new ErrorGH(0, `No he podido leer ${ruta} de la web. No publico nada: pulsa «Reintentar» dentro de un momento.`, 'web'), { sinSaber: true });
+  }
   const claves = (o) => (o && typeof o === 'object' ? Object.keys(o).sort().join() : '');
   const autorDeSiempre = (a) => claves(a) === 'email,name' && a.name === AUTOR.name && a.email === AUTOR.email;
   function entradaPermitida(e) {
@@ -861,7 +891,7 @@
     try { exigirCifrado('web', e.path, e.content); return true; } catch (x) { return false; }
   }
   function gitPermitido(metodo, sufijo, cuerpo, permiso) {
-    if (metodo === 'GET') return cuerpo === undefined && (sufijo === '/git/ref/heads/main' || (!!permiso && sufijo === '/git/commits/' + permiso.cabeza));
+    if (metodo === 'GET') return cuerpo === undefined && (sufijo === '/git/ref/heads/main' || (!!permiso && (sufijo === '/git/commits/' + permiso.cabeza || sufijo === `/git/trees/${permiso.cabeza}?recursive=1`)));
     let c; try { c = JSON.parse(cuerpo); } catch (e) { return false; }
     if (!permiso) return false;
     if (metodo === 'POST' && sufijo === '/git/trees') return claves(c) === 'base_tree,tree' && !!permiso.base && c.base_tree === permiso.base && Array.isArray(c.tree) && c.tree.length > 0 && c.tree.every(entradaPermitida);   // sin base_tree el commit borraría el resto de la web
@@ -909,6 +939,7 @@
   const rechazo = (e) => [403, 404, 409, 422].includes(e.estado);
   // → null si ha entrado todo en un commit (o no había nada que subir); 'archivo a archivo' si GitHub rechaza esta forma.
   async function enUnCommit(subpasos, mensaje, hechos) {
+    enCabeza = null;
     for (let movidas = 0, cortes = 0; ;) {
       let cabeza = null, nuevo = null;
       try {
@@ -917,6 +948,7 @@
         if (cambios.size) { nuevo = await crearCommit(cabeza, cambios, mensaje); await moverMain(nuevo); }
         return null;
       } catch (e) {
+        if (e.sinSaber) { if (++cortes > 2) throw e; await espera(400 * cortes); continue; }   // no se sabe si un archivo está: se vuelve a leer, sin publicar nada
         if (e.dePaso || e.estado === 401) throw e;
         // No se decide por el número del error (una regla de main puede contestar 409 o 422, como un choque): se mira dónde ha quedado main.
         let ahora = null;
@@ -975,7 +1007,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

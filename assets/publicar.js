@@ -2554,8 +2554,12 @@
     const r = RP.meter(st.datos, plan.torneo), av = RP.avisos(st.datos, r.datos, r.col);
     Object.assign(plan, { col: r.col, errores: av.errores, dudas: av.dudas });
     if (av.errores.length) { plan.falta = 'hay algo en rojo'; return plan; }
-    const nombres = st.nom && st.nom.estado === 'ok' ? st.nom.datos : null;
-    plan.cambios = RP.cambios(RP.documento(st.datos, NM, nombres), RP.documento(r.datos, NM, nombres), r.col);
+    const nombres = st.nom && st.nom.estado === 'ok' ? st.nom.datos : null, despues = RP.documento(r.datos, NM, nombres);
+    // Lo mismo que se comprobará al escribir el ranking, dicho antes de guardar nada. El campeonato que se publica cuenta aunque aún no esté en el índice.
+    const indice = { torneos: [...((E.indices.web && E.indices.web.torneos) || []), { id, tipo: json.torneo.tipo }] };
+    plan.errores = M.bloqueosDelRanking(r.datos, despues, indice);
+    if (plan.errores.length) { plan.falta = 'hay algo en rojo'; return plan; }
+    plan.cambios = RP.cambios(RP.documento(st.datos, NM, nombres), despues, r.col);
     return plan;
   }
   // Por qué no se puede publicar todavía por culpa del apartado Ranking ('' si nada).

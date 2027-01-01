@@ -2,6 +2,7 @@
 // Uso: node pruebas/probar_publicar_commit.cjs
 const assert = require('assert');
 const { simular, M, WEB, PROG } = require('./github_memoria.cjs');
+const RP = require('../assets/ranking-panel.js'), NM = require('../assets/nombres.js'), Persona = require('../assets/persona.js');
 
 let fallos = 0, hechos = 0;
 const ok = async (nombre, fn) => { try { await fn(); hechos++; console.log('  ok  ' + nombre); } catch (e) { fallos++; console.log('  FALLA ' + nombre + '\n       ' + String(e.stack || e.message).split('\n').slice(0, 8).join('\n       ')); } };
@@ -10,6 +11,15 @@ const TEMP = '2026-27', DATOS = `entregables/del_arbitro/ranking-fvd/datos_ranki
 const datos = () => ({ formato: 'ranking-fvd-datos', version: 1, temporada: TEMP, cerrada: false, ajustes: { n_mejores: 7 }, plazas_manual: { sp: [], open: [] },
   jugadores: [{ codigo: 'J001', nombre: 'Ada', apellido1: 'Arco', apellido2: 'Alto' }], licencias: [{ licencia: 90001, codigo: 'J001', desde: 2026 }], torneos: [] });
 const conDatos = async (d) => { const s = await simular(); s.poner(PROG, DATOS, typeof d === 'string' ? d : JSON.stringify(d || datos())); return s; };
+// Datos de los que sale un ranking que se puede publicar: 40 jugadores (nombre y apellidos con la misma inicial; licencias de prueba «46/ 9001»…) y un torneo de 20 parejas.
+const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const rankingBueno = (webId = 'ranking-de-prueba') => {
+  const jugadores = Array.from({ length: 40 }, (_, i) => { const c = L[i % 26], o = i >= 26 ? 'o' : ''; return { codigo: 'J' + String(i + 1).padStart(4, '0'), nombre: `${c}da${o}`, apellido1: `${c}rco${o}`, apellido2: `${c}lto${o}` }; });
+  const filas = Array.from({ length: 20 }, (_, k) => ['A', k + 1, 9001 + 2 * k, 'x', 9002 + 2 * k, 'y', null, null, null, null, null, null]);
+  const base = { ...datos(), ajustes: { antes_alta: true, n_mejores: 7, plazas_ce: 6, web_id: webId }, jugadores, licencias: jugadores.map((j, i) => ({ licencia: 9001 + i, codigo: j.codigo, desde: 2026 })) };
+  return RP.meter(base, { web_id: 'torneo-2026-11-14', nombre: 'Torneo', fecha: '2026-11-14', tipo: 'asociacion', categoria_forzada: null, partidas: 7, filas }).datos;
+};
+const sacar = () => M.publicarRankingDeDatos(TEMP, (d) => RP.documento(d, NM), JSON.stringify, 'Ranking');
 const leido = (s) => JSON.parse(s.repos[PROG].get(DATOS).texto);
 const puts = (s, repo) => s.escrituras.filter((x) => x.repo === repo);
 const rechaza = (p, re) => assert.rejects(p, (e) => re.test(e.message));
@@ -220,6 +230,10 @@ const rechaza = (p, re) => assert.rejects(p, (e) => re.test(e.message));
     const commit = { message: 'm', tree: h('c'), parents: [h('a')], author: M.AUTOR, committer: M.AUTOR };
     assert(vale('POST', '/git/commits', commit));
     for (const mal of [{ parents: [] }, { parents: [h('a'), h('b')] }, { parents: [h('e')] }, { tree: h('e') }, { author: { name: 'x', email: 'y@z' } }, { committer: undefined }]) assert(!vale('POST', '/git/commits', { ...commit, ...mal }), JSON.stringify(mal));
+    const arbolDePartida = `/git/trees/${h('a')}?recursive=1`;
+    assert(M.gitPermitido('GET', arbolDePartida, undefined, permiso));
+    assert(!M.gitPermitido('GET', `/git/trees/${h('e')}?recursive=1`, undefined, permiso), 'otro commit'); assert(!M.gitPermitido('GET', arbolDePartida, undefined, null));
+    assert(!M.gitPermitido('GET', `/git/trees/${h('a')}`, undefined, permiso)); assert(!M.gitPermitido('DELETE', arbolDePartida, '{}', permiso));
     const ref = '/git/refs/heads/main';
     assert(vale('PATCH', ref, { sha: h('d'), force: false }));
     assert(!vale('PATCH', ref, { sha: h('d'), force: true })); assert(!vale('PATCH', ref, { sha: h('d') })); assert(!vale('PATCH', ref, { sha: h('a'), force: false }), 'otro commit');
@@ -227,18 +241,59 @@ const rechaza = (p, re) => assert.rejects(p, (e) => re.test(e.message));
   });
 
   await ok('el ranking sacado de los datos entra en el mismo commit que el campeonato; si main se mueve, se saca otra vez de los datos de ese momento', async () => {
-    const s = await web(), conWeb = (n) => JSON.stringify({ ...datos(), ajustes: { n_mejores: 7, web_id: 'ranking-de-prueba' }, n });
-    s.poner(PROG, DATOS, conWeb(1));
+    const s = await web(), conNombre = (apellido2) => { const d = rankingBueno(); d.jugadores[0].apellido2 = apellido2; return JSON.stringify(d); };
+    s.poner(PROG, DATOS, conNombre('Alto'));
     const R = 'datos/ranking-de-prueba/actual.json';
     let movida = false;
     const paso = { txt: 'ranking', fn: async () => {
-      await M.publicarRankingDeDatos(TEMP, (d) => ({ n: d.n }), JSON.stringify, 'Ranking');
-      if (!movida) { movida = true; s.poner(PROG, DATOS, conWeb(2)); await s.ponerWeb(I, JSON.stringify({ torneos: [{ id: 'otro' }, { id: 'de-otra-mesa' }] })); }
+      await sacar();
+      if (!movida) { movida = true; s.poner(PROG, DATOS, conNombre('Aranda')); await s.ponerWeb(I, JSON.stringify({ torneos: [{ id: 'otro' }, { id: 'de-otra-mesa' }] })); }
     } };
     const r = await publicar([...pasos({}), paso]);
     assert.strictEqual(r.error, null, r.error && r.error.message);
     assert.deepStrictEqual(s.commits.map((c) => c.rutas), [[A, J, I, R].sort()]);
-    assert.deepStrictEqual(await s.web(R), { n: 2 }); assert.deepStrictEqual(s.enClaro, []);
+    assert.strictEqual((await s.web(R)).ranking.find((f) => f.licencia === '46/ 9001').apellido2, 'Aranda'); assert.deepStrictEqual(s.enClaro, []);
+  });
+  await ok('el ranking de los datos pasa las mismas comprobaciones que el del Excel: si bloquea, no se escribe nada', async () => {
+    const conError = rankingBueno(); conError.torneos.push({ ...conError.torneos[0], col: 2, web_id: 'otro-2026-10-10', nombre: 'Anterior', fecha: '2026-10-10', resultados: conError.torneos[0].resultados.slice(0, 5) });
+    for (const [d, frase] of [[rankingBueno('ranking-arco'), /lleva «arco».*en los datos del ranking/], [rankingBueno('otro'), /ya lo usa un campeonato/], [conError, /error.*✖/]]) {
+      const s = await web();
+      await s.ponerWeb(I, JSON.stringify({ torneos: [{ id: 'otro', tipo: 'parejas' }] }));
+      s.poner(PROG, DATOS, JSON.stringify(d));
+      const r = await publicar([...pasos({}), { txt: 'ranking', fn: sacar }]);
+      assert(r.error && frase.test(r.error.message) && /El ranking de la web no se ha cambiado/.test(r.error.message), r.error && r.error.message);
+      assert(!/hoja INICIO|Excel/.test(r.error.message), r.error.message);
+      await sinCommit(s);
+    }
+  });
+
+  console.log('Un 404 pasajero dentro del commit único');
+  const PER = 'datos/personas.json', otro = Persona.nuevo(), mio = Persona.nuevo();
+  const conPersonas = async () => { const s = await web(); await s.ponerWeb(PER, Persona.aTexto(Persona.conTorneo(Persona.vacio(), 'de-antes', { 1: [otro, null] }))); return s; };
+  const pasoPersonas = { txt: 'personas', fn: () => M.actualizarPersonas((p) => Persona.conTorneo(p, ID, { 1: [mio, null] }), 'Personas') };
+  const no404 = (s, ruta, veces) => { let n = 0; s.fallar = (m, repo, r) => (m === 'GET' && repo === WEB && r === ruta && n++ < veces ? 404 : null); };
+  const todo = async (s) => { assert.deepStrictEqual((await s.web(I)).torneos.map((x) => x.id), ['otro', ID]); assert.deepStrictEqual(Object.keys((await s.web(PER)).torneos).sort(), [ID, 'de-antes'].sort()); };
+  await ok('en datos/indice.json o en datos/personas.json no se toma por «no existe»: se reintenta y no se pierde nada', async () => {
+    for (const ruta of [I, PER]) {
+      const s = await conPersonas();
+      no404(s, ruta, 1);
+      const r = await publicar([...pasos({}), pasoPersonas]);
+      assert.strictEqual(r.error, null, ruta + ' ' + (r.error && r.error.message)); assert.strictEqual(s.commits.length, 1);
+      await todo(s);
+    }
+  });
+  await ok('si el 404 sigue, o no se puede leer el árbol para saberlo, no se publica nada y «Reintentar» lo termina', async () => {
+    const casos = [(s) => no404(s, I, 99), (s) => no404(s, PER, 99), (s) => { s.truncado = true; }].concat([403, 404, 502, 'red'].map((con) => (s) => falla(s, ['GET', '/git/trees/'], con, 99)));
+    for (const [k, poner] of casos.entries()) {
+      const s = await conPersonas(), marcas = {};
+      poner(s);
+      const r = await publicar([...pasos(marcas), pasoPersonas]);
+      assert(r.error && /No publico nada/.test(r.error.message), k + ' ' + (r.error && r.error.message));
+      assert.strictEqual(s.commits.length, 0, String(k)); assert.deepStrictEqual(putsWeb(s), [], String(k));
+      s.fallar = null; s.truncado = false;
+      assert.strictEqual((await M.ejecutar(r.pendientes)).error, null);
+      await todo(s); assert.strictEqual(marcas.privado, 1);
+    }
   });
 
   console.log(`\n${hechos} bien, ${fallos} mal`);

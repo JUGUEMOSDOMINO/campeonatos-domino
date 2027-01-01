@@ -1,5 +1,6 @@
 // Apartado «Ranking» del panel (publicar.html): publicar un campeonato terminado lo suma también al ranking. API de GitHub simulada; datos INVENTADOS
-// (licencias 90001 a 99999; nombre y apellidos con la misma inicial).
+// (licencias y nombres inventados; nombre y apellidos con la misma inicial).
+// El ranking que se publica tiene que pasar la comprobación de assets/ranking.js, que pide licencias «46/ 0000»: aquí van de 9001 en adelante.
 // Uso: node pruebas/probar_publicar_ranking.cjs [url-base, por defecto http://localhost:8765]
 const assert = require('assert');
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -16,7 +17,7 @@ const DATOS = 'entregables/del_arbitro/ranking-fvd/datos_ranking_2026-27.json';
 const datosRanking = () => ({ formato: 'ranking-fvd-datos', version: 1, temporada: '2026-27', cerrada: false, plazas_manual: { sp: [], open: [] },
   ajustes: { antes_alta: true, n_mejores: 7, plazas_ce: 6, web_id: 'ranking-de-prueba', normativa_url: null, contacto: 'Mesa inventada' },
   jugadores: Array.from({ length: 44 }, (_, i) => ({ codigo: cod(i), ...persona(i), renuncia_ce: false, plaza_suelta: null, notas: null })),
-  licencias: Array.from({ length: 44 }, (_, i) => ({ licencia: 90001 + i, codigo: cod(i), asociacion: 'Asociación de ejemplo', desde: 2026, hasta: null, alta: null })), torneos: [] });
+  licencias: Array.from({ length: 44 }, (_, i) => ({ licencia: 9001 + i, codigo: cod(i), asociacion: 'Asociación de ejemplo', desde: 2026, hasta: null, alta: null })), torneos: [] });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-'));
 // Un campeonato terminado de 20 parejas (jugadores 0-1, 2-3…), clasificadas en ese orden. `tipo` y `ret` ({ pareja: desde }) para los casos.
@@ -35,7 +36,7 @@ function excel(nombre, { tipo = 'parejas', ret = {} } = {}) {
     emparejamientos: Array.from({ length: solo ? P / 4 : P / 2 }, (_, m) => ({ grupo: 'A', mesa: m + 1, mesa_grupo: m + 1, izq: solo ? [m + 1, m + 6] : [m + 1], dcha: solo ? [m + 11, m + 16] : [m + 11], estado: 'jugada', ausentes: [], p_izq: tipo === 'sp' ? 2 : 1, p_dcha: 0, t_izq: 300, t_dcha: 200 })) };
   const fj = path.join(tmp, id + '.json'), f = path.join(tmp, id + '.xlsx');
   fs.writeFileSync(fj, JSON.stringify(j));
-  const lics = participantes.map((p) => `ws['BF${3 + p.id}']=${90001 + (solo ? p.id - 1 : 2 * p.id - 2)}\\n` + (solo ? '' : `ws['BG${3 + p.id}']=${90001 + 2 * p.id - 1}\\n`)).join('');
+  const lics = participantes.map((p) => `ws['BF${3 + p.id}']=${9001 + (solo ? p.id - 1 : 2 * p.id - 2)}\\n` + (solo ? '' : `ws['BG${3 + p.id}']=${9001 + 2 * p.id - 1}\\n`)).join('');
   execFileSync('python3', ['-c', `
 import sys
 sys.argv=['x',r'${fj}',r'${f}']
@@ -178,9 +179,9 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     // Otra mesa suma su torneo después de la revisión y antes de pulsar «Publicar».
     const otro = datosRanking();
     otro.torneos = [{ col: 1, web_id: 'otro-torneo-2026-10-10', nombre: 'Otro torneo', fecha: '2026-10-10', fecha_licencias: '2026-10-10', tipo: 'asociacion', categoria_forzada: null, partidas: 7,
-      resultados: Array.from({ length: 20 }, (_, k) => ({ grupo: 'A', puesto: k + 1, lic1: 90001 + 2 * k, lic2: 90002 + 2 * k })) }];
+      resultados: Array.from({ length: 20 }, (_, k) => ({ grupo: 'A', puesto: k + 1, lic1: 9001 + 2 * k, lic2: 9002 + 2 * k })) }];
     const R = require('../assets/ranking-panel.js');
-    const filas = Array.from({ length: 20 }, (_, k) => ['A', k + 1, 90001 + 2 * k, 'x', 90002 + 2 * k, 'y', null, null, null, null, null, null]);
+    const filas = Array.from({ length: 20 }, (_, k) => ['A', k + 1, 9001 + 2 * k, 'x', 9002 + 2 * k, 'y', null, null, null, null, null, null]);
     const conOtro = R.meter(datosRanking(), { web_id: 'otro-torneo-2026-10-10', nombre: 'Otro torneo', fecha: '2026-10-10', tipo: 'asociacion', categoria_forzada: null, partidas: 7, filas }).datos;
     x.api.poner('prog', DATOS, JSON.stringify(conOtro));
     await publicar(x.pg);
@@ -241,7 +242,7 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     assert((await x.pg.textContent('#registro')).includes('Sumado al ranking.'), await x.pg.textContent('#registro'));
     const t = datosDe(x.api).torneos[0];
     assert.strictEqual(t.resultados.length, 20);
-    assert.deepStrictEqual([t.resultados[0].lic1, t.resultados[0].lic2], [90001, 90002]);
+    assert.deepStrictEqual([t.resultados[0].lic1, t.resultados[0].lic2], [9001, 9002]);
     assert.deepStrictEqual(t.resultados.filter((r) => r.caso != null).map((r) => [r.puesto, String(r.caso)]), [[2, '10'], [20, '10']]);
     assert.deepStrictEqual(rankingWeb(x.api).torneos.map((y) => y.col), [1]);
     limpio(x); bien('Hoja de resumen: se suma con las mismas preguntas, y el bloque para el Excel sigue disponible');
@@ -268,6 +269,29 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     await publicar(x.pg);
     assert.deepStrictEqual(datosDe(x.api).torneos[0].resultados.filter((r) => r.caso != null).map((r) => [r.puesto, String(r.caso), r.retirada]), [[2, '9', 4]]);
     limpio(x); bien('retirada: se pregunta el caso y se guarda el elegido');
+    await x.ctx.close();
+  }
+
+  // Lo que impediría publicar el ranking se dice antes de guardar nada en programas-domino.
+  for (const [caso, frase, preparar] of [
+    ['el identificador del ranking lleva el nombre de un jugador', /lleva «arco», que es el nombre o el apellido de un jugador/, (d) => { d.ajustes.web_id = 'ranking-arco'; }],
+    ['el identificador del ranking es el del campeonato', /ya lo usa un campeonato/, (d) => { d.ajustes.web_id = T.id; }],
+    ['los datos ya traían un error', /error(es)? \(✖\)/, (d) => { d.torneos.push({ col: 1, web_id: 'anterior-2026-10-10', nombre: 'Anterior', fecha: '2026-10-10', tipo: 'asociacion', categoria_forzada: null, partidas: 7, filas: 0,
+      resultados: [0, 1, 2].map((k) => ({ fila: k + 1, grupo: 'A', puesto: k + 1, lic1: 9001 + 2 * k, ap1: null, lic2: 9002 + 2 * k, ap2: null, retirada: null, sustituye_a: null, caso: null, lic_sust: null, partidas_sust: null })) }); }],
+  ]) {
+    const datos = datosRanking(); preparar(datos);
+    const x = await escenario({ datos, ancho: 320 });
+    await elegir(x.pg, T);
+    const texto = await x.pg.textContent('#apartado-ranking');
+    assert(frase.test(texto), caso + ': ' + texto);
+    assert.strictEqual(await x.pg.isDisabled('#publicar'), true, caso);
+    await sinCortes(x.pg, '#apartado-ranking');
+    const antes = JSON.stringify(datos);
+    await x.pg.check('#rk-sumar-no'); await quieto(x.pg);
+    await publicar(x.pg);
+    assert.deepStrictEqual(datosDe(x.api), JSON.parse(antes), caso);
+    assert.deepStrictEqual(enIndice(x.api), [T.id], caso);
+    limpio(x); bien(caso + ': se dice antes, no se guarda nada y el campeonato se puede publicar sin ranking');
     await x.ctx.close();
   }
 
