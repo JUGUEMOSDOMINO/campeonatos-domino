@@ -2556,12 +2556,15 @@
   function planRanking(st, json, bloque) {
     const d = RP.porDefecto(json), id = json.torneo.id;
     const ya = RP.buscarTorneo(st.datos, { web_id: id, nombre: d.nombre, fecha: d.fecha });
+    // Apartado en «8. Ranking»: no se vuelve a sumar sin pedirlo
+    const aparte = !ya && !!RP.buscarTorneo({ torneos: st.datos.apartados || [] }, { web_id: id, nombre: d.nombre, fecha: d.fecha });
+    if (aparte) d.puntua = false;
     const c = { nombre: ya ? ya.nombre : d.nombre, tipo: ya && ya.tipo ? ya.tipo : d.tipo, categoria: ya && ya.categoria_forzada ? ya.categoria_forzada : null,
       partidas: ya && ya.partidas ? ya.partidas : d.partidas, fecha: d.fecha || (ya && ya.fecha) || '', ...st.campos };
     const b = bloque || RP.filasDeJson(json, st.ix, st.dec);
     const filas = b.filas.length ? RP.conRespuestas(b.filas, st.resp) : [];
     const inc = RP.incidencias(b.filas);
-    const plan = { d, c, b, ya, inc, temporada: st.temporada, errores: [], dudas: [], falta: '' };
+    const plan = { d, c, b, ya, aparte, inc, temporada: st.temporada, errores: [], dudas: [], falta: '' };
     if (b.pendientes.length) plan.falta = 'di quién es cada jugador';
     else if (!b.filas.length) plan.falta = b.errores[0] || 'no hay filas que sumar';
     else if (inc.some((x) => !RP.completa(x, st.resp[x.i], c.partidas))) plan.falta = 'contesta las retiradas y sustituciones';
@@ -2610,7 +2613,8 @@
       return el('label', { class: 'opcion', for: id }, r, el('span', null, t));
     };
     const elegir = el('fieldset', { class: 'destino' }, el('legend', null, `Ranking de la temporada ${st.temporada}`), radio(true, 'Sumar este torneo al ranking'), radio(false, 'Ahora no (se puede añadir después desde la lista de campeonatos)'));
-    if (!s) return caja(elegir);
+    const apartado = p.aparte ? el('p', { class: 'nota caja', id: 'rk-apartado' }, 'Este torneo está apartado: se marcó «No puntúa». Si lo sumas, vuelve a puntuar.') : null;
+    if (!s) return caja(apartado, elegir);
     const campo = (k, rotulo, control) => {
       control.id = 'rk-' + k;
       control.addEventListener('change', () => { st.campos[k] = k === 'partidas' ? Number(control.value) : k === 'categoria' ? Number(control.value) || null : control.value; pintar(control.id); });
@@ -2642,7 +2646,7 @@
         x.tipo === 'sust' && !x.quien ? sel('quien', 'A quién sustituyó', x.nombres.map((n, i) => [i + 1, n]), r.quien, (v) => Number(v) || undefined) : null, partidas);
     };
     const vals = [...(ctx.bloque ? [] : [...p.b.errores.map((t) => ['bloquea', t.replace(/^✖\s*/, '')]), ...p.b.avisos.map((t) => ['avisa', t.replace(/^[⚠ℹ]\s*/, '')])]), ...p.errores.map((t) => ['bloquea', t]), ...p.dudas.map((t) => ['avisa', t])];
-    return caja(elegir, campos, p.b.pendientes.length ? quien : null, p.inc.map(pregunta),
+    return caja(apartado, elegir, campos, p.b.pendientes.length ? quien : null, p.inc.map(pregunta),
       vals.length ? el('ul', { class: 'vals', id: 'rk-avisos' }, vals.map(([k, t]) => el('li', { class: k }, t))) : null, p.cambios ? comoQueda(p) : null);
   }
   // Quién es quién, para la próxima vez: lo que se ha contestado en el apartado Ranking.

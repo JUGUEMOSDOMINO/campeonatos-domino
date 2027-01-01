@@ -204,6 +204,21 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     await x.ctx.close();
   }
 
+  {
+    // El torneo está apartado («No puntúa»): publicar otra vez el campeonato no lo vuelve a sumar si no se pide
+    const x = await escenario(); await elegir(x.pg, T); await publicar(x.pg);
+    const C = require('../assets/ranking-cambios.js');
+    x.api.poner('prog', DATOS, JSON.stringify(C.apartar(datosDe(x.api), 1, '2027-01-01')));
+    await x.pg.reload(); await x.pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await quieto(x.pg);
+    await elegir(x.pg, T);
+    assert.strictEqual(await x.pg.isChecked('#rk-sumar-no'), true);
+    assert(/está apartado/.test(await x.pg.textContent('#apartado-ranking')), await x.pg.textContent('#apartado-ranking'));
+    await publicar(x.pg);
+    assert.deepStrictEqual([datosDe(x.api).torneos.length, datosDe(x.api).apartados.length], [0, 1]);
+    limpio(x); bien('un torneo apartado no se vuelve a sumar solo al publicar otra vez, y se dice');
+    await x.ctx.close();
+  }
+
   console.log('Ahora no, y añadirlo después');
   {
     const x = await escenario({ ancho: 320 }); await elegir(x.pg, T);
