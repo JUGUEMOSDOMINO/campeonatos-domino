@@ -38,6 +38,9 @@
   // Las carpetas de categoría son las de Archivos.carpetaDe(CATEGORIAS_SUBIR) (assets/archivos.js); «mantenimiento» no está: no se sube ahí. probar_archivos.cjs vigila que coincidan.
   const PROG_ESCRIBIR = /^entregables\/(del_arbitro\/(programas-de-campeonato|ranking-fvd|rankings-publicados|torneos|manuales-y-guias|otros)\/(?!\.{1,2}$)[^/\\?#%]+|DESCARGAS\.md)$/;
   const ARBOL_OK = '/git/trees/main?recursive=1';
+  // Lo que «Archivos» puede eliminar: solo lo guardado con «Subir archivo». BORRADO es la marca que pone eliminarSubido: sin ella no sale ningún DELETE a programas-domino.
+  const SUBIDO = /^del_arbitro\/(programas-de-campeonato|ranking-fvd|rankings-publicados|torneos|manuales-y-guias|otros)\/(?!\.{1,2}$)[^/\\?#%]+$/;
+  const BORRADO = Symbol('borrado');
   // Las versiones guardadas de los datos del ranking (para volver atrás): solo leer los commits de ese archivo.
   const VERSIONES_OK = /^\/commits\?path=entregables\/del_arbitro\/ranking-fvd\/datos_ranking_\d{4}-\d{2}\.json&sha=main&per_page=10$/;
   // Los datos del ranking, uno por temporada: datos_ranking_AAAA-AA.json en esa carpeta de programas-domino.
@@ -102,7 +105,8 @@
       const decodificada = (() => { try { return decodeURIComponent(limpia); } catch (e) { return '%'; } })();
       const permitida = clave === 'prog' ? !/%2f|%5c/i.test(limpia) && PROG_LEER.test(decodificada) : RUTA_OK.test(limpia) || DIR_OK.test(limpia);
       if (!sufijo.startsWith('/contents/') || !permitida || (clave !== 'prog' && clave !== 'web' && ENVIOS_RUTA.test(limpia))) throw new ErrorGH(0, 'Ruta no permitida: ' + sufijo);
-      if (clave === 'prog' && metodo !== 'GET' && (metodo !== 'PUT' || !PROG_ESCRIBIR.test(decodificada))) throw new ErrorGH(0, 'En programas-domino solo se escribe en entregables/del_arbitro/<categoría>/ y entregables/DESCARGAS.md: ' + sufijo);
+      const borrado = metodo === 'DELETE' && !!opciones && opciones.borrado === BORRADO && SUBIDO.test(decodificada.replace(/^entregables\//, ''));
+      if (clave === 'prog' && metodo !== 'GET' && !borrado && (metodo !== 'PUT' || !PROG_ESCRIBIR.test(decodificada))) throw new ErrorGH(0, 'En programas-domino solo se escribe en entregables/del_arbitro/<categoría>/ y entregables/DESCARGAS.md: ' + sufijo);
     }
     if (clave === 'prog' && metodo !== 'GET' && sufijo !== GRAFQL && !(sufijo || '').startsWith('/contents/')) throw new ErrorGH(0, 'Operación no permitida en programas-domino.');
     const t = token.obtener();
@@ -300,6 +304,38 @@
       return llamar('prog', `/contents/entregables/${urlRuta(ruta)}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
     });
   }
+  /* ---------- «Archivos»: eliminar lo que se subió ---------- */
+  const RANKING_EXCEL = /^del_arbitro\/ranking-fvd\/Ranking_FVD_\d{4}-\d{2}\.xlsx$/;
+  // → '' si se puede eliminar, o la frase que explica por qué no. `rutas`: lo que hay en entregables/ (relativas), para saber cuál es el Excel del ranking que usa el panel.
+  function motivoNoEliminar(ruta, rutas) {
+    if (typeof ruta !== 'string' || !SUBIDO.test(ruta)) return 'Solo se puede eliminar lo que se guardó con «Subir archivo».';
+    const nombre = ruta.split('/').pop();
+    if (/^(nombres_jugadores\.json|descargas\.md)$/i.test(nombre) || /^datos_ranking_.*\.json$/i.test(nombre)) return 'Ese archivo lo necesita el panel: no se puede eliminar.';
+    const enUso = [...rutas].filter((r) => RANKING_EXCEL.test(r)).sort().pop();
+    return ruta === enUso ? 'Es el Excel del ranking que usa el panel: no se puede eliminar.' : '';
+  }
+  // Borra la versión que se vio (su sha). Si ya no está, no es un error: se puede repetir.
+  async function eliminarSubido(ruta, visto) {
+    const arbol = await llamar('prog', ARBOL_OK);
+    const rutas = (arbol.tree || []).filter((t) => t.type === 'blob' && t.path.startsWith('entregables/')).map((t) => t.path.slice('entregables/'.length));
+    const mal = motivoNoEliminar(ruta, rutas);
+    if (mal) throw new ErrorGH(0, mal, 'prog');
+    await conReintentos(async () => {
+      const sha = await shaEntregable(ruta);
+      if (!sha) return;
+      if (sha !== visto) throw new ErrorGH(0, 'Ese archivo ha cambiado desde que lo viste. No lo elimino: actualiza la lista.', 'prog');
+      await llamar('prog', `/contents/entregables/${urlRuta(ruta)}`, { method: 'DELETE', borrado: BORRADO, body: JSON.stringify({ message: 'Eliminar un archivo subido, desde el panel', sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
+    });
+  }
+  // Su línea de DESCARGAS.md, con el sha de lo que se acaba de leer
+  async function quitarDeDescargas(ruta) {
+    await conReintentos(async () => {
+      const d = await leerArchivo('prog', 'entregables/DESCARGAS.md');
+      const texto = d && AR().sinLinea(d.texto, ruta);
+      if (!d || texto === d.texto) return;
+      await llamar('prog', '/contents/entregables/DESCARGAS.md', { method: 'PUT', body: JSON.stringify({ message: 'Descargas: quitar la línea de un archivo eliminado', content: aBase64(texto), sha: d.sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
+    });
+  }
   async function anotarLinea(l) {
     return conReintentos(async () => {
       const d = await leerArchivo('prog', 'entregables/DESCARGAS.md');
@@ -349,7 +385,7 @@
   const anotarNombresEnDescargas = (fecha) => anotarEnDescargas(NOMBRES_RUTA, NOMBRES_DESCARGA, fecha);
 
   /* ---------- los datos del ranking (programas-domino, privado; formato en docs/ranking/Datos_ranking.md) ---------- */
-  // Uno por temporada. Mientras no exista, la web funciona como siempre: aquí no se crea nunca.
+  // Uno por temporada. Mientras no exista, la web funciona como siempre: solo lo crea «Pasar el ranking al panel».
   function rutaDatosRanking(temporada) {
     if (!/^\d{4}-\d{2}$/.test(temporada || '')) throw new ErrorGH(0, 'Temporada no válida: ' + temporada, 'prog');
     return `${RANKING_DIR}/datos_ranking_${temporada}.json`;
@@ -1063,7 +1099,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, crearDatosRanking, versionesRanking, leerVersionRanking, estadoExcelRanking, guardarExcelRanking, anotarExcelRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, crearDatosRanking, motivoNoEliminar, eliminarSubido, quitarDeDescargas, versionesRanking, leerVersionRanking, estadoExcelRanking, guardarExcelRanking, anotarExcelRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

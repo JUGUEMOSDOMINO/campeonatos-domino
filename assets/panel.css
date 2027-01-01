@@ -75,3 +75,4 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 #rk8-menu button[aria-pressed="true"] { background: var(--tinta); color: var(--fondo); }
 #rk8-hallados button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .rk8-ancho { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.lista-archivos .aviso-accion { flex: 1 0 100%; margin: 0; }
