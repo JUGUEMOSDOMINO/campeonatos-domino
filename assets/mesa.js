@@ -376,6 +376,21 @@
       catch (e) { if (!choque(e) || intento) throw e; }
     }
   }
+  /* El ranking que se publica sale siempre de los datos de ahora: primero se mira lo publicado (su sha) y después los datos, para que no se quede fuera lo que sumó otra mesa.
+     construir(datos, nombres) → documento; aTexto: el de assets/ranking.js. → el documento escrito. */
+  async function publicarRankingDeDatos(temporada, construir, aTexto, mensaje) {
+    for (let intento = 0; ; intento++) {
+      const uno = await leerDatosRanking(temporada);
+      if (!uno) throw new ErrorGH(0, 'El archivo de datos del ranking ya no está en programas-domino. No escribo nada del ranking.', 'prog');
+      const id = uno.datos.ajustes.web_id;
+      exigirId(id);
+      const ruta = `datos/${id}/actual.json`, viejo = await leerArchivo('web', ruta);
+      const n = await leerNombres(), d = await leerDatosRanking(temporada);
+      const doc = construir(d.datos, n && n.datos);
+      try { await escribir('web', ruta, await cifrarPara('web', ruta, aTexto(doc)), viejo && viejo.sha, mensaje); return doc; }
+      catch (e) { if (!choque(e) || intento >= 3) throw e; }
+    }
+  }
   const anotarDatosRankingEnDescargas = (temporada, fecha) => anotarEnDescargas(rutaDatosRanking(temporada),
     `Datos del ranking ${temporada}: jugadores, licencias y torneos. Lo escribe la mesa de control. Lleva nombres reales: no lo subas a ninguna web pública.`, fecha);
   /* ---------- datos/personas.json: los códigos de persona de cada campeonato (web, cifrado) ---------- */
@@ -957,7 +972,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

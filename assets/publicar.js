@@ -8,7 +8,7 @@
   const P = window.Partidas;
   const M = window.Mesa;
   const RK = window.Ranking;
-  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, MO = window.Modelo, DT = window.Detector, LB = window.Libro, NM = window.Nombres;
+  const RS = window.Resumen, CP = window.ClasifPdf, CA = window.ClasifAccess, DA = window.DetalleAccess, CC = window.Columnas, LP = window.LeerPdf, AR = window.Archivos, FM = window.Formato, MO = window.Modelo, DT = window.Detector, LB = window.Libro, NM = window.Nombres, RP = window.RankingPanel;
   // Límites al leer el Excel (el real pesa unos 7 MB; la hoja WEB cabe en 210 filas y 53 columnas).
   const MAX_BYTES_PDF = 10 * 1024 * 1024, MAX_BYTES = 25 * 1024 * 1024, MAX_FILAS = 300, MAX_COLUMNAS = 80;
   const $ = (s) => document.querySelector(s);
@@ -238,7 +238,7 @@
     try { res = { web: await cargarRepo('web'), borr: await cargarRepo('borr') }; } catch (e) { if (!siCaduco(e)) { poner($('#estado-mesa'), e.message); } return; }
     if (res.web.estado !== 'ok') apartado('plegar-token', res.web.estado === 'sinAcceso' ? 'sin acceso' : 'no se pudo cargar', true);
     pintarLista('web', res.web); pintarLista('borr', res.borr);
-    pintarRestos(res); pintarEnvios();
+    pintarRestos(res); pintarEnvios(); botonesRanking();
     if (res.web.estado === 'ok' && res.web.enClaro && !res.web.soloLectura && M.claveJson && M.claveAbierta && !M.pendiente && !E.cifradoSolo) await cifrarSolo();
   }
   /* Lo publicado que quedó sin cifrar (de antes de la contraseña, o subido por otro camino) se cifra solo en cuanto la mesa tiene la contraseña abierta.
@@ -249,6 +249,26 @@
       const plan = await M.planCifrarPublicado();
       if (await correr(plan.pasos, salidaClave(), 'Lo que estaba sin cifrar ya está cifrado.', recargarTorneos)) E.cifradoSolo = false;
     } catch (e) { if (!siCaduco(e)) { const s = salidaClave(); s.pre.hidden = false; s.pre.textContent = '✖ ' + e.message; } }
+  }
+  /* Con archivo de datos del ranking, cada campeonato terminado de la web se puede pasar al ranking desde su tarjeta. Si lo hay se sabe por la lista de archivos
+     (assets/archivos.js), que ya se ha leído: sin él no se pide nada más. */
+  async function botonesRanking() {
+    const hay = AR && AR.rutas && AR.rutas().some((r) => /^del_arbitro\/ranking-fvd\/datos_ranking_\d{4}-\d{2}\.json$/.test(r));
+    if (!hay || !E.indices || !E.indices.web || !E.acceso.web || !E.acceso.web.push) return;
+    let sumados = null;
+    try {
+      for (const temporada of await M.temporadasRanking()) {
+        const x = await M.leerDatosRanking(temporada);
+        if (x && !x.datos.cerrada) { sumados = new Set(x.datos.torneos.map((t) => t.web_id)); break; }
+      }
+    } catch (e) { siCaduco(e); return; }
+    if (!sumados) return;
+    for (const e of E.indices.web.torneos) {
+      if (e.estado !== 'terminado' || !['parejas', 'sp', 'individual'].includes(e.tipo)) continue;
+      const li = [...$('#lista-web').querySelectorAll('li.torneo')].find((x) => x.dataset.id === e.id);
+      if (!li || li.querySelector('.al-ranking')) continue;
+      li.querySelector('.acciones').append(el('button', { type: 'button', class: 'boton sec al-ranking', onclick: () => panelRanking(e, li.querySelector('.panel')) }, sumados.has(e.id) ? 'Volver a pasar al ranking' : 'Añadir al ranking'));
+    }
   }
   function pintarLista(clave, r) {
     const caja = $(clave === 'web' ? '#lista-web' : '#lista-borr');
@@ -388,6 +408,31 @@
       casilla);
     });
   }
+  // Pasar al ranking un campeonato que ya está en la web («Ahora no» en su día, o publicado antes de haber datos).
+  function panelRanking(e, panel) {
+    conPlan(panel, async () => {
+      const st = await cargarRanking(), a = await M.leer('web', `datos/${e.id}/actual.json`);
+      if (st.estado !== 'listo' || !a) throw new M.ErrorGH(0, st.msg || 'No he podido leer el campeonato o los datos del ranking.');
+      return { st, json: a.json };
+    }, ({ st, json }) => {
+      const caja = el('div'), nota = el('p', { class: 'nota', 'aria-live': 'polite' });
+      const si = el('button', { type: 'button', class: 'boton' }, 'Sumar al ranking');
+      const pintar = (foco) => {
+        poner(caja, rankingUI(st, { json, repintar: pintar }));
+        const falta = faltaRanking(st), no = !puntua(st, st.plan.d);
+        si.disabled = no || !!falta; nota.textContent = no ? '' : falta;
+        const x = foco && caja.querySelector(foco); if (x) x.focus();
+      };
+      si.addEventListener('click', async () => {
+        const rk = pasosRanking(st, json, true);
+        if (!rk) return;
+        si.disabled = true; poner(panel);
+        await correr([M.unCommit([...rk.privados, ...rk.web], `Ranking ${st.temporada}`)], reg(), 'Sumado al ranking. La web lo mostrará en uno o dos minutos.', cargarTorneos);
+      });
+      poner(panel, el('div', { class: 'aviso-accion' }, el('p', null, el('b', null, `«${nombreDe(e)}» en el ranking`)), caja), nota, el('div', { class: 'acciones' }, si, cancelar(panel)));
+      pintar();
+    });
+  }
   function panelOcultar(e, panel) {
     conPlan(panel, () => paraEquipos(e.tipo, () => M.planOcultar(e.id)), (plan) => {
       confirmar(panel, plan, [
@@ -469,7 +514,7 @@
   function reiniciar() {
     pararSombra();
     Object.assign(E, { modo: null, rk: null, rs: null, json: null, raw: null, partidas: [], sel: new Set(), aviso: null, omitidas: [], pub: null, vals: [], confirmadas: new Set(),
-      dest: null, orig: null, tipo: null, copia: null, dec: {}, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null, unaCopia: false, detalle: null, detalleLibro: null });
+      dest: null, orig: null, tipo: null, copia: null, dec: {}, rkp: null, nomRk: null, titulo: '', cols: null, fmt: null, nom: null, items: null, lote: null, pubRs: null, destListo: null, finalLote: null, unaCopia: false, detalle: null, detalleLibro: null });
     for (const id of ['#paso-revision', '#paso-publicar', '#registro', '#reintento', '#resultado']) $(id).hidden = true;
     poner($('#copia')); poner($('#nombres-plan'));
   }
@@ -1157,6 +1202,7 @@
       if (E.acceso.borr.ok) { const b = await M.leer('borr', 'datos/indice.json'); E.indices.borr = b ? b.json : null; }
       E.dest = enWeb(E.json.torneo.id) ? 'web' : E.acceso.borr.ok ? 'borr' : null;
       E.pub = E.dest ? await estadoPublicado(E.json.torneo.id, E.dest, E.partidas.map((p) => p.k)) : sinPub0;
+      E.rkp = esEquipos() ? null : await cargarRanking();
     } catch (e) {
       if (e.estado === 401) { pintarToken(e.message, true); $('#paso-revision').hidden = true; $('#paso-publicar').hidden = true; }
       if (e instanceof M.ErrorGH) poner($('#lectura'), el('p', { class: 'nota caja' }, e.message));
@@ -1287,9 +1333,12 @@
         ` · ${m.estado}${m.p_izq != null ? ' · ' + (sp ? m.p_izq + '-' + m.p_dcha + ' (' + m.t_izq + '-' + m.t_dcha + ')' : m.t_izq + '-' + m.t_dcha) : ''}`))));
     const bloquea = foco.vals.some((x) => x.gravedad === 'bloquea');
     const hayVista = sel.length > 0;
+    const final = finalDelExcel();
+    if (E.rkp) E.rkp.plan = null;
     poner($('#revision'), resumen, torneoVals.length ? el('ul', { class: 'vals' }, torneoVals.map((x) => el('li', { class: x.gravedad }, el('span', { class: 'cod' }, x.cod), el('b', null, ETIQ[x.gravedad] + ': '), x.msg))) : null,
       pintarPartidas(),
-      hayVista && !bloquea ? [el('p', { class: 'nota sep-12' }, (E.partidas.length > 1 ? `${nombreJ} ${jo.numero}: ` : '') + (jo.completa ? 'Así leerá la web esta ' + (sp ? 'jornada' : 'partida') + ':' : 'Clasificación provisional leída del Excel. En cuanto haya un resultado, la web la enseña en vivo, con ⏳ en quien aún no ha jugado:')), tabla, mesas] : null);
+      hayVista && !bloquea ? [el('p', { class: 'nota sep-12' }, (E.partidas.length > 1 ? `${nombreJ} ${jo.numero}: ` : '') + (jo.completa ? 'Así leerá la web esta ' + (sp ? 'jornada' : 'partida') + ':' : 'Clasificación provisional leída del Excel. En cuanto haya un resultado, la web la enseña en vivo, con ⏳ en quien aún no ha jugado:')), tabla, mesas] : null,
+      final && !bloquea ? rankingUI(E.rkp, { json: final, repintar: (foco2) => { repintar(foco2); } }) : null);
     $('#paso-revision').hidden = false;
     $('#paso-publicar').hidden = false;
     actualizarBoton();
@@ -1314,8 +1363,9 @@
     $('#publicar').textContent = (E.dest === 'borr' ? 'Guardar como borrador' : 'Publicar en la web') + (n > 1 ? ` (${n} ${u}s)` : '');
     $('#guardar-solo').hidden = !bloquea;
     const fc = faltaDeCopia() || (esEquipos() && E.dest === 'web' && !M.claveAbierta ? 'Falta la contraseña de la web (paso 2): un campeonato por equipos no se publica sin ella.' : '');
-    $('#publicar').disabled = !E.dest || !n || bloquea || falta || !!fc;
-    $('#pub-nota').textContent = !E.dest ? 'Elige dónde guardarlo.' : !n ? `Marca al menos una ${u}.` : bloquea ? 'Corrige lo que se marca en rojo, guarda el Excel y elígelo otra vez, desmarca esa ' + u + ' o guarda solo el archivo.' : falta ? 'Marca las casillas para poder publicar.' : fc;
+    const rk = faltaRanking();
+    $('#publicar').disabled = !E.dest || !n || bloquea || falta || !!fc || !!rk;
+    $('#pub-nota').textContent = !E.dest ? 'Elige dónde guardarlo.' : !n ? `Marca al menos una ${u}.` : bloquea ? 'Corrige lo que se marca en rojo, guarda el Excel y elígelo otra vez, desmarca esa ' + u + ' o guarda solo el archivo.' : falta ? 'Marca las casillas para poder publicar.' : fc || rk;
   }
 
   function actualizarBotonGuardar() {
@@ -1378,7 +1428,9 @@
       ? (esReciente ? (varias ? `Publicadas las ${u}s ${lista}. La web las mostrará en uno o dos minutos.` : 'Publicado. La web lo mostrará en uno o dos minutos.')
         : (varias ? `Publicadas las ${u}s ${lista}. Eran anteriores a la última publicada: solo se han corregido sus archivos.` : 'Publicado. Era una jornada anterior: solo se ha corregido su archivo.'))
       : (varias ? `Guardadas las ${u}s ${lista} como borrador. Solo las ves tú, con el token de este navegador.` : 'Guardado como borrador. Solo lo ves tú, con el token de este navegador.');
-    const ok = await correr([...enUnCommit(clave, id, planExcel(clave, js, esReciente)), ...pasosCopia().pasos], salida, conCopia(final), async () => {
+    const rk = finalDelExcel() && pasosRanking(E.rkp, ultimo, true);
+    const deWeb = [...(rk ? rk.privados : []), ...planExcel(clave, js, esReciente), ...(rk ? rk.web : [])];
+    const ok = await correr([...enUnCommit(clave, id, deWeb), ...pasosCopia().pasos], salida, conCopia(rk ? `${final} Sumado al ranking.` : final), async () => {
       poner($('#resultado'), el('a', { href: clave === 'web' ? `torneo.html?t=${encodeURIComponent(id)}` : `torneo.html?t=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' }, clave === 'web' ? 'Abrir el campeonato en la web' : 'Ver el borrador'));
       $('#resultado').hidden = false;
       E.pub = await estadoPublicado(id, clave, E.partidas.map((p) => p.k)).catch(() => E.pub);
@@ -1631,7 +1683,9 @@
       E.confirmadasRs = new Set();
       poner($('#lectura'), el('p', { class: 'nota' }, 'Comprobando lo que ya está publicado…'));
       await cargarDestino(RS.identificador(E.rs.datos), E.items.map((i) => i.k).filter(Boolean));
+      E.rkp = await cargarRanking();
       await asegurarRanking();
+      if (E.rkp.estado === 'listo') Object.assign(E, { ix: E.rkp.ix, ixDe: 'datos', ixNombre: E.rkp.temporada });      // se busca a los jugadores en los datos, no en el Excel
       await cargarNombres();
     } catch (e) {
       if (e.estado === 401) { pintarToken(e.message, true); $('#paso-revision').hidden = true; $('#paso-publicar').hidden = true; }
@@ -1735,16 +1789,16 @@
   }
 
   // Regla 1: lo que el panel recuerda de una forma pendiente. No se da por buena: sale marcada y con el campeonato, y el árbitro la confirma o la cambia.
-  function propuestaPara(p, n = E.nom) {
-    if (!n || n.estado !== 'ok' || !E.ix || E.ix.errores.length) return null;
-    const codigos = new Set(E.ix.jugadores.map((j) => j.codigo)), cand = p.estado === 'doble' ? new Set(p.candidatos.map((j) => j.codigo)) : null;
+  function propuestaPara(p, n = E.nom, ix = E.ix) {
+    if (!n || n.estado !== 'ok' || !ix || ix.errores.length) return null;
+    const codigos = new Set(ix.jugadores.map((j) => j.codigo)), cand = p.estado === 'doble' ? new Set(p.candidatos.map((j) => j.codigo)) : null;
     return NM.proponer(n.datos, p.texto, (cod) => codigos.has(cod) && (!cand || cand.has(cod)));
   }
-  function textoPropuesta(pr) {
+  function textoPropuesta(pr, ix = E.ix) {
     if (pr.nota) return pr.nota;
     const como = pr.e ? 'Así lo elegiste en' : 'Así salía en', donde = `«${pr.c || 'otro campeonato'}»`;
     if (pr.que === 'nofed') return `${como} ${donde}: no federado.`;
-    const j = jugadorDe(pr.cod);
+    const j = ix && ix.jugadores.find((x) => x.codigo === pr.cod);
     return `${como} ${donde}: ${j ? etiquetaJ(j) : pr.cod}.`;
   }
 
@@ -2314,7 +2368,7 @@
   // El Excel del ranking sale de programas-domino: el del árbitro (entregables/del_arbitro/ranking-fvd/) y, solo si no existe, la copia antigua de entregables/ranking/ (M.rankingExcel, el único
   // sitio que decide cuál); si no hay ninguno, lo elige el árbitro. Se lee en este ordenador: nunca se publica. Sirve para buscar jugadores, para el primer relleno de los nombres y para todo lo demás.
   async function asegurarRanking() {
-    if (E.ix) return;                                  // ya hay uno (el de otra subida o el que eligió el árbitro)
+    if (E.ix && E.ixDe !== 'datos') return;            // ya hay uno (el de otra subida o el que eligió el árbitro)
     if (!E.prog || !E.prog.ok) return;
     try {
       const r = await M.rankingExcel();
@@ -2380,7 +2434,8 @@
   }
   function pendientesUI(b, ctx = CTX_SUBIDA) {
     const n = b.pendientes.length, masivo = [];
-    const propuesta = (p) => propuestaPara(p, ctx.revision ? E.nom6 : E.nom) || (ctx.revision ? propuestaDeRevision(p) : null);
+    const ix = ctx.ix ? ctx.ix() : E.ix;
+    const propuesta = (p) => propuestaPara(p, ctx.nom ? ctx.nom() : ctx.revision ? E.nom6 : E.nom, ix) || (ctx.revision ? propuestaDeRevision(p) : null);
     const poner_ = (clave, v) => { ctx.dec()[clave] = v; };
     const una = ctx.revision ? [] : b.pendientes.filter((p) => p.estado === 'doble' && p.candidatos.length === 1);
     if (una.length) masivo.push(btn(una.length === 1 ? 'Confirmar la propuesta de un solo candidato (puntúa con su licencia de Valencia)' : `Confirmar las ${una.length} propuestas de un solo candidato (puntúan con su licencia de Valencia)`,
@@ -2391,7 +2446,7 @@
     const recordadas = b.pendientes.map((p) => [p, propuesta(p)]).filter(([, pr]) => pr);
     if (recordadas.length) masivo.push(btn(ctx.revision ? (recordadas.length === 1 ? 'Confirmar la propuesta' : `Confirmar las ${recordadas.length} propuestas`) : recordadas.length === 1 ? 'Confirmar la propuesta recordada' : `Confirmar las ${recordadas.length} propuestas recordadas`,
       () => { for (const [p, pr] of recordadas) poner_(p.clave, pr.que === 'nofed' ? 'NO' : pr.cod); ctx.repintar(); }));
-    const orden = E.ix.jugadores.slice().sort((a, z) => (a.ap1 + a.ap2 + a.nombre).localeCompare(z.ap1 + z.ap2 + z.nombre, 'es'));
+    const orden = ix.jugadores.slice().sort((a, z) => (a.ap1 + a.ap2 + a.nombre).localeCompare(z.ap1 + z.ap2 + z.nombre, 'es'));
     const grupo = (rotulo, js) => (js.length ? el('optgroup', { label: rotulo }, js.map((j) => el('option', { value: j.codigo }, etiquetaJ(j)))) : null);
     const filas = b.pendientes.slice().sort((a, z) => (z.candidatos.length + z.sugerencias.length > 0) - (a.candidatos.length + a.sugerencias.length > 0)).map((p) => {
       const sel = el('select', { 'aria-label': `Quién es «${p.texto}»` }, el('option', { value: '' }, 'Elige de la lista…'),
@@ -2401,12 +2456,12 @@
       if (pr && pr.que === 'jugador') sel.value = pr.cod;                  // la propuesta sale ya marcada, pero no vale hasta que el árbitro la confirma
       return el('div', { class: 'pend', 'data-clave': p.clave },
         el('div', null, el('b', null, ctx.revision ? dondeVisto(p) : `Pareja ${p.num} (grupo ${p.grupo}, puesto ${p.puesto}), jugador ${p.quien}: `), `«${p.texto}». ${ESTADOS_PEND[p.estado]}${p.sugerencias.length ? ' Hay nombres parecidos.' : ''}`),
-        pr ? el('div', { class: 'recordada' }, el('p', { class: 'nota sin-margen' }, textoPropuesta(pr)), el('div', { class: 'acciones sin-margen' }, btn(pr.que === 'nofed' ? 'Confirmar: no federado' : 'Confirmar', () => { poner_(p.clave, pr.que === 'nofed' ? 'NO' : pr.cod); ctx.repintar(); }, true))) : null,
+        pr ? el('div', { class: 'recordada' }, el('p', { class: 'nota sin-margen' }, textoPropuesta(pr, ix)), el('div', { class: 'acciones sin-margen' }, btn(pr.que === 'nofed' ? 'Confirmar: no federado' : 'Confirmar', () => { poner_(p.clave, pr.que === 'nofed' ? 'NO' : pr.cod); ctx.repintar(); }, true))) : null,
         el('div', { class: 'acciones sin-margen' }, sel, btn('No federado', () => { poner_(p.clave, 'NO'); ctx.repintar(); })));
     });
     return [el('p', { class: 'nota sin-margen' }, el('b', null, n === 1 ? 'Falta identificar a 1 jugador.' : `Faltan por identificar ${n} jugadores.`),
       ctx.revision ? ' Cada uno viene con una respuesta propuesta: confírmala, elige otra en la lista o pulsa «No federado» si no tiene licencia de la FVD.'
-        : ' Elige quién es en la lista del ranking, o pulsa «No federado» si no tiene licencia de la FVD (irá con licencia NO y no puntuará). Hasta que no quede ninguno, no se puede copiar el bloque.'), el('div', { class: 'acciones' }, masivo), filas];
+        : ' Elige quién es en la lista del ranking, o pulsa «No federado» si no tiene licencia de la FVD (irá con licencia NO y no puntuará). Hasta que no quede ninguno, no se puede ' + (ctx.que || 'copiar el bloque') + '.'), el('div', { class: 'acciones' }, masivo), filas];
   }
   function resueltosUI(b) {
     const COMO = { solo: 'por su nombre', cortado: 'nombre cortado en el PDF', elegido: 'elegido por ti', NO: 'no federado' };
@@ -2417,11 +2472,12 @@
         el('tbody', null, b.resueltos.map((x) => el('tr', null, el('td', null, x.num), el('td', null, x.texto), el('td', null, x.nombre || ''), el('td', null, x.lic === undefined ? 'NO' : x.lic === null ? '' : x.lic),
           el('td', null, COMO[x.como] || ''), el('td', null, btn('Cambiar', () => decidir(x.clave, '?')))))))));
   }
-  function paraElRanking(b) {
+  function paraElRanking(b, sinPendientes) {
     const aviso = el('p', { class: 'nota sin-margen', id: 'aviso-copiado', 'aria-live': 'polite' });
     const ix = E.ix;
     const fuente = !ix ? 'No hay ningún Excel del ranking en entregables/ de programas-domino. Elígelo para comprobar las licencias' + (E.rs.origen === 'pdf' ? ' y buscar a los jugadores del PDF por su nombre.' : '.')
       : ix.errores.length ? ix.errores.join(' ')
+        : E.ixDe === 'datos' ? `Licencias comprobadas con los datos del ranking de la temporada ${E.ixNombre} (programas-domino). Se leen en este ordenador.`
         : `Licencias comprobadas con el Excel del ranking «${E.ixNombre}»${E.ixDe === 'entregables' ? ' (el que hay en entregables/ de programas-domino)' : E.ixDe === 'arbitro' ? ' (el del árbitro, en entregables/del_arbitro/ranking-fvd/ de programas-domino)' : ' (el que has elegido)'}. Se lee en este ordenador y no se publica.`;
     // ¿El torneo ya está en el Excel del ranking (mismo nombre y fecha)? Entonces no se añade otro: se sustituyen sus filas.
     const ya = ix && !ix.errores.length && b ? (ix.torneos || []).find((t) => LP.mismoTorneo({ nombre: E.rs.datos.nombre, fecha: E.rs.datos.fecha }, t)) : null;
@@ -2443,8 +2499,160 @@
       el('div', { class: 'acciones' }, campo),
       ya ? el('p', { class: 'nota caja', id: 'torneo-cargado' }, `⚠ Este torneo ya está en el Excel del ranking: columna ${ya.col}, «${ya.nombre}», ${ya.fecha.split('-').reverse().join('/')}, con ${ya.filas} ${ya.filas === 1 ? 'fila' : 'filas'}. No lo añadas como un torneo nuevo: se sustituyen las filas de ese torneo.`) : null,
       msgs.length ? el('ul', { class: 'vals' }, msgs) : null,
-      b && b.pendientes.length ? pendientesUI(b) : null, b && b.resueltos.length ? resueltosUI(b) : null, tabla];
+      b && b.pendientes.length && !sinPendientes ? pendientesUI(b) : null, b && b.resueltos.length ? resueltosUI(b) : null, tabla];
   }
+  /* ---------- apartado «Ranking»: el torneo terminado se suma al archivo de datos del ranking (assets/ranking-panel.js) ---------- */
+  // Sin archivo de datos no sale nada y todo sigue como siempre. E.rkp: { estado: 'no' | 'mal' | 'listo', temporada, datos, ix, sumar, campos, dec, resp, plan }.
+  async function cargarRanking() {
+    const st = { estado: 'no', dec: {}, resp: {}, campos: {}, sumar: undefined, plan: null, nom: null };
+    if (!E.prog) E.prog = await M.acceso('prog');
+    if (!E.prog.ok) return st;
+    try {
+      for (const temporada of await M.temporadasRanking()) {
+        const x = await M.leerDatosRanking(temporada);
+        if (x && !x.datos.cerrada) { Object.assign(st, { estado: 'listo', temporada, datos: x.datos, ix: RP.jugadoresDe(x.datos) }); break; }
+      }
+      if (st.estado !== 'listo') return st;
+      await asegurarRanking();      // si aún no hay archivo de nombres, sale del Excel del ranking, como siempre
+      await cargarNombres({}, 'nomRk');
+      st.nom = E.nomRk;
+    } catch (e) { if (e.estado === 401) throw e; Object.assign(st, { estado: 'mal', msg: e.message }); }
+    return st;
+  }
+  // El JSON del torneo si lo que se va a publicar del Excel propio es la clasificación final: terminado y no anterior a lo publicado.
+  function finalDelExcel() {
+    if (E.dest !== 'web' || esEquipos()) return null;
+    const sel = marcadas(), ult = sel[sel.length - 1], act = E.pub && E.pub.actual;
+    if (!ult || ult.json.torneo.estado !== 'terminado') return null;
+    return act && act.torneo.id === ult.json.torneo.id && ult.k < act.jornada.numero ? null : ult.json;
+  }
+  function rankingYBloque(j, bl) {
+    const act = E.pubRs && E.pubRs.actual;
+    const final = E.dest === 'web' && E.rs.final !== false && !(act && act.torneo.id === j.torneo.id && j.jornada.numero < act.jornada.numero);
+    if (!E.rkp || E.rkp.estado !== 'listo') return [E.rkp && E.rkp.estado === 'mal' && final ? rankingUI(E.rkp, { json: j, repintar: repintarNombres }) : null, ...paraElRanking(bl)];
+    if (!final) return paraElRanking(bl);
+    return [rankingUI(E.rkp, { json: j, bloque: bl, repintar: repintarNombres }), el('details', { class: 'sep-10', id: 'bloque-excel' }, el('summary', null, 'Copiar el bloque para el Excel del ranking'), paraElRanking(bl, true))];
+  }
+  const TIPOS_RK = [['sp', 'Súper Prestigio'], ['federacion', 'Federación (Open)'], ['asociacion', 'Asociación']];
+  const puntua = (st, d) => (st.sumar === undefined ? d.puntua : st.sumar);
+  // Lo que se va a guardar, con lo que aún falta contestar. bloque: el de la Hoja, Access o PDF; si no hay, sale del JSON publicado.
+  function planRanking(st, json, bloque) {
+    const d = RP.porDefecto(json), id = json.torneo.id;
+    const ya = RP.buscarTorneo(st.datos, { web_id: id, nombre: d.nombre, fecha: d.fecha });
+    const c = { nombre: ya ? ya.nombre : d.nombre, tipo: ya && ya.tipo ? ya.tipo : d.tipo, categoria: ya && ya.categoria_forzada ? ya.categoria_forzada : null,
+      partidas: ya && ya.partidas ? ya.partidas : d.partidas, fecha: d.fecha || (ya && ya.fecha) || '', ...st.campos };
+    const b = bloque || RP.filasDeJson(json, st.ix, st.dec);
+    const filas = b.filas.length ? RP.conRespuestas(b.filas, st.resp) : [];
+    const inc = RP.incidencias(b.filas);
+    const plan = { d, c, b, ya, inc, temporada: st.temporada, errores: [], dudas: [], falta: '' };
+    if (b.pendientes.length) plan.falta = 'di quién es cada jugador';
+    else if (!b.filas.length) plan.falta = b.errores[0] || 'no hay filas que sumar';
+    else if (inc.some((x) => !RP.completa(x, st.resp[x.i], c.partidas))) plan.falta = 'contesta las retiradas y sustituciones';
+    else if (!String(c.nombre).trim() || !c.fecha || !(c.partidas >= 1)) plan.falta = 'rellena nombre, fecha y partidas';
+    if (plan.falta) return plan;
+    plan.torneo = { web_id: id, nombre: String(c.nombre).trim(), fecha: c.fecha, tipo: c.tipo, categoria_forzada: c.categoria, partidas: c.partidas, filas };
+    const r = RP.meter(st.datos, plan.torneo), av = RP.avisos(st.datos, r.datos, r.col);
+    Object.assign(plan, { col: r.col, errores: av.errores, dudas: av.dudas });
+    if (av.errores.length) { plan.falta = 'hay algo en rojo'; return plan; }
+    const nombres = st.nom && st.nom.estado === 'ok' ? st.nom.datos : null;
+    plan.cambios = RP.cambios(RP.documento(st.datos, NM, nombres), RP.documento(r.datos, NM, nombres), r.col);
+    return plan;
+  }
+  // Por qué no se puede publicar todavía por culpa del apartado Ranking ('' si nada).
+  function faltaRanking(st = E.rkp) {
+    const p = st && st.plan;
+    if (!p) return '';
+    const s = puntua(st, p.d);
+    if (s === null) return 'Di en «Ranking» si este torneo puntúa.';
+    return s && p.falta ? `Ranking: ${p.falta}. O elige «Ahora no».` : '';
+  }
+  function comoQueda(p) {
+    const c = p.cambios, li = (t) => el('li', null, t);
+    const puesto = (x) => (x.antes === null ? `${x.nombre}: entra el ${x.despues}º con ${x.total} puntos` : `${x.nombre}: del ${x.antes}º al ${x.despues}º (${x.total} puntos)`);
+    return el('div', { id: 'rk-como-queda' },
+      p.ya ? el('p', { class: 'nota caja', id: 'rk-sustituye' }, `Este torneo ya está en el ranking («${p.ya.nombre}»): se sustituye, no se suma otra vez.`) : null,
+      el('p', { class: 'nota sin-margen' }, el('b', null, 'Cómo queda. '), `Categoría ${c.categoria}: puntúan ${c.puntos.length} jugadores; cambian de puesto o entran ${c.puestos.length}.`),
+      el('details', { class: 'sep-10', id: 'rk-puntos' }, el('summary', null, 'Puntos que da el torneo'), el('ul', { class: 'vals' }, c.puntos.map((x) => li(`${x.nombre}: ${x.puntos}`)))),
+      el('details', { class: 'sep-10', id: 'rk-puestos' }, el('summary', null, 'Quién sube, baja o entra'), el('ul', { class: 'vals' }, c.puestos.map((x) => li(puesto(x))), c.salen.map((n) => li(`${n}: sale del ranking`)))));
+  }
+  // ctx: { json, bloque (Hoja, Access o PDF), repintar(selector o id) }
+  function rankingUI(st, ctx) {
+    if (!st || st.estado === 'no') return null;
+    const caja = (...hijos) => el('div', { id: 'apartado-ranking', class: 'sep-12' }, el('h3', { class: 'subtitulo' }, 'Ranking'), hijos);
+    if (st.estado === 'mal') return caja(el('p', { class: 'nota caja' }, st.msg + ' El campeonato se puede publicar; el ranking no se toca.'));
+    const p = st.plan = planRanking(st, ctx.json, ctx.bloque), s = puntua(st, p.d);
+    const pintar = (id) => ctx.repintar(ctx.bloque ? id : '#' + id);
+    const radio = (v, t) => {
+      const id = 'rk-sumar-' + (v ? 'si' : 'no'), r = el('input', { type: 'radio', name: 'rk-sumar', id, checked: s === v });
+      r.addEventListener('change', () => { st.sumar = v; pintar(id); });
+      return el('label', { class: 'opcion', for: id }, r, el('span', null, t));
+    };
+    const elegir = el('fieldset', { class: 'destino' }, el('legend', null, `Ranking de la temporada ${st.temporada}`), radio(true, 'Sumar este torneo al ranking'), radio(false, 'Ahora no (se puede añadir después desde la lista de campeonatos)'));
+    if (!s) return caja(elegir);
+    const campo = (k, rotulo, control) => {
+      control.id = 'rk-' + k;
+      control.addEventListener('change', () => { st.campos[k] = k === 'partidas' ? Number(control.value) : k === 'categoria' ? Number(control.value) || null : control.value; pintar(control.id); });
+      return el('p', { class: 'nota sin-margen' }, el('label', { for: control.id }, rotulo), ' ', control);
+    };
+    const opciones = (lista, v) => lista.map(([valor, t]) => el('option', { value: valor, selected: String(valor) === String(v) }, t));
+    const campos = [
+      campo('nombre', 'Nombre en el ranking', el('input', { type: 'text', maxlength: 60, value: p.c.nombre })),
+      campo('tipo', 'Tipo', el('select', null, opciones(TIPOS_RK, p.c.tipo))),
+      campo('categoria', 'Categoría', el('select', null, opciones([['', 'Automática'], [1000, '1000'], [800, '800'], [600, '600'], [400, '400']], p.c.categoria || ''))),
+      campo('partidas', 'Partidas', el('input', { type: 'number', min: 1, max: 99, value: p.c.partidas || '' })),
+      p.d.fecha ? null : campo('fecha', 'Fecha del torneo', el('input', { type: 'date', value: p.c.fecha })),
+    ];
+    const quien = ctx.bloque ? pendientesUI(ctx.bloque, { ...CTX_SUBIDA, que: 'sumar al ranking' }) : pendientesUI(p.b, { dec: () => st.dec, repintar: () => pintar('apartado-ranking'), ix: () => st.ix, nom: () => st.nom, que: 'sumar al ranking' });
+    const pregunta = (x) => {
+      const r = st.resp[x.i] || {}, pon = (k, v, id) => { st.resp[x.i] = { ...st.resp[x.i], [k]: v }; pintar(id); };
+      const sel = (k, rotulo, lista, v, convertir) => {
+        const id = `rk-${k}-${x.i}`, c = el('select', { id }, el('option', { value: '' }, 'Elige…'), opciones(lista, v));
+        c.addEventListener('change', () => pon(k, convertir ? convertir(c.value) : c.value || undefined, id));
+        return el('p', { class: 'nota sin-margen' }, el('label', { for: id }, rotulo), ' ', c);
+      };
+      let partidas = null;
+      if (x.tipo === 'sust') {
+        const id = `rk-partidas-${x.i}`, c = el('input', { type: 'number', id, min: 1, max: p.c.partidas || 99, value: r.partidas === undefined ? x.partidas || '' : r.partidas });
+        c.addEventListener('change', () => pon('partidas', Number(c.value), id));
+        partidas = el('p', { class: 'nota sin-margen' }, el('label', { for: id }, 'Partidas que jugó el sustituto'), ' ', c);
+      }
+      return el('div', { class: 'pend rk-incidencia' }, el('div', null, x.texto), sel('caso', 'Qué pasó', x.opciones, r.caso),
+        x.tipo === 'sust' && !x.quien ? sel('quien', 'A quién sustituyó', x.nombres.map((n, i) => [i + 1, n]), r.quien, (v) => Number(v) || undefined) : null, partidas);
+    };
+    const vals = [...(ctx.bloque ? [] : [...p.b.errores.map((t) => ['bloquea', t.replace(/^✖\s*/, '')]), ...p.b.avisos.map((t) => ['avisa', t.replace(/^[⚠ℹ]\s*/, '')])]), ...p.errores.map((t) => ['bloquea', t]), ...p.dudas.map((t) => ['avisa', t])];
+    return caja(elegir, campos, p.b.pendientes.length ? quien : null, p.inc.map(pregunta),
+      vals.length ? el('ul', { class: 'vals', id: 'rk-avisos' }, vals.map(([k, t]) => el('li', { class: k }, t))) : null, p.cambios ? comoQueda(p) : null);
+  }
+  // Quién es quién, para la próxima vez: lo que se ha contestado en el apartado Ranking.
+  function opsDeRanking(st, json) {
+    const t = json.torneo;
+    const listos = Object.entries(st.dec).map(([clave, v]) => {
+      const m = /^[AB]:(\d+):([12])$/.exec(clave), p = m && json.participantes.find((x) => x.id === Number(m[1]));
+      if (!p || v === '?') return null;
+      return { c: String(t.nombre || '').slice(0, 120), f: isoDe(t.fecha), w: t.id, num: p.id, quien: Number(m[2]), texto: nombreDeJson(p, Number(m[2])), cod: v === 'NO' ? null : v, elegido: true };
+    }).filter((x) => x && x.texto);
+    return listos.length ? [...((st.nom && st.nom.nuevo && st.nom.ops0) || []), ...NM.opsReconocidos(listos, st.ix)] : [];
+  }
+  // Los pasos para sumar el torneo, o null si no se suma: lo privado (se hace primero) y lo de la web (va en el commit de la publicación).
+  function pasosRanking(st, json, conNombresPropios) {
+    const p = st && st.plan;
+    if (!p || p.falta || !puntua(st, p.d)) return null;
+    const ops = conNombresPropios && E.prog.push ? opsDeRanking(st, json) : [], { temporada } = p, torneo = p.torneo, ahora = M.ahora();
+    const privado = (txt, fn) => ({ privado: true, txt, fn });
+    return {
+      privados: [
+        ...(ops.length ? [privado('Guardar quién es quién en programas-domino (privado)', () => M.guardarNombres(ops))] : []),
+        privado('Guardar el torneo en los datos del ranking (privado)', async () => { await M.guardarDatosRanking(temporada, (d) => RP.meter(d, torneo).datos); }),
+        privado('Añadir su línea a DESCARGAS.md (datos del ranking)', () => M.anotarDatosRankingEnDescargas(temporada, AR.fechaHoy())),
+      ],
+      web: [{ txt: 'Escribir el ranking', fn: async () => {
+        const doc = await M.publicarRankingDeDatos(temporada, (datos, nombres) => ({ ...RP.documento(datos, NM, nombres), publicado: ahora }), RK.aTexto, `Ranking ${temporada}`);
+        const i = await M.leer('web', 'datos/indice.json');
+        await M.poner('web', 'datos/indice.json', C.aTexto(C.indiceCon(i && i.json, RK.entradaIndice(doc), ahora)), `Ranking ${temporada}`);
+      } }],
+    };
+  }
+
   // En la vista previa del PDF, los nombres como vienen (el PDF no separa nombre y apellidos); en la Hoja, el nombre corto.
   const nombreVista = (p, id, pdf) => (!p ? '#' + id : pdf ? [[p.j1_nombre, p.j1_apellido1], [p.j2_nombre, p.j2_apellido1]].map((x) => x.join(' ')).join(' - ') : p.corto || '#' + id);
   // Las avisos de una partida; los que piden confirmar llevan su casilla (la clave incluye la partida: cada una se confirma por separado).
@@ -2511,6 +2719,7 @@
     E.valsRs = valsResumen();
     const varios = E.items.length > 1, generales = varios ? E.valsRs.filter((x) => ['M01', 'M02', 'L01'].includes(x.cod)) : E.valsRs;      // con varios, los avisos de cada partida van en su fila
     const bloquea = generales.some(esBloqueo) || (varios && !itemsSel().length);
+    if (E.rkp) E.rkp.plan = null;      // se rehace si el apartado Ranking sale
     const lista = generales.length || !varios ? listaValsRs(E.items.find((i) => i.rs === E.rs) || E.items[0], generales) : [];
     let vista = null;
     const pdf = E.rs.origen === 'pdf', deAccess = !!E.rs.origen;    // del informe de Access (PDF o Excel): el nombre sale como viene
@@ -2526,7 +2735,7 @@
         el('tbody', null, j.clasificacion.filter((r) => r.grupo === 'A').slice(0, 8).map((r) => el('tr', null, el('td', null, r.puesto),
           el('td', { class: 'pareja' }, el('span', { class: 'nom' }, deAccess && textos.has(r.id) ? textos.get(r.id) : nombreVista(byId.get(r.id), r.id, deAccess))), el('td', { class: 'gan' }, r.gan), el('td', null, r.dt))))));
       const intro = el('p', { class: 'nota sep-12' }, E.rs.conLic ? 'Así empieza la clasificación que verá la web (las licencias van solo dentro del archivo cifrado):' : 'Así empieza la clasificación que verá la web (sin licencias):');
-      vista = [intro, clas, ...(E.rs.incompleto ? [el('p', { class: 'nota caja', id: 'incompleto' }, 'Torneo incompleto: ' + (E.detalle && E.detalle.sinNombre.length ? `${E.detalle.sinNombre.length === 1 ? 'una pareja sale' : `${E.detalle.sinNombre.length} parejas salen`} como «Pareja N», porque el archivo no trae el nombre de todos sus jugadores. ` : '') + 'La web lo avisará. No se prepara el bloque para el ranking ni se guardan nombres.')] : []), ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : E.rs.incompleto ? [] : [...paraElRanking(bl), ...nombresUI(bl)])];
+      vista = [intro, clas, ...(E.rs.incompleto ? [el('p', { class: 'nota caja', id: 'incompleto' }, 'Torneo incompleto: ' + (E.detalle && E.detalle.sinNombre.length ? `${E.detalle.sinNombre.length === 1 ? 'una pareja sale' : `${E.detalle.sinNombre.length} parejas salen`} como «Pareja N», porque el archivo no trae el nombre de todos sus jugadores. ` : '') + 'La web lo avisará. No se prepara el bloque para el ranking ni se guardan nombres.')] : []), ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : E.rs.incompleto ? [] : [...rankingYBloque(j, bl), ...nombresUI(bl)])];
     } else { E.json = null; if (E.nom) E.nom.vista = null; }
     poner($('#revision'),
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
@@ -2546,9 +2755,9 @@
     $('#publicar').textContent = (E.dest === 'borr' ? 'Guardar como borrador' : 'Publicar en la web') + (varios && sel.length > 1 ? ` (${sel.length} partidas)` : '');
     $('#guardar-solo').hidden = !bloquea || varios;
     const fc = faltaDeCopia();
-    const mal = nombresEscritosMal();
-    $('#publicar').disabled = !E.dest || bloquea || falta || !!fc || mal || (varios && !sel.length);
-    $('#pub-nota').textContent = varios && !sel.length ? 'Marca al menos una partida.' : mal ? 'Corrige el nombre que has escrito en «Nombres de los jugadores».' : !E.dest ? 'Elige dónde guardarlo.' : bloquea ? (E.rs && E.rs.origen ? 'Hay algo en rojo en el archivo del organizador. Pide que lo corrija o que lo exporte otra vez y vuelve a elegirlo, o guarda solo el archivo.' : 'Corrige lo que se marca en rojo en la Hoja de resumen, guárdala y elígela otra vez, o guarda solo el archivo.') : falta ? 'Marca las casillas para poder publicar.' : fc;
+    const mal = nombresEscritosMal(), rk = faltaRanking();
+    $('#publicar').disabled = !E.dest || bloquea || falta || !!fc || mal || (varios && !sel.length) || !!rk;
+    $('#pub-nota').textContent = varios && !sel.length ? 'Marca al menos una partida.' : mal ? 'Corrige el nombre que has escrito en «Nombres de los jugadores».' : !E.dest ? 'Elige dónde guardarlo.' : bloquea ? (E.rs && E.rs.origen ? 'Hay algo en rojo en el archivo del organizador. Pide que lo corrija o que lo exporte otra vez y vuelve a elegirlo, o guarda solo el archivo.' : 'Corrige lo que se marca en rojo en la Hoja de resumen, guárdala y elígela otra vez, o guarda solo el archivo.') : falta ? 'Marca las casillas para poder publicar.' : fc || rk;
   }
   async function publicarResumen() {
     const boton = $('#publicar');
@@ -2567,8 +2776,11 @@
       ? (esReciente ? (varias ? `Publicadas las partidas ${lista}. La web las mostrará en uno o dos minutos.` : 'Publicado. La web lo mostrará en uno o dos minutos.')
         : (varias ? `Publicadas las partidas ${lista}. Eran anteriores a la última publicada: la clasificación que ve la web no ha cambiado.` : 'Publicado. Era una partida anterior a la última publicada: la clasificación que ve la web no ha cambiado.'))
       : (varias ? `Guardadas las partidas ${lista} como borrador. Solo las ves tú, con el token de este navegador.` : 'Guardado como borrador. Solo lo ves tú, con el token de este navegador.');
-    const deWeb = [...planExcel(clave, js, esReciente), ...pasosNombres(plan), ...pasosReconocer(clave, esReciente, js), ...pasosPersonas(clave, id, esReciente, js, act && act.torneo.id === id ? M.participantesDe(act) : undefined)];
-    const ok = await correr([...enUnCommit(clave, id, deWeb), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
+    const rk = clave === 'web' && pasosRanking(E.rkp, ultimo, false), personas = pasosPersonas(clave, id, esReciente, js, act && act.torneo.id === id ? M.participantesDe(act) : undefined);
+    // Con ranking, lo privado va antes que nada de la web; sin él, como siempre.
+    const deWeb = rk ? [...pasosNombres(plan), ...rk.privados, ...pasosReconocer(clave, esReciente, js), ...planExcel(clave, js, esReciente), ...rk.web, ...personas]
+      : [...planExcel(clave, js, esReciente), ...pasosNombres(plan), ...pasosReconocer(clave, esReciente, js), ...personas];
+    const ok = await correr([...enUnCommit(clave, id, deWeb), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(rk ? `${final} Sumado al ranking.` : final, plan)), async () => {
       refrescarArchivos();
       poner($('#resultado'), el('a', { href: clave === 'web' ? `torneo.html?t=${encodeURIComponent(id)}` : `torneo.html?t=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' }, clave === 'web' ? 'Abrir el campeonato en la web' : 'Ver el borrador'));
       $('#resultado').hidden = false;
@@ -2647,6 +2859,7 @@
     $('#persona-buscar-boton').addEventListener('click', () => Espera.tarea('buscar-persona', 'Buscando…', buscarPersona));
     $('#persona-buscar').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); Espera.tarea('buscar-persona', 'Buscando…', buscarPersona); } });
     $('#revisar-publicados').addEventListener('click', () => Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados));
+    if (AR) AR.alLeer = botonesRanking;
     cargarTorneos();
   });
 })();

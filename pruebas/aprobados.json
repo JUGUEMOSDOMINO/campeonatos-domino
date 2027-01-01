@@ -368,6 +368,7 @@
   "pruebas/probar_plegables.cjs",
   "pruebas/probar_publicar.cjs",
   "pruebas/probar_publicar_commit.cjs",
+  "pruebas/probar_publicar_ranking.cjs",
   "pruebas/probar_ranking_panel.cjs",
   "pruebas/probar_ranking_yo.cjs",
   "pruebas/probar_reclamaciones.cjs",
