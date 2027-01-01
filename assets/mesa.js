@@ -7,7 +7,11 @@
    entregables/del_arbitro/<archivo> y entregables/DESCARGAS.md; no se borra nada. Además, y solo con las funciones guardarNombres y anotarNombresEnDescargas, el archivo de nombres de los
    jugadores (entregables/del_arbitro/ranking-fvd/nombres_jugadores.json, ruta exacta): solo en programas-domino, solo en main, con el sha de lo que se leyó (si otra mesa guardó mientras tanto,
    se relee, se vuelven a aplicar las mismas operaciones y se reintenta una vez; si vuelve a chocar, se avisa), nunca a campeonatos-domino ni a borradores, ni entero ni a trozos ni dentro de un JSON
-   de campeonato, y «Subir archivo» no puede sustituirlo. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
+   de campeonato, y «Subir archivo» no puede sustituirlo. Con las mismas cautelas, los datos del ranking de cada temporada (datos_ranking_AAAA-AA.json en esa carpeta, ruta exacta: guardarDatosRanking),
+   que nunca se crean aquí; publicarRankingDeDatos saca de ellos el ranking que va cifrado a la web. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
+   Lo que una publicación deja en la web va en un solo commit (unCommit) con la API de datos de git, solo en campeonatos-domino: leer main y su commit, crear un árbol sobre el de main (base_tree), el
+   commit y mover main sin forzar (gitPermitido); si main no deja moverlo así, se escribe archivo a archivo. Mientras se juntan, un 404 se confirma en el árbol de esa main: si el archivo está,
+   o no se puede saber, no se publica nada.
    Además, en la web (nunca en borradores), datos/<id>/envios.json: la clave K_env de los envíos de los jugadores de un campeonato del Súper Prestigio (abrirEnvios). Se crea una sola vez, SIN sha, y si ya existe se
    adopta; si existe y está dañado, se para sin tocarlo. Cambiar la contraseña la conserva (planRecifrar), eliminar el campeonato la borra y ocultarlo la deja donde está. mesa.js nunca devuelve K_env.
    Guarda además un segundo token, el del intermediario de resultados (tokenEnv): solo lo guarda y lo quita; mesa.js nunca se lo manda a nadie (lo usa assets/buzon.js, que habla con su Worker).
@@ -33,9 +37,14 @@
   // Las carpetas de categoría son las de Archivos.carpetaDe(CATEGORIAS_SUBIR) (assets/archivos.js); «mantenimiento» no está: no se sube ahí. probar_archivos.cjs vigila que coincidan.
   const PROG_ESCRIBIR = /^entregables\/(del_arbitro\/(programas-de-campeonato|ranking-fvd|rankings-publicados|torneos|manuales-y-guias|otros)\/(?!\.{1,2}$)[^/\\?#%]+|DESCARGAS\.md)$/;
   const ARBOL_OK = '/git/trees/main?recursive=1';
+  // Los datos del ranking, uno por temporada: datos_ranking_AAAA-AA.json en esa carpeta de programas-domino.
+  const RANKING_DIR = 'entregables/del_arbitro/ranking-fvd';
+  const DATOS_RANKING = /^datos_ranking_(\d{4}-\d{2})\.json$/;
   // El archivo de nombres de los jugadores (formato en assets/nombres.js): ruta exacta, solo en programas-domino. Lleva nombres reales y no sale nunca de ese repositorio privado.
   const NOMBRES_RUTA = 'entregables/del_arbitro/ranking-fvd/nombres_jugadores.json';
   const NOMBRES_DESCARGA = 'Nombres de los jugadores: cómo se registró cada uno en cada campeonato y qué nombre sale en el ranking. Lo escribe la mesa de control. Lleva nombres reales: no lo subas a ninguna web pública.';
+  const GIT = Symbol('git');        // marca privada: las llamadas a la API de Git de unCommit (un commit por publicación, solo en la web)
+  const SHA = /^[0-9a-f]{40}$/;
   const GRAFQL = Symbol('graphql'); // marca privada (no sale de este archivo): la única consulta GraphQL permitida (fechas de los archivos de programas-domino), por POST a /graphql
   const POR_CONSULTA = 50;   // rutas por consulta GraphQL
   const BLOB_OK = /^\/git\/blobs\/[0-9a-f]{40}$/; // archivos de más de 1 MB: la API de contenidos no trae el contenido
@@ -81,8 +90,10 @@
     const nombre = Object.prototype.hasOwnProperty.call(REPOS, clave) ? REPOS[clave] : null; // «__proto__» o «constructor» no son repositorios
     if (!nombre) throw new ErrorGH(0, 'Repositorio no permitido: ' + clave);
     const metodo = (opciones && opciones.method) || 'GET';
+    const deGit = !!opciones && opciones.git === GIT;
+    if (deGit && (clave !== 'web' || !gitPermitido(metodo, sufijo, opciones.body, permiso))) throw new ErrorGH(0, 'Operación no permitida: ' + metodo + ' ' + sufijo);
     if ((typeof sufijo !== 'string' && sufijo !== GRAFQL) || sufijo === '@graphql' || (sufijo === GRAFQL && (clave !== 'prog' || metodo !== 'POST' || !graphqlPermitido(opciones && opciones.body)))) throw new ErrorGH(0, 'Operación no permitida: GraphQL');
-    if (sufijo && sufijo !== GRAFQL && !BLOB_OK.test(sufijo) && !(clave === 'prog' && sufijo === ARBOL_OK)) {
+    if (!deGit && sufijo && sufijo !== GRAFQL && !BLOB_OK.test(sufijo) && !(clave === 'prog' && sufijo === ARBOL_OK)) {
       const ruta = sufijo.replace(/^\/contents\//, '');
       const limpia = quitarQuery(ruta);
       const decodificada = (() => { try { return decodeURIComponent(limpia); } catch (e) { return '%'; } })();
@@ -126,12 +137,18 @@
   }
   /* Archivo tal cual está en el repositorio → { sha, texto } o null si no existe. En la web, `texto` es el sobre cifrado. */
   async function leerArchivo(clave, ruta) {
+    const enLote = !!lote && clave === 'web', cabeza = enLote ? lote.cabeza : null;
     try {
-      let r = await llamar(clave, `/contents/${ruta}?ref=${RAMA}`);
+      if (enLote && lote.cambios.has(ruta)) { const t = lote.cambios.get(ruta); return t === null ? null : { sha: lote.cabeza, texto: t }; }   // lo que ya ha apuntado otro paso de este commit
+      let r = await llamar(clave, `/contents/${ruta}?ref=${cabeza || RAMA}`);
       if (r && r.content === '' && r.encoding === 'none' && /^[0-9a-f]{40}$/.test(r.sha || '')) r = await llamar(clave, `/git/blobs/${r.sha}`); // más de 1 MB
       if (!r || typeof r.content !== 'string') throw new ErrorGH(0, 'GitHub no ha devuelto el contenido de ' + ruta, clave);
       return { sha: r.sha, texto: new TextDecoder().decode(bytesDe(r.content)) };
-    } catch (e) { if (noEncontrado(e)) return null; throw e; } // 404 de un archivo = no existe; el del repositorio entero se distingue antes con acceso()
+    } catch (e) {
+      if (!noEncontrado(e)) throw e;   // 404 de un archivo = no existe; el del repositorio entero se distingue antes con acceso()
+      if (enLote) await confirmarQueNoEsta(cabeza, ruta);
+      return null;
+    }
   }
 
   /* Fecha del último commit que tocó cada archivo de programas-domino/entregables/: Map(ruta relativa a entregables/ → fecha ISO en UTC).
@@ -220,12 +237,14 @@
   async function escribir(clave, ruta, texto, sha, mensaje) {
     if (!RUTA_OK.test(ruta) || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se escribe en datos/indice.json, datos/clave.json y datos/<id>/jornada_NN.json, actual.json o normativa.pdf.cifrado.');
     exigirCifrado(clave, ruta, texto);
+    if (lote && clave === 'web') { lote.cambios.set(ruta, texto); return null; }   // se sube todo junto (unCommit)
     const cuerpo = { message: mensaje, content: aBase64(texto), branch: RAMA, author: AUTOR, committer: AUTOR };
     if (sha) cuerpo.sha = sha;
     return llamar(clave, `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
   }
   async function borrar(clave, ruta, sha, mensaje) {
     if (!RUTA_OK.test(ruta) || EXTRA.test(ruta.replace(/^datos\//, '')) || ruta === PERSONAS || soloWeb(clave, ruta)) throw new ErrorGH(0, 'Ruta no permitida: ' + ruta + '. Solo se borra datos/<id>/jornada_NN.json, actual.json, normativa.pdf.cifrado o (en la web) envios.json.');
+    if (lote && clave === 'web') { lote.cambios.set(ruta, null); return null; }
     return llamar(clave, `/contents/${ruta}`, { method: 'DELETE', body: JSON.stringify({ message: mensaje, sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
   }
   const choque = (e) => e.estado === 409 || e.estado === 422;
@@ -307,17 +326,90 @@
     }
   }
   /* Su línea en entregables/DESCARGAS.md, en «Ranking FVD», con la fecha de hoy. Si ya está con esa fecha, no escribe. */
-  async function anotarNombresEnDescargas(fecha) {
+  async function anotarEnDescargas(rutaEntera, descripcion, fecha) {
     return conReintentos(async () => {
       const d = await leerArchivo('prog', 'entregables/DESCARGAS.md');
-      const ruta = NOMBRES_RUTA.replace(/^entregables\//, '');
+      const ruta = rutaEntera.replace(/^entregables\//, '');
       if (d && AR().leerDescargas(d.texto).some((x) => x.ruta === ruta && x.fecha === fecha)) return false;
-      const cuerpo = { message: `Descargas: línea de ${ruta}`, content: aBase64(AR().conLinea(d && d.texto, ruta, NOMBRES_DESCARGA, fecha, 'Ranking FVD')), branch: RAMA, author: AUTOR, committer: AUTOR };
+      const cuerpo = { message: `Descargas: línea de ${ruta}`, content: aBase64(AR().conLinea(d && d.texto, ruta, descripcion, fecha, 'Ranking FVD')), branch: RAMA, author: AUTOR, committer: AUTOR };
       if (d) cuerpo.sha = d.sha;
       await llamar('prog', '/contents/entregables/DESCARGAS.md', { method: 'PUT', body: JSON.stringify(cuerpo) });
       return true;
     });
   }
+  const anotarNombresEnDescargas = (fecha) => anotarEnDescargas(NOMBRES_RUTA, NOMBRES_DESCARGA, fecha);
+
+  /* ---------- los datos del ranking (programas-domino, privado; formato en docs/ranking/Datos_ranking.md) ---------- */
+  // Uno por temporada. Mientras no exista, la web funciona como siempre: aquí no se crea nunca.
+  function rutaDatosRanking(temporada) {
+    if (!/^\d{4}-\d{2}$/.test(temporada || '')) throw new ErrorGH(0, 'Temporada no válida: ' + temporada, 'prog');
+    return `${RANKING_DIR}/datos_ranking_${temporada}.json`;
+  }
+  const dañadoRanking = () => new ErrorGH(0, 'El archivo de datos del ranking de programas-domino está dañado o no es el que espero. No lo toco: avisa a quien mantiene la web.', 'prog');
+  const esObjeto = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  function datosDeRanking(texto, temporada) {
+    let d = null;
+    try { d = JSON.parse(texto); } catch (e) { /* d sigue en null */ }
+    const vale = esObjeto(d) && d.formato === 'ranking-fvd-datos' && d.version === 1 && d.temporada === temporada && esObjeto(d.ajustes)
+      && ['jugadores', 'licencias', 'torneos'].every((k) => Array.isArray(d[k]) && d[k].every(esObjeto))
+      && d.torneos.every((t) => Number.isInteger(t.col) && Array.isArray(t.resultados) && t.resultados.every(esObjeto));
+    if (!vale) throw dañadoRanking();
+    return d;
+  }
+  /* Las temporadas que tienen archivo de datos, la última primero; [] si ninguna. Si el token no llega a programas-domino no se puede saber: lanza. */
+  async function temporadasRanking() {
+    const l = await listar('prog', RANKING_DIR);
+    if (!l) { const a = await acceso('prog'); if (!a.ok) throw new ErrorGH(a.estado, a.msg, 'prog'); return []; }
+    return l.map((x) => x.type === 'file' && DATOS_RANKING.exec(x.name)).filter(Boolean).map((m) => m[1]).sort().reverse();
+  }
+  /* → { sha, datos } o null si no existe. */
+  async function leerDatosRanking(temporada) {
+    const f = await leerArchivo('prog', rutaDatosRanking(temporada));
+    return f ? { sha: f.sha, datos: datosDeRanking(f.texto, temporada) } : null;
+  }
+  /* Lee los datos, deja que `transformar` (datos → datos nuevos, o null) los cambie y los escribe con el sha de lo leído. Si otra mesa guardó entre medias, relee, vuelve a aplicar y lo intenta
+     una vez más. No escribe si no cambia nada. → los datos que quedan guardados. */
+  async function guardarDatosRanking(temporada, transformar) {
+    const ruta = rutaDatosRanking(temporada);
+    for (let intento = 0; ; intento++) {
+      const f = await leerArchivo('prog', ruta);
+      if (!f) throw new ErrorGH(0, 'El archivo de datos del ranking ya no está en programas-domino. No escribo nada del ranking.', 'prog');
+      const antes = JSON.stringify(datosDeRanking(f.texto, temporada));
+      const datos = transformar(JSON.parse(antes));
+      if (!datos || JSON.stringify(datos) === antes) return JSON.parse(antes);
+      const texto = JSON.stringify(datos, null, 1) + '\n';
+      datosDeRanking(texto, temporada);   // no se guarda nada que luego no se pueda leer
+      const cuerpo = { message: `Datos del ranking ${temporada}`, content: aBase64(texto), sha: f.sha, branch: RAMA, author: AUTOR, committer: AUTOR };
+      try { await llamar('prog', `/contents/${ruta}`, { method: 'PUT', body: JSON.stringify(cuerpo) }); return datos; }
+      catch (e) { if (!choque(e) || intento) throw e; }
+    }
+  }
+  /* El ranking sacado de los datos pasa las mismas comprobaciones que el del Excel (assets/ranking.js, validar). → lo que impide publicarlo, en frases */
+  function bloqueosDelRanking(datos, doc, indice) {
+    const D = raiz.DatosRanking, errores = D.contarErrores(D.validar(datos));
+    const mal = raiz.Ranking.validar({ doc, estructura: [], celdasError: [], errores }, { indice }).filter((x) => x.gravedad === 'bloquea')
+      .map((x) => (x.cod === 'VR6' ? `Los datos del ranking tienen ${errores} error${errores === 1 ? '' : 'es'} (✖) y hay que corregirlo antes de publicar el ranking.` : x.msg.replace(/(en|de) la hoja INICIO/g, 'en los datos del ranking')));
+    return mal.length > 3 ? [...mal.slice(0, 3), `Y ${mal.length - 3} fallos más como estos.`] : mal;
+  }
+  /* El ranking que se publica sale siempre de los datos de ahora: primero se mira lo publicado (su sha) y después los datos, para que no se quede fuera lo que sumó otra mesa.
+     construir(datos, nombres) → documento; aTexto: el de assets/ranking.js. → el documento escrito. */
+  async function publicarRankingDeDatos(temporada, construir, aTexto, mensaje) {
+    for (let intento = 0; ; intento++) {
+      const uno = await leerDatosRanking(temporada);
+      if (!uno) throw new ErrorGH(0, 'El archivo de datos del ranking ya no está en programas-domino. No escribo nada del ranking.', 'prog');
+      const id = uno.datos.ajustes.web_id;
+      exigirId(id);
+      const ruta = `datos/${id}/actual.json`, viejo = await leerArchivo('web', ruta);
+      const n = await leerNombres(), d = await leerDatosRanking(temporada);
+      const doc = construir(d.datos, n && n.datos);
+      const indice = await leer('web', 'datos/indice.json'), mal = bloqueosDelRanking(d.datos, doc, indice && indice.json);
+      if (mal.length) throw new ErrorGH(0, `No publico el ranking. ${mal.join(' ')} El ranking de la web no se ha cambiado. Si este torneo ya se guardó en los datos del ranking (programas-domino), sigue guardado. Para publicar el campeonato sin el ranking, elige «Ahora no» en «Ranking».`, 'web');
+      try { await escribir('web', ruta, await cifrarPara('web', ruta, aTexto(doc)), viejo && viejo.sha, mensaje); return doc; }
+      catch (e) { if (!choque(e) || intento >= 3) throw e; }
+    }
+  }
+  const anotarDatosRankingEnDescargas = (temporada, fecha) => anotarEnDescargas(rutaDatosRanking(temporada),
+    `Datos del ranking ${temporada}: jugadores, licencias y torneos. Lo escribe la mesa de control. Lleva nombres reales: no lo subas a ninguna web pública.`, fecha);
   /* ---------- datos/personas.json: los códigos de persona de cada campeonato (web, cifrado) ---------- */
   const PE = () => raiz.Persona;
   /* Lee personas.json de la web, deja que `transformar` (código → archivo nuevo) lo cambie y lo escribe con el sha de lo que acaba de leer; si otro dispositivo escribió entre medias, vuelve a leer
@@ -421,6 +513,7 @@
     if (!bytes.length || bytes.length > A.MAX_SUBIDA) throw new ErrorGH(0, 'Ese archivo está vacío o es demasiado grande.', 'prog');
     if (!A.CATEGORIAS_SUBIR.includes(categoria)) throw new ErrorGH(0, 'Elige la categoría del archivo: es obligatoria.', 'prog');
     if (rutaCopia(categoria, nombre) === NOMBRES_RUTA.replace(/^entregables\//, '')) throw new ErrorGH(0, 'Ese nombre es el del archivo de nombres de los jugadores, que escribe la mesa de control sola. Cambia el nombre del archivo para guardarlo.', 'prog');
+    if (DATOS_RANKING.test(nombre) && rutaCopia(categoria, nombre) === `${RANKING_DIR.replace(/^entregables\//, '')}/${nombre}`) throw new ErrorGH(0, 'Ese nombre es el de los datos del ranking, que escribe la mesa de control sola. Cambia el nombre del archivo para guardarlo.', 'prog');
     if (!A.descripcionValida(descripcion)) throw new ErrorGH(0, 'Escribe qué es el archivo: la descripción es obligatoria.', 'prog');
     const ruta = rutaCopia(categoria, nombre), linea = { ruta, descripcion, fecha: A.fechaHoy(), categoria };
     return { ruta, pasos: [
@@ -521,10 +614,10 @@
     if (!entrada) throw new ErrorGH(0, 'Ese borrador no está en el índice de borradores, así que no sé cómo apuntarlo en la web.', 'borr');
     const msg = `Publicar borrador ${id}`;
     const otros = t.normativa ? [...t.otros, NORMATIVA] : t.otros;
-    const cola = [
+    const cola = [   // «despues»: lo de borradores va después de que todo esté en la web (publicar.js junta lo demás en un commit)
       pasoIndice('borr', msg, (i) => C().indiceSin(i, id, ahora())),
       ...pasosBorrar('borr', id, t.archivos.map((x) => x.nombre), msg),
-    ];
+    ].map((p) => ({ ...p, despues: true }));
     const rActual = `datos/${id}/actual.json`;
     const partidas = t.archivos.filter((x) => x.nombre !== 'actual.json' || (x.json && x.json.jornada !== undefined));
     if (!partidas.length) return publicarTalCual(); // el ranking no tiene partidas: se publica como siempre
@@ -767,13 +860,134 @@
     return { estado: 'adoptado' };
   }
 
+  /* ---------- una publicación, un commit ---------- */
+  /* GitHub Pages admite pocas publicaciones por hora: en vez de un commit por archivo, los pasos de la web se juntan en uno (API de Git: árbol, commit y mover main sin forzar).
+     Mientras se juntan (`lote`), leer lee la web en el commit de partida y escribir y borrar solo apuntan. Lo que va a los repositorios privados se escribe al momento, en su sitio.
+     Si main se mueve, se recalcula sobre lo nuevo; si GitHub rechaza esta forma (una regla de main, permisos), se publica como siempre, archivo a archivo. */
+  let lote = null;      // { cabeza, cambios: Map(ruta → texto, o null si se borra) }
+  let permiso = null;   // lo único que gitPermitido deja enviar: { cabeza, base (su árbol), arbol (el creado), commit (el creado) }
+  let enCabeza = null;  // { cabeza, rutas }: los archivos de la main de partida (un commit no cambia)
+  async function archivosDeLaCabeza(cabeza) {
+    if (!enCabeza || enCabeza.cabeza !== cabeza) {
+      permiso = { cabeza };
+      const t = await git(`/git/trees/${cabeza}?recursive=1`, 'GET');   // GitHub admite el commit en lugar de su árbol
+      if (!t || t.truncated || !Array.isArray(t.tree)) throw new ErrorGH(0, 'GitHub no ha dado la lista completa de archivos.', 'web');
+      enCabeza = { cabeza, rutas: new Set(t.tree.map((x) => x.path)) };
+    }
+    return enCabeza.rutas;
+  }
+  // Mientras se juntan los cambios, un 404 no basta para dar un archivo por inexistente: se escribiría encima un índice o unas personas vacíos.
+  async function confirmarQueNoEsta(cabeza, ruta) {
+    let esta = true;
+    try { esta = (await archivosDeLaCabeza(cabeza)).has(ruta); } catch (e) { if (e.estado === 401) throw e; }
+    if (esta) throw Object.assign(new ErrorGH(0, `No he podido leer ${ruta} de la web. No publico nada: pulsa «Reintentar» dentro de un momento.`, 'web'), { sinSaber: true });
+  }
+  const claves = (o) => (o && typeof o === 'object' ? Object.keys(o).sort().join() : '');
+  const autorDeSiempre = (a) => claves(a) === 'email,name' && a.name === AUTOR.name && a.email === AUTOR.email;
+  function entradaPermitida(e) {
+    if (!e || e.mode !== '100644' || e.type !== 'blob' || typeof e.path !== 'string' || !RUTA_OK.test(e.path)) return false;
+    if (claves(e) === 'mode,path,sha,type') return e.sha === null && !EXTRA.test(e.path.replace(/^datos\//, '')) && e.path !== PERSONAS;   // borrar: como borrar()
+    if (claves(e) !== 'content,mode,path,type' || typeof e.content !== 'string') return false;
+    try { exigirCifrado('web', e.path, e.content); return true; } catch (x) { return false; }
+  }
+  function gitPermitido(metodo, sufijo, cuerpo, permiso) {
+    if (metodo === 'GET') return cuerpo === undefined && (sufijo === '/git/ref/heads/main' || (!!permiso && (sufijo === '/git/commits/' + permiso.cabeza || sufijo === `/git/trees/${permiso.cabeza}?recursive=1`)));
+    let c; try { c = JSON.parse(cuerpo); } catch (e) { return false; }
+    if (!permiso) return false;
+    if (metodo === 'POST' && sufijo === '/git/trees') return claves(c) === 'base_tree,tree' && !!permiso.base && c.base_tree === permiso.base && Array.isArray(c.tree) && c.tree.length > 0 && c.tree.every(entradaPermitida);   // sin base_tree el commit borraría el resto de la web
+    if (metodo === 'POST' && sufijo === '/git/commits') return claves(c) === 'author,committer,message,parents,tree' && typeof c.message === 'string' && !!permiso.arbol && c.tree === permiso.arbol
+      && Array.isArray(c.parents) && c.parents.length === 1 && c.parents[0] === permiso.cabeza && autorDeSiempre(c.author) && autorDeSiempre(c.committer);
+    return metodo === 'PATCH' && sufijo === '/git/refs/heads/main' && claves(c) === 'force,sha' && c.force === false && !!permiso.commit && c.sha === permiso.commit;
+  }
+  const git = (sufijo, method, cuerpo) => llamar('web', sufijo, { git: GIT, method, ...(cuerpo ? { body: JSON.stringify(cuerpo), headers: { 'Content-Type': 'application/json' } } : {}) });
+  const shaDe = (x) => { if (!x || !SHA.test(x.sha || '')) throw new ErrorGH(0, 'GitHub no ha contestado lo que esperaba. Prueba otra vez.', 'web'); return x.sha; };
+  const leerCabeza = async () => { const r = await git('/git/ref/heads/main', 'GET'); return shaDe(r && r.object); };
+  async function crearCommit(cabeza, cambios, mensaje) {
+    permiso = { cabeza };
+    const c = await git('/git/commits/' + cabeza, 'GET');
+    permiso.base = shaDe(c && c.tree);
+    const tree = [...cambios].map(([path, texto]) => ({ path, mode: '100644', type: 'blob', ...(texto === null ? { sha: null } : { content: texto }) }));
+    permiso.arbol = shaDe(await git('/git/trees', 'POST', { base_tree: permiso.base, tree }));
+    permiso.commit = shaDe(await git('/git/commits', 'POST', { message: mensaje, tree: permiso.arbol, parents: [cabeza], author: AUTOR, committer: AUTOR }));
+    return permiso.commit;
+  }
+  const moverMain = (sha) => git('/git/refs/heads/main', 'PATCH', { sha, force: false });
+  // Lo que no cambia no se sube: repetir una publicación que ya entró no hace un segundo commit. Los sobres se comparan descifrados (cada cifrado es distinto).
+  async function sinLoQueYaEsta(cabeza, cambios) {
+    for (const [ruta, texto] of [...cambios]) {
+      lote = { cabeza, cambios: new Map() };
+      let antes;
+      try { antes = await leerArchivo('web', ruta); } finally { lote = null; }
+      if (texto === null ? !antes : antes && (texto === antes.texto || (Cifra.esSobreTexto(antes.texto) && (await textoDe('web', ruta, antes.texto)).texto === (await textoDe('web', ruta, texto)).texto))) cambios.delete(ruta);
+    }
+    return cambios;
+  }
+  // Ejecuta los pasos apuntando lo de la web. Los privados («privado: true») se hacen una sola vez, aunque haya que recalcular.
+  async function juntar(cabeza, subpasos, hechos) {
+    if (lote) throw new ErrorGH(0, 'Hay otra publicación en marcha. Espera a que termine.', 'web');
+    const cambios = new Map();
+    try {
+      for (const p of subpasos) {
+        if (p.privado && hechos.has(p)) continue;
+        lote = { cabeza, cambios };
+        await p.fn();
+        if (p.privado) hechos.add(p);
+      }
+    } catch (e) { e.dePaso = true; throw e; } finally { lote = null; }
+    return sinLoQueYaEsta(cabeza, cambios);
+  }
+  const rechazo = (e) => [403, 404, 409, 422].includes(e.estado);
+  // → null si ha entrado todo en un commit (o no había nada que subir); 'archivo a archivo' si GitHub rechaza esta forma.
+  async function enUnCommit(subpasos, mensaje, hechos) {
+    enCabeza = null;
+    for (let movidas = 0, cortes = 0; ;) {
+      let cabeza = null, nuevo = null;
+      try {
+        cabeza = await leerCabeza();
+        const cambios = await juntar(cabeza, subpasos, hechos);
+        if (cambios.size) { nuevo = await crearCommit(cabeza, cambios, mensaje); await moverMain(nuevo); }
+        return null;
+      } catch (e) {
+        if (e.sinSaber) { if (++cortes > 2) throw e; await espera(400 * cortes); continue; }   // no se sabe si un archivo está: se vuelve a leer, sin publicar nada
+        if (e.dePaso || e.estado === 401) throw e;
+        // No se decide por el número del error (una regla de main puede contestar 409 o 422, como un choque): se mira dónde ha quedado main.
+        let ahora = null;
+        if (cabeza) try { ahora = await leerCabeza(); } catch (x) { throw e; }
+        if (nuevo && ahora === nuevo) return null;                                  // entró: solo se perdió la respuesta
+        if (ahora !== cabeza) { if (++movidas > 3) throw new ErrorGH(0, 'Se está publicando a la vez desde otro sitio. Espera un momento y pulsa «Reintentar».', 'web'); }
+        else if (rechazo(e)) return 'archivo a archivo';
+        else if (++cortes > 2) throw e;                                             // corte de red o error de GitHub
+        else await espera(400 * cortes);
+      } finally { permiso = null; }
+    }
+  }
+  /* Junta varios pasos en uno que ejecutar entiende: todo lo de la web en un commit o, si GitHub no deja, paso a paso como siempre. */
+  function unCommit(subpasos, mensaje) {
+    const fn = async (anotar) => {
+      const hechos = new Set(), dichos = new Set();
+      const decir = (p) => { if (!dichos.has(p)) { dichos.add(p); anotar(p.txt); } };
+      let aparte = false;
+      try {
+        aparte = (await enUnCommit(subpasos, mensaje, hechos)) !== null;
+        if (!aparte) { subpasos.forEach(decir); return; }
+        for (const p of subpasos) { if (!hechos.has(p)) { await p.fn(); hechos.add(p); } decir(p); }   // empieza de cero: nada de lo apuntado se ha subido
+      } catch (e) {
+        subpasos.filter((p) => hechos.has(p)).forEach(decir);
+        const quedan = subpasos.filter((p) => !hechos.has(p));
+        e.pendientes = aparte ? quedan : [unCommit(quedan, mensaje)];
+        throw e;
+      }
+    };
+    return { txt: subpasos.map((p) => p.txt).join('; '), subpasos, fn };
+  }
+
   /* Ejecuta los pasos en orden. Si uno falla, devuelve lo hecho y lo que queda para poder repetirlo. */
   async function ejecutar(pasos, alAnotar) {
     const hechos = [];
+    const anotar = (t) => { hechos.push(t); if (alAnotar) alAnotar(t); };
     for (let i = 0; i < pasos.length; i++) {
-      try { await pasos[i].fn(); } catch (error) { return { hechos, pendientes: pasos.slice(i), error }; }
-      hechos.push(pasos[i].txt);
-      if (alAnotar) alAnotar(pasos[i].txt);
+      try { await pasos[i].fn(anotar); } catch (error) { return { hechos, pendientes: [...(error.pendientes || [pasos[i]]), ...pasos.slice(i + 1)], error }; }
+      if (!pasos[i].subpasos) anotar(pasos[i].txt);
     }
     return { hechos, pendientes: [], error: null };
   }
@@ -793,7 +1007,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

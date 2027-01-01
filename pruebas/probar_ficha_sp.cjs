@@ -1,7 +1,7 @@
 // Prueba, en un navegador (Playwright), de dos cosas de la ficha del ranking. Todo INVENTADO y cifrado con la contraseña de prueba: no se toca datos/.
 //  A · Decisión del 06/12: la ficha enseña todos los torneos donde la persona está, aunque nunca vaya a sumar. El Súper Prestigio (SP) publicado «en juego» (por jornadas, sin ganador) NO tiene
 //      columna cargada en el Excel del ranking («sin resultados», cargado = 0): la ficha, que solo recorría las columnas cargadas, no lo enseñaba a nadie. Ahora, además de las columnas, lista
-//      los campeonatos del índice donde consta la persona según personas.json (por código, siguiendo alias) que no casan con una columna enseñada: «En juego · aún no puntúa» o «No puntúa para el ranking».
+//      los campeonatos del índice donde consta la persona según personas.json (por código, siguiendo alias) que no casan con una columna enseñada: «En juego · aún no puntúa» o «Aún no está en el ranking».
 //  D · Emparejar cada columna del ranking con su campeonato del índice por los participantes (códigos de persona) antes que por fecha o lugar: solo si gana uno con claridad.
 //  C · ?diag=1: tabla de diagnóstico (solo lectura) con una fila por torneo del ranking; sin ?diag=1 no sale nada.
 // Uso: node pruebas/probar_ficha_sp.cjs [url-base, por defecto http://localhost:8765]   (servidor: python3 -m http.server 8765)
@@ -57,11 +57,11 @@ const escenarios = {
       ['TORNEO UNO DE PRUEBA 300'],                                                                 // Berta: no está en el SP: no sale
       [SP_EN_JUEGO + ' Su pareja se retiró del torneo En juego · aún no puntúa']]                   // Nuria: la pareja se retiró; el SP sigue en juego
   },
-  'SP terminado y sin columna cargada: «No puntúa para el ranking»': {
+  'SP terminado y sin columna cargada: «Aún no está en el ranking»': {
     indice: [campeonato('sp-2025-26', SP_EN_JUEGO + ' 2025', '2025-12-01', 'sp', 'terminado', [[1, 'olivia', 'marc']], { pub: '2025-12-02T10:00:00Z' }), t1()],
     torneosRk: [torneoRk(1, 'TORNEO UNO DE PRUEBA', '2026-09-26')],
     filas: () => [fila('olivia', 'Olivia', 'Navarro', [0]), fila('berta', 'Berta', 'Gil', [300])],
-    esperado: [['TORNEO UNO DE PRUEBA 0', SP_EN_JUEGO + ' 2025 No puntúa para el ranking'], ['TORNEO UNO DE PRUEBA 300']]                       // terminados: el que acabó más tarde va antes
+    esperado: [['TORNEO UNO DE PRUEBA 0', SP_EN_JUEGO + ' 2025 Aún no está en el ranking'], ['TORNEO UNO DE PRUEBA 300']]                       // terminados: el que acabó más tarde va antes
   },
   // Decisión del 06/12: de más reciente a más antiguo. Los en juego (sin terminar) por fecha de inicio; los terminados por fin (la última jornada publicada; sin ella, la fecha del torneo).
   // Sin ninguna fecha, al final de su grupo; con la misma fecha, por nombre. Las columnas del ranking van en otro orden (A, B, C) y tampoco mandan.
@@ -78,7 +78,7 @@ const escenarios = {
     torneosRk: [torneoRk(1, 'TERMINADO A', '2026-09-26'), torneoRk(2, 'TERMINADO B', '2026-10-02'), torneoRk(3, 'TERMINADO C', '2026-08-01'), torneoRk(4, 'EN JUEGO CON COLUMNA', '2026-11-05')],
     filas: () => [fila('olivia', 'Olivia', 'Navarro', [100, 200, 300, 50])],
     esperado: [['EN JUEGO CON COLUMNA 50', SP_EN_JUEGO + ' En juego · aún no puntúa', 'TERMINADO C 300', 'TERMINADO B 200', 'TERMINADO A 100',
-      'EMPATE A No puntúa para el ranking', 'EMPATE B No puntúa para el ranking', 'SIN FECHA No puntúa para el ranking']]
+      'EMPATE A Aún no está en el ranking', 'EMPATE B Aún no está en el ranking', 'SIN FECHA Aún no está en el ranking']]
   },
   'el código de la persona es un alias: también sale el SP': {
     indice: [campeonato('sp-2026-27', SP_EN_JUEGO, '2026-10-13', 'sp', 'en_juego', [[1, 'olivia', 'marc']])],

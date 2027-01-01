@@ -117,6 +117,7 @@
         const sinLinea = [...E.archivos.keys()].filter((r) => !descritos.has(r) && !r.endsWith('.gitkeep') && r !== 'DESCARGAS.md' && !carpetas.some((c) => r.startsWith(c)));
         pintar(filas, sinLinea.length, !!arbol.truncated);
         E.listo = true;
+        if (API.alLeer) API.alLeer();
         return true;
       } catch (e) {
         situacion('no se pudo cargar', true);
@@ -178,6 +179,7 @@
 
     $('archivos-actualizar').addEventListener('click', cargar);
     API.cargar = cargar;
+    API.rutas = () => [...E.archivos.keys()];       // lo que hay en entregables/, de la última lectura
     cargar(); // al abrir la página: las categorías salen solas, plegadas (con token y permiso; si no, el aviso de siempre)
     // Lo que se guarda desde «Subir archivo» sale aquí en cuanto se guarda, si la lista ya estaba a la vista.
     API.refrescar = () => (E.listo ? cargar() : null);
