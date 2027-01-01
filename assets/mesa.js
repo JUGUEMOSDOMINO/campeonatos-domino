@@ -136,7 +136,8 @@
 
   // GitHub contesta 403 también cuando se pasa su límite de peticiones: se sabe por sus cabeceras o por su mensaje
   async function porLimite(r) {
-    if (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')) return true;
+    const cabecera = (n) => (r.headers ? r.headers.get(n) : null);
+    if (cabecera('x-ratelimit-remaining') === '0' || cabecera('retry-after')) return true;
     try { return /rate limit/i.test((await r.json()).message || ''); } catch (e) { return false; }
   }
   function bytesDe(b64) { const bin = atob(b64.replace(/\s/g, '')); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
