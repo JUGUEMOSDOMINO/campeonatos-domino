@@ -7,7 +7,10 @@
    entregables/del_arbitro/<archivo> y entregables/DESCARGAS.md; no se borra nada. Además, y solo con las funciones guardarNombres y anotarNombresEnDescargas, el archivo de nombres de los
    jugadores (entregables/del_arbitro/ranking-fvd/nombres_jugadores.json, ruta exacta): solo en programas-domino, solo en main, con el sha de lo que se leyó (si otra mesa guardó mientras tanto,
    se relee, se vuelven a aplicar las mismas operaciones y se reintenta una vez; si vuelve a chocar, se avisa), nunca a campeonatos-domino ni a borradores, ni entero ni a trozos ni dentro de un JSON
-   de campeonato, y «Subir archivo» no puede sustituirlo. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
+   de campeonato, y «Subir archivo» no puede sustituirlo. Con las mismas cautelas, los datos del ranking de cada temporada (datos_ranking_AAAA-AA.json en esa carpeta, ruta exacta: guardarDatosRanking),
+   que nunca se crean aquí; publicarRankingDeDatos saca de ellos el ranking que va cifrado a la web. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
+   Lo que una publicación deja en la web va en un solo commit (unCommit) con la API de datos de git, solo en campeonatos-domino: leer main y su commit, crear un árbol sobre el de main (base_tree), el
+   commit y mover main sin forzar (gitPermitido); si main no deja moverlo así, se escribe archivo a archivo.
    Además, en la web (nunca en borradores), datos/<id>/envios.json: la clave K_env de los envíos de los jugadores de un campeonato del Súper Prestigio (abrirEnvios). Se crea una sola vez, SIN sha, y si ya existe se
    adopta; si existe y está dañado, se para sin tocarlo. Cambiar la contraseña la conserva (planRecifrar), eliminar el campeonato la borra y ocultarlo la deja donde está. mesa.js nunca devuelve K_env.
    Guarda además un segundo token, el del intermediario de resultados (tokenEnv): solo lo guarda y lo quita; mesa.js nunca se lo manda a nadie (lo usa assets/buzon.js, que habla con su Worker).
