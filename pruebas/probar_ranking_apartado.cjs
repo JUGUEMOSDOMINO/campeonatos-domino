@@ -74,6 +74,12 @@ function excel(datos, web) {
     assert(!/\b9\d{3}\b|\bada\b|\barco\b|\bzoe\b|\bzarco\b/i.test(fuera.replace(/tumesa\.clave":"[^"]*"/, '')), 'se ha colado un nombre o una licencia: ' + fuera.slice(0, 300));
     await x.ctx.close();
   }
+  // Sube un Excel por el único campo de la página («4. Subir archivo») y lo coge en «8. Ranking» para pasarlo al panel
+  const paraPasar = async (x, f) => {
+    await x.pg.setInputFiles('#archivo', f);
+    await x.pg.waitForSelector('#rk8-subido'); await quieto(x.pg);
+    await x.pg.click('#rk8-subido');
+  };
   // Un registro que ha terminado: bien o con «Reintentar»
   const terminado = async (pg) => { await pg.waitForFunction(() => /✔ (Ranking|Listo|Guardado|Publicado)/.test(document.querySelector('#rk8-registro').textContent) || !document.querySelector('#rk8-reintento').hidden, null, { timeout: 60000 }); await quieto(pg); };
 
@@ -81,7 +87,7 @@ function excel(datos, web) {
   for (const ancho of [1000, 320]) {
     const x = await escenario({ ancho });
     assert((await x.pg.textContent('#rk8-cab')).includes('todavía se lleva con el Excel'));
-    await x.pg.setInputFiles('#rk8-excel', excel(datosDePrueba()));
+    await paraPasar(x, excel(datosDePrueba()));
     await x.pg.waitForSelector('#rk8-pasar-boton'); await quieto(x.pg);
     assert((await x.pg.textContent('#rk8-pasar')).includes('coincide con el Excel'));
     await sinCortes(x.pg);
@@ -101,7 +107,7 @@ function excel(datos, web) {
   {
     const x = await escenario();
     const datos = datosDePrueba(), web = M.calcular(datos).doc; web.ranking[0].total += 10;
-    await x.pg.setInputFiles('#rk8-excel', excel(datos, web));
+    await paraPasar(x, excel(datos, web));
     await x.pg.waitForSelector('#rk8-no-coincide'); await quieto(x.pg);
     assert.strictEqual(await x.pg.locator('#rk8-pasar-boton').count(), 0);
     assert((await x.pg.textContent('#rk8-dif')).includes('total:'));
@@ -113,7 +119,7 @@ function excel(datos, web) {
     const x = await escenario();
     const datos = datosDePrueba(); datos.torneos[0].resultados[0].retirada = 9;      // fuera de las 7 partidas: ✖
     x.api.poner('prog', EXCEL, Buffer.from('otro Excel'));
-    await x.pg.setInputFiles('#rk8-excel', excel(datos));
+    await paraPasar(x, excel(datos));
     await x.pg.waitForSelector('#rk8-pasar-boton'); await quieto(x.pg);
     const t = await x.pg.textContent('#rk8-pasar');
     assert(/Retirada: escribe la partida/.test(t) && /La web no cambiará hasta corregirlos/.test(t), t);

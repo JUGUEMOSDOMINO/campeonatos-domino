@@ -11,7 +11,7 @@
       RK = window.Ranking, NM = window.Nombres, AR = window.Archivos, SO = window.RankingSombra, XLSX = window.XLSX;
     const $ = (s) => document.querySelector(s);
     // temporadas: las que tienen datos; datos: los de la última; web: lo publicado de su ranking (o null).
-    const S = { leido: false, temporadas: [], temporada: null, datos: null, nombres: null, sinNombres: '', web: null, indice: null, vista: null, jugador: null, torneo: null };
+    const S = { leido: false, temporadas: [], temporada: null, datos: null, nombres: null, sinNombres: '', web: null, indice: null, vista: null, jugador: null, torneo: null, subido: null };
     const salida = () => ({ pre: $('#rk8-registro'), acc: $('#rk8-reintento') });
     const limpiarSalida = () => { $('#rk8-registro').hidden = true; $('#rk8-reintento').hidden = true; poner($('#rk8-reintento')); };
     const nota = (t, mal) => el('p', { class: 'nota' + (mal ? ' caja' : '') }, t);
@@ -263,21 +263,18 @@
     }
 
     /* ---------- A. pasar el ranking al panel ---------- */
+    // En la página hay un solo campo para subir archivos («4. Subir archivo»): aquí se usa el guardado o el que se acaba de subir allí
     function pintarPasar() {
-      const campo = el('input', { type: 'file', id: 'rk8-excel', accept: '.xlsx' });
-      campo.addEventListener('change', () => {
-        const f = campo.files[0];
-        campo.value = '';
-        if (f) tarea('rk-excel', 'Leyendo el Excel…', async () => revisarPasar(new Uint8Array(await f.arrayBuffer())));
-      });
-      const guardado = boton('Usar el guardado en programas-domino', () => tarea('rk-excel', 'Leyendo el Excel…', async () => {
+      const leer = (hacer) => () => tarea('rk-excel', 'Leyendo el Excel…', hacer);
+      const guardado = boton('Usar el guardado en programas-domino', leer(async () => {
         const x = await M.rankingDelArbitro();
-        if (!x) { poner($('#rk8-pasar'), nota('En programas-domino no hay ningún Excel del ranking guardado. Elige el tuyo.', true)); return; }
-        await revisarPasar(x.bytes, x.nombre);
+        if (!x) { poner($('#rk8-pasar'), nota('En programas-domino no hay ningún Excel del ranking guardado. Súbelo en «4. Subir archivo».', true)); return; }
+        await revisarPasar(x.bytes, `Excel guardado en programas-domino: ${x.nombre}.`);
       }), true, 'rk8-guardado');
+      const subido = S.subido ? boton(`Usar el que has subido: ${S.subido.nombre}`, leer(() => revisarPasar(S.subido.bytes, `El que has subido: ${S.subido.nombre}.`)), false, 'rk8-subido') : null;
       poner($('#rk8-caja'), el('h3', { class: 'subtitulo' }, 'Pasar el ranking al panel'),
-        nota('Elige el Excel del ranking de la Mesa, guardado y con sus cuentas hechas. Se lee en este ordenador y no se publica nada.'),
-        el('label', { for: 'rk8-excel', class: 'etiqueta-campo' }, 'El Excel del ranking'), campo, acciones(guardado), el('div', { id: 'rk8-pasar', 'aria-live': 'polite' }));
+        nota('Se lee el Excel del ranking de la Mesa, guardado y con sus cuentas hechas. No se publica nada. Si no es el que está en programas-domino, súbelo primero en «4. Subir archivo».'),
+        acciones(subido, guardado), el('div', { id: 'rk8-pasar', 'aria-live': 'polite' }));
     }
     const LEER = { cellFormula: false, cellHTML: false, cellStyles: false, cellNF: false };
     // → { datos, web (documento de la hoja WEB), libro } o { error }
@@ -291,7 +288,7 @@
       if (!/^\d{4}-\d{2}$/.test(datos.temporada || '') || !M.ID_OK.test(datos.ajustes.web_id || '')) return { error: 'Al Excel le falta la temporada (como 2026-27) o el identificador del ranking, en la hoja INICIO.' };
       return { datos, web: RK.leer(ws).doc, libro };
     }
-    async function revisarPasar(bytes, nombreGuardado) {
+    async function revisarPasar(bytes, cual) {
       const caja = $('#rk8-pasar');
       limpiarSalida(); poner(caja);
       const x = leerExcel(bytes);
@@ -299,7 +296,7 @@
       const { datos } = x, { temporada } = datos;
       if (S.temporadas.includes(temporada)) { poner(caja, nota(`La temporada ${temporada} ya está en el panel. Para traer cambios desde un Excel, súbelo en «4. Subir archivo».`, true)); return; }
       const dif = C.comprobar(x.web, datos);
-      const cab = [nombreGuardado ? nota(`Excel guardado en programas-domino: ${nombreGuardado}.`) : null,
+      const cab = [cual ? nota(cual) : null,
         el('p', { class: 'nota' }, el('b', null, `Temporada ${temporada}: `), `${cuentas(datos)}.`)];
       if (dif.length) {
         poner(caja, cab, el('p', { class: 'nota caja', id: 'rk8-no-coincide' }, `No se puede pasar: el cálculo del panel no coincide con el Excel en ${plural(dif.length, 'sitio', 'sitios')}. Abre el Excel, guárdalo y vuelve a elegirlo. Si sigue igual, avisa a quien mantiene la web.`),
@@ -480,11 +477,14 @@
       return !!(cuando && ultimo && cuando < new Date(ultimo));
     };
     // Un Excel del ranking elegido en «4. Subir archivo». → la frase que se dice allí, o null si hay que seguir como siempre (el ranking no está en el panel)
-    async function excelSubido(bytes) {
-      const temporadas = await M.temporadasRanking();
-      if (!temporadas.length) return null;
-      const x = leerExcel(bytes);
+    async function excelSubido(bytes, nombre) {
+      const temporadas = await M.temporadasRanking(), x = leerExcel(bytes);
       if (x.error) return null;
+      if (!temporadas.length) {   // como siempre; y en «8. Ranking» queda a mano para pasarlo al panel
+        S.subido = { bytes, nombre };
+        if (S.leido && !S.datos) pintarPasar();
+        return null;
+      }
       const { temporada } = x.datos, ultima = temporadas[0];
       const actual = await M.leerDatosRanking(ultima);
       const mismoSitio = !!actual && actual.datos.ajustes.web_id === x.datos.ajustes.web_id;

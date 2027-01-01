@@ -597,7 +597,7 @@
     const decir = (t) => { poner($('#lectura'), el('p', { class: 'nota caja', id: 'ranking-en-panel' }, t)); return true; };
     if (!window.RankingApartado || !E.prog.ok) return false;
     try {
-      const t = await window.RankingApartado.excelSubido(bytes);
+      const t = await window.RankingApartado.excelSubido(bytes, E.orig.nombre);
       return t ? decir(t) : false;
     } catch (e) { return siCaduco(e) || decir(`No puedo comprobar si el ranking ya está en el panel: ${e.message} No he subido nada. Vuelve a elegir el Excel.`); }
   }
