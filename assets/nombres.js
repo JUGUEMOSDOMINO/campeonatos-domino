@@ -490,7 +490,7 @@
   }
 
   /* ---------- el ranking ---------- */
-  const licNum = (l) => { const m = /(\d{1,4})\s*$/.exec(String(l == null ? '' : l)); return m ? +m[1] : null; };
+  const licNum = (l) => { const m = /(\d{1,6})\s*$/.exec(String(l == null ? '' : l)); return m ? +m[1] : null; };
   // Las otras formas del nombre de un jugador: las distintas del nombre que sale en el ranking (el del Excel) y del nombre completo de su licencia en la Federación, cada una con los
   // campeonatos donde salió así, la más reciente primero. Cada forma se publica tal como se registró el jugador (con segundo apellido si lo puso: lo eligió él al inscribirse; excepción de Jeel,
   // solo para este campo dentro del JSON cifrado del ranking). Las que solo difieren en tildes, mayúsculas o espacios son una. Los «no federados» no están en `jugadores`: nunca entran.

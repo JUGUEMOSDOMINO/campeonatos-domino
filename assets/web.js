@@ -1283,7 +1283,7 @@ lista.after(bannerCal, btnLibro, libro);
     for (const o of sinColumna) {
       filas.push([`${o.x.nombre} (campeonato del índice sin columna cargada en el ranking)`, `${o.t.id} · sin columna cargada (${o.t.estado === 'terminado' ? 'terminado' : 'en juego'})`, entrada(o.t.id),
         !cod ? 'no · la ficha no trae código de persona' : !PJ ? 'no · no hay personas.json' : o.consta ? `sí · código${esAlias(Object.values(PJ.torneos[o.t.id]).flat()) ? ' (por alias)' : ''}${o.par && o.par.ret ? ' · retirada (datos del torneo)' : ''}` : o.hayEntrada ? 'no · su código no consta en ese campeonato' : 'no · personas.json no tiene entrada para ese campeonato',
-        '—', o.entra ? `enseña · consta por código y ninguna columna lo enseña (${o.extra === 'terminado' ? 'no puntúa para el ranking' : 'en juego, aún no puntúa'})` : o.consta ? 'oculta · hay una columna cargada del mismo tipo sin emparejar, que puede ser este campeonato' : 'oculta · la persona no consta']);
+        '—', o.entra ? `enseña · consta por código y ninguna columna lo enseña (${o.extra === 'terminado' ? sinColumnaTerminado(o.t.tipo).toLowerCase() : 'en juego, aún no puntúa'})` : o.consta ? 'oculta · hay una columna cargada del mismo tipo sin emparejar, que puede ser este campeonato' : 'oculta · la persona no consta']);
     }
     const cab = ['Torneo del ranking', 'Emparejado con (índice)', 'Entrada en personas.json', '¿Consta la persona?', 'Puntos', 'La ficha lo…'];
     return el('div', { id: 'diag-ficha', class: 'diag-ficha' }, el('h3', { class: 'sub' }, 'Diagnóstico de la ficha (solo lectura)'),
@@ -1291,6 +1291,9 @@ lista.after(bannerCal, btnLibro, libro);
       el('div', { class: 'tabla-caja', tabindex: '0', role: 'region', 'aria-label': 'Diagnóstico de la ficha' }, el('table', { class: 'tabla-diag' }, el('thead', null, el('tr', null, cab.map((c) => el('th', { scope: 'col' }, c)))),
         el('tbody', null, filas.map((r) => el('tr', null, r.map((c) => el('td', null, String(c)))))))));
   }
+
+  // Un campeonato terminado que ninguna columna del ranking enseña: los de equipos no puntúan; parejas y Súper Prestigio se suman después; de individual no se ha dicho si puntúa.
+  const sinColumnaTerminado = (tipo) => (tipo === 'equipos' ? 'No puntúa para el ranking' : tipo === 'individual' ? 'No está en el ranking' : 'Aún no está en el ranking');
 
   async function fichaJugador(f) {
     const a = RKE.a, t = a.torneo, caja = $('#ficha');
@@ -1342,13 +1345,13 @@ lista.after(bannerCal, btnLibro, libro);
             f.por_repartir ? el('span', null, etiquetaRepartir(f), ' ', `Su pareja ha recibido una plaza ${f.por_repartir === 'sp' ? 'del Súper Prestigio' : 'del Open'} que quedó suelta: todavía no han dicho si van.`) : null))),
       lineaOtrosNombres(f),
       el('h3', { class: 'sub' }, 'Puntos por torneo'),
-      torneosDondeSale.length ? el('ul', { class: 'puntos-ficha' }, torneosDondeSale.map(({ x, p, info, par, nota, extra }) => {
+      torneosDondeSale.length ? el('ul', { class: 'puntos-ficha' }, torneosDondeSale.map(({ x, p, info, par, nota, extra, t: campeonato }) => {
         const filaClasi = par && info.clasi.find((r) => r.id === par.id);                // a su fila de la clasificación si se la encuentra; si no, al torneo
         const params = filaClasi ? { t: info.id, ver: 'clasificacion', g: filaClasi.grupo === 'B' ? 'B' : '', p: par.id } : (info ? { t: info.id } : null);
         const nombreEl = params ? el('a', { href: url('torneo.html', params) }, x.nombre) : x.nombre;
         return el('li', null,
           el('span', null, nombreEl, nota ? el('span', { class: 'sub' }, nota) : null),
-          extra ? el('b', { class: 'sin-puntos' }, extra === 'terminado' ? 'No puntúa para el ranking' : 'En juego · aún no puntúa') : el('b', null, p == null ? '—' : p));
+          extra ? el('b', { class: 'sin-puntos' }, extra === 'terminado' ? sinColumnaTerminado(campeonato.tipo) : 'En juego · aún no puntúa') : el('b', null, p == null ? '—' : p));
       })) : el('p', { class: 'vacio' }, 'No aparece en ningún torneo de esta temporada.'),
       el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', onclick: () => { caja.hidden = true; poner(caja); document.dispatchEvent(new CustomEvent('ficha-cerrada')); } }, 'Cerrar la ficha')),
       new URLSearchParams(location.search).get('diag') === '1' ? tablaDiagnostico(a, f, cod, todos, sinColumna) : null);
