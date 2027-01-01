@@ -353,6 +353,29 @@ function excel(datos, web) {
     await limpio(x);
   }
 
+  console.log('F. Volver atrás');
+  for (const ancho of [1000, 320]) {
+    const x = await escenario({ datos: datosDePrueba(), ancho });
+    await vista(x.pg, 'torneos');
+    await x.pg.locator('#rk8-torneos button').last().click(); await x.pg.click('#rk8-t-quitar'); await guardar(x);
+    await x.pg.click('#rk8-menu button[data-vista=versiones]');
+    await x.pg.waitForSelector('#rk8-versiones button'); await quieto(x.pg);
+    assert.strictEqual(await x.pg.locator('#rk8-versiones button').count(), 1);
+    assert((await x.pg.textContent('#rk8-historial')).includes('Quitado un torneo'));
+    await x.pg.click('#rk8-versiones button');
+    await x.pg.waitForSelector('#rk8-recuperar');
+    assert(/2º Open/.test(await x.pg.textContent('#rk8-anade')));
+    await sinCortes(x.pg);
+    const antes = x.api.reqs.length;
+    await x.pg.click('#rk8-recuperar'); assert.deepStrictEqual(puts(x, antes), []);
+    await x.pg.click('#rk8-si'); await terminado(x.pg);
+    const d = datosDe(x.api);
+    assert.deepStrictEqual([d.torneos.length, d.historial.map((h) => h.que)], [2, ['Recuperada una versión anterior', 'Quitado un torneo']]);
+    assert.strictEqual(webDe(x).torneos.length, 2);
+    bien(`${ancho} px: ver las versiones guardadas, qué cambia al recuperar una y recuperarla con dos confirmaciones`);
+    await limpio(x);
+  }
+
   console.log(`\n${hechos} comprobaciones bien`);
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

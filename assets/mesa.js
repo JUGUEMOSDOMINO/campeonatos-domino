@@ -8,7 +8,8 @@
    jugadores (entregables/del_arbitro/ranking-fvd/nombres_jugadores.json, ruta exacta): solo en programas-domino, solo en main, con el sha de lo que se leyó (si otra mesa guardó mientras tanto,
    se relee, se vuelven a aplicar las mismas operaciones y se reintenta una vez; si vuelve a chocar, se avisa), nunca a campeonatos-domino ni a borradores, ni entero ni a trozos ni dentro de un JSON
    de campeonato, y «Subir archivo» no puede sustituirlo. Con las mismas cautelas, los datos del ranking de cada temporada (datos_ranking_AAAA-AA.json en esa carpeta, ruta exacta: guardarDatosRanking),
-   que nunca se crean aquí; publicarRankingDeDatos saca de ellos el ranking que va cifrado a la web. Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
+   que solo se crean una vez, al pasar el ranking al panel (crearDatosRanking, sin sha);
+   publicarRankingDeDatos saca de ellos el ranking que va cifrado a la web, y de ese archivo se pueden leer las versiones anteriores (versionesRanking). Única consulta GraphQL: las fechas de los commits de entregables/ (fechasEntregables).
    Lo que una publicación deja en la web va en un solo commit (unCommit) con la API de datos de git, solo en campeonatos-domino: leer main y su commit, crear un árbol sobre el de main (base_tree), el
    commit y mover main sin forzar (gitPermitido); si main no deja moverlo así, se escribe archivo a archivo. Mientras se juntan, un 404 se confirma en el árbol de esa main: si el archivo está,
    o no se puede saber, no se publica nada.
@@ -37,6 +38,8 @@
   // Las carpetas de categoría son las de Archivos.carpetaDe(CATEGORIAS_SUBIR) (assets/archivos.js); «mantenimiento» no está: no se sube ahí. probar_archivos.cjs vigila que coincidan.
   const PROG_ESCRIBIR = /^entregables\/(del_arbitro\/(programas-de-campeonato|ranking-fvd|rankings-publicados|torneos|manuales-y-guias|otros)\/(?!\.{1,2}$)[^/\\?#%]+|DESCARGAS\.md)$/;
   const ARBOL_OK = '/git/trees/main?recursive=1';
+  // Las versiones guardadas de los datos del ranking (para volver atrás): solo leer los commits de ese archivo.
+  const VERSIONES_OK = /^\/commits\?path=entregables\/del_arbitro\/ranking-fvd\/datos_ranking_\d{4}-\d{2}\.json&sha=main&per_page=10$/;
   // Los datos del ranking, uno por temporada: datos_ranking_AAAA-AA.json en esa carpeta de programas-domino.
   const RANKING_DIR = 'entregables/del_arbitro/ranking-fvd';
   const DATOS_RANKING = /^datos_ranking_(\d{4}-\d{2})\.json$/;
@@ -93,7 +96,7 @@
     const deGit = !!opciones && opciones.git === GIT;
     if (deGit && (clave !== 'web' || !gitPermitido(metodo, sufijo, opciones.body, permiso))) throw new ErrorGH(0, 'Operación no permitida: ' + metodo + ' ' + sufijo);
     if ((typeof sufijo !== 'string' && sufijo !== GRAFQL) || sufijo === '@graphql' || (sufijo === GRAFQL && (clave !== 'prog' || metodo !== 'POST' || !graphqlPermitido(opciones && opciones.body)))) throw new ErrorGH(0, 'Operación no permitida: GraphQL');
-    if (!deGit && sufijo && sufijo !== GRAFQL && !BLOB_OK.test(sufijo) && !(clave === 'prog' && sufijo === ARBOL_OK)) {
+    if (!deGit && sufijo && sufijo !== GRAFQL && !BLOB_OK.test(sufijo) && !(clave === 'prog' && sufijo === ARBOL_OK) && !(clave === 'prog' && metodo === 'GET' && VERSIONES_OK.test(sufijo))) {
       const ruta = sufijo.replace(/^\/contents\//, '');
       const limpia = quitarQuery(ruta);
       const decodificada = (() => { try { return decodeURIComponent(limpia); } catch (e) { return '%'; } })();
@@ -387,6 +390,17 @@
   const guardarExcelRanking = (temporada, bytes) => guardarCopia(excelDeTemporada(temporada), bytes, `Excel del ranking ${temporada}`);
   const anotarExcelRankingEnDescargas = (temporada, fecha) => anotarEnDescargas(`entregables/${excelDeTemporada(temporada)}`,
     `Excel del ranking ${temporada}: el de la Mesa, el que usa el panel. Lleva nombres y licencias: no lo subas a ninguna web pública.`, fecha);
+  // Las últimas versiones guardadas del archivo de datos: [{ sha, fecha }], la de ahora la primera
+  async function versionesRanking(temporada) {
+    const r = await llamar('prog', `/commits?path=${rutaDatosRanking(temporada)}&sha=${RAMA}&per_page=10`);
+    return (Array.isArray(r) ? r : []).filter((c) => c && /^[0-9a-f]{40}$/.test(c.sha || '')).map((c) => ({ sha: c.sha, fecha: (c.commit && c.commit.committer && c.commit.committer.date) || null }));
+  }
+  async function leerVersionRanking(temporada, sha) {
+    if (!/^[0-9a-f]{40}$/.test(sha || '')) throw new ErrorGH(0, 'Versión no válida.', 'prog');
+    let r = await llamar('prog', `/contents/${rutaDatosRanking(temporada)}?ref=${sha}`);
+    if (r && r.content === '' && r.encoding === 'none' && /^[0-9a-f]{40}$/.test(r.sha || '')) r = await llamar('prog', `/git/blobs/${r.sha}`);
+    return datosDeRanking(new TextDecoder().decode(bytesDe((r && r.content) || '')), temporada);
+  }
   /* Lee los datos, deja que `transformar` (datos → datos nuevos, o null) los cambie y los escribe con el sha de lo leído. Si otra mesa guardó entre medias, relee, vuelve a aplicar y lo intenta
      una vez más. No escribe si no cambia nada. → los datos que quedan guardados. */
   async function guardarDatosRanking(temporada, transformar) {
@@ -1027,7 +1041,7 @@
   const restosWeb = (indice) => restos('web', indice);
 
   const Mesa = { REPOS, AUTOR, ID_OK, RUTA_OK, MAX_PDF, token, tokenEnv, abrirEnvios, ErrorGH, llamar, graphqlPermitido, fechasEntregables, acceso, leer, listar, escribir, borrar, poner, quitar, archivosDe, leerTorneo, entradaDe,
-    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, crearDatosRanking, estadoExcelRanking, guardarExcelRanking, anotarExcelRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
+    rutaCopia, shaEntregable, planCopia, rankingExcel, rankingDeEntregables, rankingDelArbitro, RUTA_NOMBRES: NOMBRES_RUTA, leerNombres, guardarNombres, anotarNombresEnDescargas, rutaDatosRanking, temporadasRanking, leerDatosRanking, guardarDatosRanking, publicarRankingDeDatos, bloqueosDelRanking, anotarDatosRankingEnDescargas, crearDatosRanking, versionesRanking, leerVersionRanking, estadoExcelRanking, guardarExcelRanking, anotarExcelRankingEnDescargas, actualizarPersonas, pasoPersonas, pasoPersonasLote, reescribir, planCambiarNombres, calcularPersonas, participantesDe, RUTA_PERSONAS: PERSONAS, planPublicarBorrador, planOcultar, planEliminar, planEditar, validarEdicion, ejecutar, unCommit, gitPermitido, restos, restosWeb, ahora,
     estadoClave, abrirClave, olvidarClave, planRecifrar, planCifrarPublicado, empezarCambio, planNormativa, planQuitarNormativa, planExtra, get pendiente() { return CL.pendiente; }, get claveAbierta() { return !!CL.clave; }, get claveJson() { return CL.cj; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mesa; else raiz.Mesa = Mesa;
 })(typeof window !== 'undefined' ? window : globalThis);

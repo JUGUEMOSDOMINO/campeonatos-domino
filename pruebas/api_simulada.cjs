@@ -45,6 +45,7 @@ async function instalar(ctx, opciones = {}) {
     fallarGraphql: null,   // estado HTTP para que la consulta de fechas falle, o 'errores' para un 200 con errors
     fechas: new Map(),     // ruta de prog -> fecha ISO del «último commit»; sin ella, una fija y creciente (2026-11-01T10:00:00Z + n segundos)
     ponerFecha(ruta, iso) { this.fechas.set(ruta, iso); },
+    versiones: new Map(),  // ruta de prog -> [{ commit, texto, fecha }], de la más antigua a la de ahora (solo los datos del ranking)
     fallar: null, // (metodo, clave, ruta) => estado HTTP o null
     n: 0,
     contrasenas: [CONTRASENA_WEB], claves: [WEB.clave], // las que la prueba conoce; la última es la de ahora
@@ -61,6 +62,7 @@ async function instalar(ctx, opciones = {}) {
     poner(clave, ruta, texto) {
       const sha = crypto.createHash('sha1').update(String(++this.n)).digest('hex');
       const plano = clave === 'web' && ruta !== 'datos/clave.json' ? this.descifrar(texto) : null;
+      if (clave === 'prog' && /datos_ranking_/.test(ruta)) this.versiones.set(ruta, [...(this.versiones.get(ruta) || []), { commit: sha, texto, fecha: new Date().toISOString() }]);
       this.repos[clave].set(ruta, { sha, texto, plano, fecha: new Date(Date.UTC(2026, 10, 1, 10, 0, this.n)).toISOString().replace('.000Z', 'Z') });
     },
     ponerCifrado(ruta, datos) { this.poner('web', ruta, K.sobreTexto(this.clave(), datos) + '\n'); },
@@ -106,6 +108,11 @@ async function instalar(ctx, opciones = {}) {
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { repository: { ref: { target: t } } } }) });
     }
+    // Las versiones de un archivo de programas-domino: /commits?path=… (la de ahora la primera); cada una se lee con ?ref=<sha>
+    if (/^\/repos\/JUGUEMOSDOMINO\/programas-domino\/commits$/.test(u.pathname) && api.acceso.prog) {
+      const v = (api.versiones.get(u.searchParams.get('path')) || []).slice().reverse();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v.map((x) => ({ sha: x.commit, commit: { committer: { date: x.fecha } } }))) });
+    }
     const m = /^\/repos\/JUGUEMOSDOMINO\/([^/]+)(?:\/contents\/(.*)|\/git\/blobs\/([0-9a-f]{40})|\/git\/trees\/(main))?$/.exec(u.pathname);
     const clave = m && NOMBRES[m[1]];
     if (!clave || !api.acceso[clave]) return route.fulfill({ status: 404, body: '{"message":"Not Found"}' });
@@ -116,6 +123,8 @@ async function instalar(ctx, opciones = {}) {
     if (m[4]) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ truncated: false, tree: [...api.repos[clave]].map(([r, f]) => ({ path: r, type: 'blob', sha: f.sha, size: buf(f.texto).length })) }) });
     if (!m[2]) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: m[1], permissions: { push: !api.soloLectura[clave] } }) });
     const ruta = decodeURIComponent(m[2]);
+    const pedida = clave === 'prog' && metodo === 'GET' && (api.versiones.get(ruta) || []).find((x) => x.commit === u.searchParams.get('ref'));
+    if (pedida) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ type: 'file', path: ruta, sha: pedida.commit, content: enc(pedida.texto) }) });
     const forzado = api.fallar && api.fallar(metodo, clave, ruta);
     if (forzado) return route.fulfill({ status: forzado, body: '{"message":"error simulado"}' });
     const repo = api.repos[clave];

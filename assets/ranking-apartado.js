@@ -66,7 +66,7 @@
     const bloqueos = (datos) => M.bloqueosDelRanking(datos, documento(datos), S.indice);
     const cuentas = (datos) => `${plural(datos.jugadores.length, 'jugador', 'jugadores')}, ${plural(datos.licencias.length, 'licencia', 'licencias')} y ${plural(datos.torneos.length, 'torneo', 'torneos')}`;
 
-    const VISTAS = [['jugadores', 'Jugadores y licencias', () => vistaJugadores()], ['enero', 'Lista de enero', () => vistaEnero()], ['torneos', 'Torneos', () => vistaTorneos()], ['excel', 'Descargar el Excel', () => vistaDescargar()]];
+    const VISTAS = [['jugadores', 'Jugadores y licencias', () => vistaJugadores()], ['enero', 'Lista de enero', () => vistaEnero()], ['torneos', 'Torneos', () => vistaTorneos()], ['excel', 'Descargar el Excel', () => vistaDescargar()], ['versiones', 'Versiones anteriores', () => vistaVersiones()]];
     function abrirVista(id) {
       S.vista = id; limpiarSalida();
       for (const x of $('#rk8-menu').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.vista === id));
@@ -524,6 +524,49 @@
         acciones(traer, boton('No traer nada', () => poner(caja), true)), el('div', { id: 'rk8-confirmar' }));
     }
     window.RankingApartado = { excelSubido };
+
+    /* ---------- F. volver atrás y el historial ---------- */
+    function vistaVersiones() {
+      const caja = $('#rk8-caja'), nombre = (codigo) => { const j = S.datos.jugadores.find((x) => x.codigo === codigo); return j ? `${j.nombre} ${j.apellido1}` : codigo; };
+      const lineaDe = ([codigo, pa, ta, pd, td]) => (pa === null ? `${nombre(codigo)}: entra ${pd}.º con ${td} puntos.` : pd === null ? `${nombre(codigo)}: sale del ranking.` : `${nombre(codigo)}: del ${pa}.º (${ta}) al ${pd}.º (${td}).`);
+      const historial = S.datos.historial || [];
+      poner(caja, el('h3', { class: 'subtitulo' }, 'Versiones anteriores'),
+        nota('Se guardan los datos cada vez que cambian. Elige una para ver en qué se distingue de la de ahora.'),
+        el('div', { id: 'rk8-versiones', 'aria-live': 'polite' }, el('p', { class: 'nota' }, 'Buscando las versiones…')),
+        el('div', { id: 'rk8-version' }),
+        historial.length ? [el('h4', null, 'Historial'), el('ul', { class: 'vals', id: 'rk8-historial' }, historial.map((h) => el('li', null, `${instante(h.fecha)} · ${h.que}`,
+          h.cambios.length ? el('details', null, el('summary', null, `Cambian ${plural(h.cambios.length, 'jugador', 'jugadores')}`), el('ul', null, h.cambios.map((c) => el('li', null, lineaDe(c))))) : null)))] : null);
+      tarea('rk-versiones', 'Buscando las versiones…', listarVersiones);
+    }
+    // Lo que se hizo, según el historial: el apunte de la misma hora que el guardado
+    const queSeHizo = (fecha) => { const h = (S.datos.historial || []).find((x) => Math.abs(new Date(x.fecha) - new Date(fecha)) < 120000); return h ? h.que : null; };
+    async function listarVersiones() {
+      const temporada = S.temporada, v = (await M.versionesRanking(temporada)).slice(1), caja = $('#rk8-versiones');
+      if (!caja) return;
+      poner(caja, v.length ? el('ul', { class: 'vals' }, v.map((x) => el('li', null, el('button', { type: 'button', class: 'boton sec rk8-ancho',
+        onclick: () => tarea('rk-version', 'Leyendo esa versión…', () => verVersion(temporada, x)) }, [x.fecha ? instante(x.fecha) : 'Sin fecha', queSeHizo(x.fecha)].filter(Boolean).join(' · ')))))
+        : nota('Todavía no hay versiones anteriores.'));
+    }
+    async function verVersion(temporada, x) {
+      const antigua = await M.leerVersionRanking(temporada, x.sha), caja = $('#rk8-version');
+      const recuperar = (d) => ({ ...C.copia(antigua), historial: d.historial });
+      const vista = S.datos, nuevo = recuperar(vista);
+      const dif = C.diferencias(vista, nuevo);
+      if (dif.nada) { poner(caja, nota('Esa versión tiene lo mismo que la de ahora.')); return; }
+      const cambios = C.cambiosEntre(vista, nuevo), mal = bloqueos(nuevo), publica = !mal.length;
+      const boton1 = boton('Recuperar esta versión', () => {
+        boton1.disabled = true;
+        poner($('#rk8-confirmar'), el('div', { class: 'aviso-accion' }, el('p', null, el('b', null, `¿Volver a como estaba el ${x.fecha ? instante(x.fecha) : ''}? Lo de «SE PIERDE» desaparece.`))),
+          acciones(boton('Sí, recuperarla', () => { poner(caja); guardar(vista, nuevo, 'Recuperada una versión anterior', recuperar, publica); }, false, 'rk8-si'),
+            boton('No', () => { boton1.disabled = false; poner($('#rk8-confirmar')); }, true)));
+      }, false, 'rk8-recuperar');
+      poner(caja, el('div', { class: 'aviso-accion', id: 'rk8-como-queda' }, el('p', null, el('b', null, `Al recuperar la del ${x.fecha ? instante(x.fecha) : 'día sin fecha'}:`)),
+        verDiferencias(dif), el('h4', null, 'Cómo queda el ranking'),
+        cambios.length ? listaLarga(cambios.map(fraseCambio), 'avisa', 'rk8-cambios') : el('p', null, 'Nadie cambia de puesto, puntos ni licencia.'),
+        mal.length ? nota('Se guarda, pero la web no cambiará hasta corregir sus errores (✖).', true) : null),
+        acciones(boton1, boton('Cancelar', () => poner(caja), true)), el('div', { id: 'rk8-confirmar' }));
+      caja.scrollIntoView({ block: 'nearest' });
+    }
 
     $('#plegar-ranking').addEventListener('toggle', () => { if ($('#plegar-ranking').open && !S.leido) cargar(); });
   });
