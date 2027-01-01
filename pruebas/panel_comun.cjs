@@ -32,7 +32,7 @@ const selloDe = async (p) => C.sello(await C.claveSellos(new Uint8Array(kEnv)), 
 
 /* marca: la que solo ponen las pruebas (window.__panelDePrueba) para que, con ?d=datos/_prueba, el panel hable con el Worker simulado; sin ella no crea el cliente (B7). sufijo: más dirección. alIniciar: código que corre antes que la página.
    enMarco: abre envios.html dentro de otra página (B8). */
-async function abrir(b, { w = W.crear(), actual = actualChico(), pers = personasChico(), envios = { version: 1, k_env: kEnv.toString('base64url') }, token = TOKEN, ancho = 1000, alto = 900, ctxOp = {}, jornadas = {}, marca = true, sufijo = '', alIniciar = null, enMarco = false } = {}) {
+async function abrir(b, { w = W.crear(), actual = actualChico(), pers = personasChico(), envios = { version: 1, k_env: kEnv.toString('base64url') }, token = TOKEN, ancho = 1000, alto = 900, ctxOp = {}, jornadas = {}, marca = true, sufijo = '', alIniciar = null, enMarco = false, ind = indice() } = {}) {
   const ctx = await b.newContext({ viewport: { width: ancho, height: alto }, acceptDownloads: true, ...ctxOp });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin }).catch(() => {});
   await K.recordarPrueba(ctx);
@@ -46,7 +46,7 @@ async function abrir(b, { w = W.crear(), actual = actualChico(), pers = personas
   pg.on('request', (q) => { const u = new URL(q.url()); if (!['data:', 'blob:'].includes(u.protocol) && u.origin !== new URL(base).origin && u.origin !== SERVIDOR) r.externas.push(q.url()); });
   await pg.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); window.__impreso = 0; window.print = () => { window.__impreso++; }; });
   const cif = (o) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(K.cifrar(K.clavePrueba(), JSON.stringify(o))) });
-  await pg.route('**/datos/_prueba/indice.json*', (rt) => rt.fulfill(cif(indice())));
+  await pg.route('**/datos/_prueba/indice.json*', (rt) => rt.fulfill(cif(ind)));
   await pg.route(`**/datos/_prueba/${T}/actual.json*`, (rt) => rt.fulfill(cif(actual)));
   await pg.route('**/datos/_prueba/personas.json*', (rt) => (pers ? rt.fulfill(cif(pers)) : rt.fulfill({ status: 404, body: 'no' })));
   await pg.route(`**/datos/_prueba/${T}/envios.json*`, (rt) => (envios ? rt.fulfill(cif(envios)) : rt.fulfill({ status: 404, body: 'no' })));

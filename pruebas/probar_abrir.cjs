@@ -20,7 +20,7 @@ const RUTA = 'datos/sp-ejemplo/envios.json';
 
   assert.deepStrictEqual(await pg.$$eval('section.paso h2', (l) => l.map((x) => x.textContent).slice(-1)), ['7. Envíos de los jugadores'], 'es el paso 7');
   await pg.waitForSelector('#envios-campeonato option[value="sp-ejemplo"]', { state: 'attached' });
-  assert.deepStrictEqual(await pg.$$eval('#envios-campeonato option', (o) => o.map((x) => x.value).filter(Boolean)).then((l) => l.sort()), ['sp-ejemplo', 'sp-ejemplo-anterior', 'parejas-ejemplo-2026-11-14'].filter((x) => api.json('web', 'datos/indice.json').torneos.some((y) => y.id === x)).sort(), 'los sp y las parejas en juego');
+  assert.deepStrictEqual(await pg.$$eval('#envios-campeonato option', (o) => o.map((x) => x.value).filter(Boolean)).then((l) => l.sort()), ['sp-ejemplo', 'sp-ejemplo-anterior', 'parejas-ejemplo-2026-11-14'].filter((x) => api.json('web', 'datos/indice.json').torneos.some((y) => y.id === x && y.estado !== 'terminado')).sort(), 'los sp y las parejas en juego, sin los terminados');
   assert.strictEqual(await pg.locator('#envios-enlace[href="envios.html"]').count(), 1, 'enlace a envios.html');
   bien('paso 7: solo se pueden elegir campeonatos de tipo sp y enlaza a envios.html');
 
@@ -55,6 +55,21 @@ const RUTA = 'datos/sp-ejemplo/envios.json';
   await pg.click('#envios-abrir', { force: true, timeout: 1500 }).catch(() => {});
   assert.strictEqual(api.repos.web.get(RUTA).texto, raro, 'un envios.json dañado no se sobrescribe');
   bien('si envios.json está dañado, el botón sigue apagado: no lo sobrescribe');
+
+  // los terminados no salen, y aquí no hay casilla
+  const fin = (id, tipo) => ({ id, nombre: id.toUpperCase(), tipo, estado: 'terminado', n_jornadas: 7, jornada_actual: 7 });
+  const indice = async (torneos) => {
+    api.ponerCifrado('datos/indice.json', JSON.stringify({ version: '1.0', publicado: '2026-01-01T00:00:00Z', torneos }) + '\n');
+    await pg.reload(); await pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await pg.waitForFunction(() => !document.body.dataset.espera, null, { timeout: 60000 });
+  };
+  const terminados = [fin('sp-fin', 'sp'), fin('parejas-fin', 'parejas'), fin('equipos-fin', 'equipos')];
+  await indice([{ ...fin('sp-vivo', 'sp'), estado: 'en_juego' }, ...terminados]);
+  await pg.waitForSelector('#envios-campeonato', { state: 'attached' });
+  assert.deepStrictEqual(await pg.$$eval('#envios-campeonato option', (o) => o.map((x) => x.value).filter(Boolean)), ['sp-vivo']);
+  await indice(terminados);
+  await pg.waitForFunction(() => /sin terminar/.test(document.querySelector('#envios-caja').textContent));
+  assert.strictEqual(await pg.locator('#envios-campeonato, #envios-caja input').count(), 0);
+  bien('los terminados no salen; con solo terminados lo dice');
   assert.deepStrictEqual(malos, []);
   await b.close(); console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 8).join('\n')); process.exit(1); });
