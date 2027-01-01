@@ -80,8 +80,9 @@ document.addEventListener('DOMContentLoaded', () => {
         turnStartTime: 0,
         botTimeout: null,
         memory: null,
-        isMuted: localStorage.getItem(STORAGE_MUTE_KEY) === 'true'
+        isMuted: false
     };
+    try { state.isMuted = localStorage.getItem(STORAGE_MUTE_KEY) === 'true'; } catch (e) {}
 
     const dom = {
         loginModal: document.getElementById('login-modal'),
@@ -123,6 +124,8 @@ document.addEventListener('DOMContentLoaded', () => {
         valLeft: document.getElementById('val-left'),
         valRight: document.getElementById('val-right'),
         btnPass: document.getElementById('btn-pass'),
+        aviso: document.getElementById('aviso-mesa'),
+        mesaTexto: document.getElementById('mesa-texto'),
 
         nameLabels: Array.of(
             null,
@@ -384,13 +387,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!dom.btnToggleSound) return;
         dom.btnToggleSound.textContent = state.isMuted ? '🔇' : '🔊';
         dom.btnToggleSound.title = state.isMuted ? 'Sonido silenciado (clic para activar)' : 'Sonido activado (clic para silenciar)';
+        dom.btnToggleSound.setAttribute('aria-label', state.isMuted ? 'Activar el sonido' : 'Silenciar el sonido');
     }
 
     if (dom.btnToggleSound) {
         updateSoundButtonUI();
         dom.btnToggleSound.addEventListener('click', () => {
             state.isMuted = !state.isMuted;
-            localStorage.setItem(STORAGE_MUTE_KEY, String(state.isMuted));
+            try { localStorage.setItem(STORAGE_MUTE_KEY, String(state.isMuted)); } catch (e) {}
             updateSoundButtonUI();
             if (!state.isMuted) {
                 getAudioCtx();
@@ -525,8 +529,43 @@ document.addEventListener('DOMContentLoaded', () => {
         return half;
     }
 
-    function createTileElement(val1, val2, isHorizontal) {
-        const tileEl = document.createElement('div');
+    // Cómo lee una ficha un lector de pantalla
+    function nombreFicha(a, b) {
+        return a === b ? `Doble ${a}` : `Ficha ${a} y ${b}`;
+    }
+
+    // Aviso hablado de lo que pasa en la mesa: lo mismo que el historial, con las fichas dichas por sus números
+    function avisar(msg) {
+        const linea = document.createElement('div');
+        linea.textContent = formatSpeechText(msg).replace(/(\d)\|(\d)/g, (_, a, b) => (a === b ? `doble ${a}` : `${a} y ${b}`));
+        dom.aviso.appendChild(linea);
+        while (dom.aviso.children.length > 8) dom.aviso.firstElementChild.remove();
+    }
+
+    // Texto de un botón que empieza por un dibujo (▶, 🔄): el lector solo dice las palabras
+    function rotular(boton, texto) {
+        boton.textContent = texto;
+        boton.setAttribute('aria-label', texto.replace(/^[^\p{L}]+/u, ''));
+    }
+
+    // ¿El foco está en tu zona (mano, «PASO») o eligiendo lado? Entonces hay que conservarlo al redibujar
+    function focoEnMiZona() {
+        const a = document.activeElement;
+        return !!a && (!!a.closest('.bottom-zone') || dom.sideSelector.contains(a));
+    }
+
+    // Lleva el foco a la mano: a la misma posición, y en tu turno a una ficha que case
+    function enfocarMano(posicion = -1) {
+        const mano = dom.handContainers.at(0);
+        const fichas = Array.from(mano.children);
+        const libres = fichas.filter((f) => f.getAttribute('aria-disabled') !== 'true');
+        let destino = posicion >= 0 ? fichas.at(Math.min(posicion, fichas.length - 1)) : null;
+        if (libres.length && !libres.includes(destino)) destino = libres.at(0);
+        (destino || mano).focus();
+    }
+
+    function createTileElement(val1, val2, isHorizontal, etiqueta = 'div') {
+        const tileEl = document.createElement(etiqueta);
         tileEl.className = 'domino-tile' + (isHorizontal ? ' horizontal' : '');
 
         const half1 = createHalfElement(val1, isHorizontal);
@@ -543,6 +582,9 @@ document.addEventListener('DOMContentLoaded', () => {
       // === INICIO RENDERBOARD - PARTE A (CONFIGURACIÓN Y BRAZO DERECHO) ===
     function renderBoard() {
         dom.carroContainer.innerHTML = '';
+        dom.mesaTexto.textContent = state.board.length
+            ? `En la mesa: ${state.board.map((t) => nombreFicha(t.left, t.right)).join(', ')}. Extremos: ${state.leftEnd} y ${state.rightEnd}.`
+            : '';
         if (state.board.length === 0) return;
 
         let centerIdx = state.board.findIndex(t => t.isCenter);
@@ -787,13 +829,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderHands() {
         const userContainer = dom.handContainers.at(0);
+        const conFoco = focoEnMiZona();
+        const posicion = Array.prototype.indexOf.call(userContainer.children, document.activeElement);
         userContainer.innerHTML = '';
         const isUserTurn = state.gameActive && state.currentTurn === 0;
         const userHand = state.hands.at(0);
 
         userHand.forEach((tile, idx) => {
-            const tileEl = createTileElement(tile.a, tile.b, false);
+            const tileEl = createTileElement(tile.a, tile.b, false, 'button');
             const playable = isUserTurn && canPlayTile(tile);
+            tileEl.type = 'button';
+            tileEl.setAttribute('aria-label', nombreFicha(tile.a, tile.b) + (isUserTurn ? (playable ? ', se puede jugar' : ', no casa') : ''));
+            if (!playable) tileEl.setAttribute('aria-disabled', 'true');
 
             if (playable) {
                 tileEl.classList.add('playable');
@@ -804,6 +851,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             userContainer.appendChild(tileEl);
         });
+        if (conFoco) enfocarMano(posicion);
         for (let p = 1; p <= 3; p++) {
             const botContainer = dom.handContainers.at(p);
             botContainer.innerHTML = '';
@@ -811,11 +859,24 @@ document.addEventListener('DOMContentLoaded', () => {
             const count = botHand.length;
             dom.countLabels.at(p).textContent = count;
 
+            // Las manos tapadas no se leen; destapadas al acabar la mano, sí
+            if (state.revealHands) {
+                botContainer.removeAttribute('aria-hidden');
+                botContainer.setAttribute('role', 'group');
+                botContainer.setAttribute('aria-label', `Fichas de ${PLAYER_NAMES.at(p)}`);
+            } else {
+                botContainer.setAttribute('aria-hidden', 'true');
+                botContainer.removeAttribute('role');
+                botContainer.removeAttribute('aria-label');
+            }
+
             if (state.revealHands) {
                 const isSideBot = (p === 1 || p === 3);
                 botHand.forEach(tile => {
                     const revealedTile = createTileElement(tile.a, tile.b, isSideBot);
                     revealedTile.classList.add('revealed-tile');
+                    revealedTile.setAttribute('role', 'img');
+                    revealedTile.setAttribute('aria-label', nombreFicha(tile.a, tile.b));
                     botContainer.appendChild(revealedTile);
                 });
             } else {
@@ -841,6 +902,7 @@ document.addEventListener('DOMContentLoaded', () => {
         line.textContent = msg;
         dom.gameLog.appendChild(line);
         dom.gameLog.scrollTop = dom.gameLog.scrollHeight;
+        avisar(msg);
     }
 
     function showThought(playerIdx, text, durationMs = 0) {
@@ -924,12 +986,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const stage = document.createElement('div');
             stage.className = 'shuffle-stage';
+            // Con «reducir movimiento» las fichas no vuelan; la espera del barajado es la misma
+            const quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
             const isMobile = window.innerWidth <= 900;
-            const spreadX = isMobile ? 82 : 155;
-            const spreadY = isMobile ? 60 : 95;
-
             const rect = dom.carroContainer.getBoundingClientRect();
+            // Las fichas se revuelven dentro del hueco del tablero, también en pantallas estrechas o tumbadas
+            const radio = isMobile ? 24 : 36;   // media diagonal de una ficha del barajado
+            const spreadX = Math.min(isMobile ? 82 : 155, Math.max(0, (rect.width / 2 - radio) / 1.2));
+            const spreadY = Math.min(isMobile ? 60 : 95, Math.max(0, (rect.height / 2 - radio) / 1.2));
             const reachX = Math.max(130, (rect.width || 300) * 0.52);
             const reachY = Math.max(130, (rect.height || 300) * 0.52);
 
@@ -986,7 +1051,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const launchOffset = 0.84 + (idx % 7) * 0.005;
 
-                if (typeof t.animate === 'function') {
+                if (!quieto && typeof t.animate === 'function') {
                     t.animate([
                         { transform: 'translate(0px, 0px) rotate(0deg)', opacity: 0.95 },
                         { transform: `translate(${x1.toFixed(1)}px, ${y1.toFixed(1)}px) rotate(${rot1.toFixed(0)}deg)`, opacity: 1, offset: 0.22 },
@@ -1037,6 +1102,8 @@ document.addEventListener('DOMContentLoaded', () => {
         state.revealHands = false;
         state.memory = window.DominoAI ? window.DominoAI.createEmptyMemory() : null;
 
+        dom.mesaTexto.textContent = '';
+        if (focoEnMiZona()) dom.handContainers.at(0).focus();
         for (let p = 0; p < 4; p++) {
             if (dom.handContainers.at(p)) dom.handContainers.at(p).innerHTML = '';
             if (p > 0 && dom.countLabels.at(p)) dom.countLabels.at(p).textContent = '0';
@@ -1145,7 +1212,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (p === 0) {
             if (playableIndices.length === 0) {
+                const conFoco = focoEnMiZona();
                 dom.btnPass.classList.remove('hidden');
+                if (conFoco) dom.btnPass.focus();
                 showThought(0, 'Pasando...', 0);
                 setLog('No llevas fichas que casen...');
                 state.botTimeout = setTimeout(() => {
@@ -1272,7 +1341,10 @@ document.addEventListener('DOMContentLoaded', () => {
             dom.btnPlayRight.innerHTML = isVerticalStart
                 ? `⬇ Der (<span id="val-right">${state.rightEnd}</span>)`
                 : `Der (<span id="val-right">${state.rightEnd}</span>) ➡`;
+            dom.btnPlayLeft.setAttribute('aria-label', `Izq, extremo ${state.leftEnd}${isVerticalStart ? ', arriba' : ''}`);
+            dom.btnPlayRight.setAttribute('aria-label', `Der, extremo ${state.rightEnd}${isVerticalStart ? ', abajo' : ''}`);
             dom.sideSelector.classList.remove('hidden');
+            dom.btnPlayLeft.focus();
         } else {
             playTile(0, tileIndex, sides.at(0));
         }
@@ -1280,6 +1352,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // === FIN SELECTOR DE EXTREMO ===
  
     function hideSideSelector() {
+        // Si el foco estaba eligiendo lado, vuelve a la ficha
+        if (dom.sideSelector.contains(document.activeElement)) enfocarMano(state.pendingTileIndex ?? -1);
         dom.sideSelector.classList.add('hidden');
         state.pendingTileIndex = null;
     }
@@ -1473,7 +1547,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="scoresheet-col left">Nosotros</div>
                     <div class="scoresheet-col right">Ellos</div>
                 </div>
-                <div class="scoresheet-body">
+                <div class="scoresheet-body" tabindex="0" role="region" aria-label="Manos anotadas">
                     ${rowsHtml}
                 </div>
                 <div class="scoresheet-footer-note">${footerMessage}</div>
@@ -1583,16 +1657,18 @@ document.addEventListener('DOMContentLoaded', () => {
             dom.summaryTitle.textContent = weWonMatch
                 ? '🏆 ¡VICTORIA EN LA PARTIDA!'
                 : 'Fin de la Partida';
-            dom.btnNextHand.textContent = '🔄 Jugar Nueva Partida';
+            rotular(dom.btnNextHand, '🔄 Jugar Nueva Partida');
             if (dom.btnExitToMenu) dom.btnExitToMenu.classList.remove('hidden');
         } else {
             dom.summaryTitle.textContent = title;
-            dom.btnNextHand.textContent = '▶ Jugar Siguiente Mano';
+            rotular(dom.btnNextHand, '▶ Jugar Siguiente Mano');
             if (dom.btnExitToMenu) dom.btnExitToMenu.classList.add('hidden');
         }
 
         dom.summaryDetail.innerHTML = summaryHtml;
         dom.summaryScores.textContent = `Marcador: Nosotros ${state.scores.us} — Rivales ${state.scores.them} (Meta: ${TARGET_SCORE})`;
+        if (matchFinished) avisar(dom.summaryTitle.textContent);
+        avisar(dom.summaryScores.textContent);
 
         clearAllThoughts();
         state.revealHands = true;
@@ -1608,7 +1684,10 @@ document.addEventListener('DOMContentLoaded', () => {
     function getRanking() {
         try {
             const raw = localStorage.getItem(STORAGE_RANKING_KEY);
-            if (raw) return JSON.parse(raw);
+            const lista = raw ? JSON.parse(raw) : null;
+            if (Array.isArray(lista)) {
+                return lista.filter((r) => r && typeof r.name === 'string' && Number.isFinite(r.wins) && Number.isFinite(r.points));
+            }
         } catch (e) {
             console.error('Error leyendo ranking:', e);
         }
@@ -1692,6 +1771,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (dom.targetSelector) {
             dom.targetSelector.querySelectorAll('.target-opt').forEach(btn => {
                 btn.classList.toggle('active', Number(btn.dataset.target) === TARGET_SCORE);
+                btn.setAttribute('aria-pressed', String(Number(btn.dataset.target) === TARGET_SCORE));
             });
         }
     }
@@ -1700,8 +1780,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const savedAlias = localStorage.getItem('domino_player_alias');
         const savedClub = localStorage.getItem('domino_player_club');
         const savedTarget = localStorage.getItem('domino_target_score');
-        if (savedAlias) dom.playerAlias.value = savedAlias;
-        if (savedClub) dom.playerClub.value = savedClub;
+        if (savedAlias) dom.playerAlias.value = savedAlias.slice(0, dom.playerAlias.maxLength);
+        if (savedClub) dom.playerClub.value = savedClub.slice(0, dom.playerClub.maxLength);
         if (savedTarget) setSelectedTargetScore(savedTarget);
     } catch (e) {}
 
@@ -1838,12 +1918,77 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     window.addEventListener('pagehide', saveMatchState);
 
+    // === VENTANAS: cogen el foco, dejan inerte lo de detrás, se cierran con Escape y devuelven el foco ===
+    const VENTANAS = Array.from(document.querySelectorAll('.modal'));
+    const FONDO = [document.querySelector('.top-bar'), document.querySelector('.table-container')];
+    const quienAbrio = new Map();
+    let ventanaArriba = dom.loginModal;
+
+    function atenderVentanas() {
+        const abiertas = VENTANAS.filter((v) => !v.classList.contains('hidden'));
+        const arriba = abiertas.at(-1) || null;
+        const activo = document.activeElement;
+        abiertas.forEach((v) => { if (!quienAbrio.has(v)) quienAbrio.set(v, activo); });
+        FONDO.forEach((e) => { e.inert = !!arriba; });
+        VENTANAS.forEach((v) => { v.inert = v !== arriba; });
+        const anterior = ventanaArriba;
+        ventanaArriba = arriba;
+        const vuelta = anterior && anterior !== arriba && anterior.classList.contains('hidden') ? quienAbrio.get(anterior) : undefined;
+        VENTANAS.forEach((v) => { if (v.classList.contains('hidden')) quienAbrio.delete(v); });
+        if (arriba === anterior) return;
+        if (arriba) {
+            // La tarjeta de entrada y las ventanas largas cogen el foco enteras, para no abrir el teclado del móvil ni saltarse el título
+            const caja = arriba.querySelector('.modal-content');
+            const boton = arriba !== dom.loginModal && caja.querySelector('button');
+            arriba.scrollTop = 0;
+            if (boton && boton.getBoundingClientRect().bottom <= window.innerHeight) boton.focus();
+            else caja.focus();
+        } else if (anterior.contains(activo)) {
+            if (vuelta && vuelta !== document.body && vuelta.isConnected && vuelta.getClientRects().length && !vuelta.closest('.modal')) vuelta.focus();
+            else enfocarMano();
+        }
+    }
+
+    const vigia = new MutationObserver(atenderVentanas);
+    VENTANAS.forEach((v) => vigia.observe(v, { attributes: true, attributeFilter: ['class'] }));
+    FONDO.forEach((e) => { e.inert = true; });   // la tarjeta de entrada está abierta al cargar
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        // El resumen y la entrada no tienen «cerrar»: se sale de ellos con sus botones
+        if (ventanaArriba === dom.rankingModal) dom.btnCloseRanking.click();
+        else if (ventanaArriba === dom.confirmRestartModal) dom.btnCancelRestart.click();
+        else if (!ventanaArriba && !dom.sideSelector.classList.contains('hidden')) hideSideSelector();
+    });
+
+    // Lo guardado puede venir estropeado (otra versión, disco, a mano): solo se recupera si tiene la forma que el juego espera
+    function guardadoValido(s) {
+        const palo = (v) => Number.isInteger(v) && v >= 0 && v <= 6;
+        const asiento = (v) => Number.isInteger(v) && v >= 0 && v <= 3;
+        const lista = (l, vale) => Array.isArray(l) && l.every(vale);
+        return !!s && lista(s.hands, (h) => lista(h, (t) => !!t && palo(t.a) && palo(t.b))) && s.hands.length === 4 &&
+            lista(s.board, (t) => !!t && palo(t.left) && palo(t.right)) && (!s.board.length || (palo(s.leftEnd) && palo(s.rightEnd))) &&
+            !!s.scores && Number.isFinite(s.scores.us) && Number.isFinite(s.scores.them) &&
+            asiento(s.currentTurn) && (s.startingPlayer === null || asiento(s.startingPlayer)) &&
+            lista(s.scoreHistory, (e) => !!e && [e.usGained, e.usTotal, e.themGained, e.themTotal].every(Number.isFinite)) &&
+            lista(s.botSeats, (n) => n === null || typeof n === 'string') && s.botSeats.length === 4 &&
+            lista(s.playerNames, (n) => typeof n === 'string') && s.playerNames.length === 4;
+    }
+
+    function memoriaValida(m) {
+        const de = (l, n) => Array.isArray(l) && l.length === n;
+        return !!m && de(m.voids, 4) && m.voids.every((v) => de(v, 7)) && de(m.playedCount, 7) && de(m.doublesPlayed, 7) && Array.isArray(m.moves);
+    }
+
     (function restoreSavedMatch() {
         try {
             const raw = localStorage.getItem(STORAGE_MATCH_KEY);
             if (!raw) return;
             const s = JSON.parse(raw);
-            if (!s || !Array.isArray(s.hands) || s.hands.length !== 4) return;
+            if (!guardadoValido(s)) {
+                clearMatchState();
+                return;
+            }
 
             setSelectedTargetScore(s.targetScore);
             state.userName = s.userName || 'Tú';
@@ -1867,7 +2012,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             state.scores = s.scores || { us: 0, them: 0 };
             state.scoreHistory = Array.isArray(s.scoreHistory) ? s.scoreHistory : new Array();
-            state.memory = s.memory || null;
+            state.memory = memoriaValida(s.memory) ? s.memory : null;
             if (!state.memory && window.DominoAI) {
                 state.memory = window.DominoAI.rebuildMemoryFromBoard(state.board);
             }
@@ -1898,7 +2043,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (dom.summaryTitle) dom.summaryTitle.textContent = s.summaryTitle || 'Resultado de la Mano';
                 if (dom.summaryDetail) dom.summaryDetail.innerHTML = s.summaryDetailHtml || '';
                 if (dom.summaryScores) dom.summaryScores.textContent = s.summaryScoresText || '';
-                if (dom.btnNextHand) dom.btnNextHand.textContent = s.nextBtnText || '▶ Jugar Siguiente Mano';
+                if (dom.btnNextHand) rotular(dom.btnNextHand, String(s.nextBtnText || '▶ Jugar Siguiente Mano'));
                 if (dom.handSummaryModal) dom.handSummaryModal.classList.remove('hidden');
             } else {
                 setLog('Partida recuperada.');

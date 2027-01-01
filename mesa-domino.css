@@ -637,13 +637,13 @@ th { color: #ffd966; }
     .left-zone .player-badge, .right-zone .player-badge {
         flex-direction: column;
         text-align: center;
-        padding: 3px 2px;
+        padding: 3px 0;
         font-size: 0.75rem;
         width: 100%;
     }
     .left-zone .thought-bubble, .right-zone .thought-bubble {
         font-size: 0.75rem;
-        letter-spacing: -0.2px;
+        letter-spacing: -0.5px;
     }
 
         .tile-back { width: 16px; height: 28px; border-width: 1.5px; }
