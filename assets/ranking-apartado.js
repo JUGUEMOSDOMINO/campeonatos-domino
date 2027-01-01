@@ -461,7 +461,7 @@
     async function descargar() {
       const temporada = S.temporada, x = await M.leerDatosRanking(temporada), plantilla = await M.rankingExcel();
       const caja = $('#rk8-bajado');
-      if (!x || !plantilla) { poner(caja, nota('No encuentro en programas-domino el Excel del ranking que hay que rellenar. Súbelo en «5. Archivos para descargar».', true)); return; }
+      if (!x || !plantilla) { poner(caja, nota('No encuentro en programas-domino el Excel del ranking que hay que rellenar. Avisa a quien mantiene la web.', true)); return; }
       const bytes = await window.ExcelRanking.rellenar(plantilla.bytes, x.datos);
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = el('a', { download: `Ranking_FVD_${temporada}.xlsx` });
