@@ -50,7 +50,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   }
   // Lista cerrada de imágenes y PDF: una imagen puede llevar nombres o teléfonos y ninguna prueba de texto los ve. Añadir aquí solo las que no llevan datos de personas.
   const IMAGENES = [
-    'assets/libro-portada.jpg', 'icon-512.png', 'icon-512.png.jpeg',
+    'assets/libro-portada.jpg', 'icon-512.png',
     'img/banner-calendario.png', 'img/favicon-192.png', 'img/favicon-32.png', 'img/favicon.svg', 'img/logo-barra-oscuro.svg', 'img/logo-barra.svg',
     'img/jaume-i/logo-blanca-doble.jpg', 'img/jaume-i/logo-federacion.jpg', 'img/jaume-i/logo-torrefiel.jpg',
     'img/torrefiel-17/bases-17-torrefiel.jpeg', 'pruebas/datos/sp-ejemplo/normativa.pdf',
