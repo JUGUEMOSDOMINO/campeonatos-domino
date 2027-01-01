@@ -130,6 +130,13 @@ ok('el mismo torneo otra vez lo sustituye (por identificador y, si no lo tenía,
   const distinto = pasar(uno, publicado(20, { id: 'otro-torneo-2026-11-14' }));
   assert.deepStrictEqual(distinto.datos.torneos.map((t) => t.col), [1, 2], 'otro identificador es otro torneo, aunque coincidan nombre y fecha');
 });
+ok('por nombre y fecha, dos ediciones distintas («8º» y «9º») no son el mismo torneo', () => {
+  const datos = pasar(base(), publicado(20, { nombre: '8º Torneo de prueba' })).datos;
+  datos.torneos[0].web_id = null;
+  assert.strictEqual(R.buscarTorneo(datos, { web_id: 'x', nombre: '9º Torneo de prueba', fecha: '2026-11-14' }), null);
+  assert.strictEqual(R.buscarTorneo(datos, { web_id: 'x', nombre: '8º Campeonato de prueba ciudad', fecha: '2026-11-14' }).col, 1);
+  assert.strictEqual(R.buscarTorneo(datos, { web_id: 'x', nombre: 'Torneo de prueba', fecha: '2026-11-14' }).col, 1);
+});
 ok('lo que impide sumarlo sale en frases; un torneo de menos de 20 parejas no puntúa', () => {
   const datos = base(), r = pasar(datos, publicado(10));
   assert(R.avisos(datos, r.datos, r.col).errores.some((t) => /20 parejas/.test(t)));

@@ -141,8 +141,11 @@
   }
 
   // El torneo que ya está en los datos: por su identificador y, si no, por nombre y fecha (solo entre los que no tienen el identificador de otro).
+  // Dos ediciones distintas («8º» y «9º») no son el mismo torneo aunque se llamen igual: sustituir uno por otro borraría sus puntos.
+  const edicion = (nombre) => { const m = /(\d+)\s*[ºª°]/.exec(nombre || ''); return m ? +m[1] : null; };
+  const mismaEdicion = (a, b) => edicion(a) === null || edicion(b) === null || edicion(a) === edicion(b);
   const buscarTorneo = (datos, t) => (datos.torneos || []).find((x) => t.web_id && x.web_id === t.web_id)
-    || (datos.torneos || []).find((x) => !x.web_id && x.nombre && LP.mismoTorneo({ nombre: t.nombre, fecha: t.fecha }, x)) || null;
+    || (datos.torneos || []).find((x) => !x.web_id && x.nombre && mismaEdicion(t.nombre, x.nombre) && LP.mismoTorneo({ nombre: t.nombre, fecha: t.fecha }, x)) || null;
 
   /* Mete el torneo { web_id, nombre, fecha, tipo, categoria_forzada, partidas, filas } en los datos, o sustituye el que ya estaba. No cambia `datos`. → { datos, col, antes } */
   function meter(datos, t) {

@@ -226,6 +226,21 @@ const rechaza = (p, re) => assert.rejects(p, (e) => re.test(e.message));
     assert(!vale('PATCH', '/git/refs/heads/otra', { sha: h('d'), force: false })); assert(!vale('DELETE', ref, {})); assert(!M.gitPermitido('PATCH', ref, JSON.stringify({ sha: h('d'), force: false }), null));
   });
 
+  await ok('el ranking sacado de los datos entra en el mismo commit que el campeonato; si main se mueve, se saca otra vez de los datos de ese momento', async () => {
+    const s = await web(), conWeb = (n) => JSON.stringify({ ...datos(), ajustes: { n_mejores: 7, web_id: 'ranking-de-prueba' }, n });
+    s.poner(PROG, DATOS, conWeb(1));
+    const R = 'datos/ranking-de-prueba/actual.json';
+    let movida = false;
+    const paso = { txt: 'ranking', fn: async () => {
+      await M.publicarRankingDeDatos(TEMP, (d) => ({ n: d.n }), JSON.stringify, 'Ranking');
+      if (!movida) { movida = true; s.poner(PROG, DATOS, conWeb(2)); await s.ponerWeb(I, JSON.stringify({ torneos: [{ id: 'otro' }, { id: 'de-otra-mesa' }] })); }
+    } };
+    const r = await publicar([...pasos({}), paso]);
+    assert.strictEqual(r.error, null, r.error && r.error.message);
+    assert.deepStrictEqual(s.commits.map((c) => c.rutas), [[A, J, I, R].sort()]);
+    assert.deepStrictEqual(await s.web(R), { n: 2 }); assert.deepStrictEqual(s.enClaro, []);
+  });
+
   console.log(`\n${hechos} bien, ${fallos} mal`);
   process.exit(fallos ? 1 : 0);
 })();
