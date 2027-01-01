@@ -295,7 +295,7 @@
     const quedan = a.resultados.map(filaDe), out = [];
     for (const f of b.resultados) { const i = quedan.indexOf(filaDe(f)); if (i >= 0) quedan.splice(i, 1); else out.push(f); }
     const n = Math.max(out.length, quedan.length);
-    return n ? `${n === 1 ? '1 fila' : `${n} filas`}` : '';
+    return n ? (n === 1 ? 'cambia 1 fila' : `cambian ${n} filas`) : '';
   }
   const DE_TORNEOS = [['nombre', 'nombre'], ['fecha', 'fecha'], ['tipo', 'tipo'], ['partidas', 'partidas'], ['categoria_forzada', 'categoría'], ['fecha_licencias', 'fecha de las licencias'], ['col', 'posición']];
   const DE_JUGADOR = [['nombre', 'nombre'], ['apellido1', 'primer apellido'], ['apellido2', 'segundo apellido'], ['renuncia_ce', 'renuncia'], ['plaza_suelta', 'plaza suelta'], ['notas', 'notas']];
@@ -320,7 +320,7 @@
     out.pierde.torneos = sobran.map(tor);
     out.anade.torneos = despues.torneos.filter((t) => !de.has(t)).map(tor);
     out.cambia.torneos = despues.torneos.filter((t) => de.has(t)).map((t) => {
-      const filas = filasQueCambian(de.get(t), t), c = [...cambiosDe(DE_TORNEOS, de.get(t), t), ...(filas ? [`cambian ${filas}`] : [])];
+      const filas = filasQueCambian(de.get(t), t), c = [...cambiosDe(DE_TORNEOS, de.get(t), t), ...(filas ? [filas] : [])];
       return c.length ? `${tor(t)}: ${c.join(' · ')}` : null;
     }).filter(Boolean);
     const clavesJ = [(j) => j.codigo || LP.norm(`${j.nombre} ${j.apellido1}`)];

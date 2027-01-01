@@ -62,10 +62,11 @@ function excel(datos, web) {
   const textoDe = (api, ruta) => api.repos.prog.get(ruta).texto.toString('utf8');
   const datosDe = (api) => JSON.parse(textoDe(api, DATOS));
   const puts = (x, desde = 0) => x.api.reqs.slice(desde).filter((r) => r.metodo === 'PUT' || r.metodo === 'DELETE');
-  const sinCortes = async (pg) => assert.strictEqual(await pg.evaluate(() => {
+  const sinCortes = async (pg) => assert.deepStrictEqual(await pg.evaluate(() => {
     for (const d of document.querySelectorAll('#plegar-ranking details')) d.open = true;
-    return document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll('#plegar-ranking *')].every((e) => /^(SELECT|INPUT|TEXTAREA)$/.test(e.tagName) || e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline');
-  }), true, 'se corta algo');
+    const cortados = [...document.querySelectorAll('#plegar-ranking *')].filter((e) => !/^(SELECT|INPUT|TEXTAREA|OPTION)$/.test(e.tagName) && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline');
+    return [...(document.documentElement.scrollWidth > window.innerWidth ? ['la página es más ancha que la pantalla'] : []), ...cortados.map((e) => `${e.tagName}#${e.id}.${e.className} ${e.scrollWidth}>${e.clientWidth}`)];
+  }), [], 'se corta algo');
   // Nada de nombres ni licencias en la dirección, la consola, el almacenamiento del navegador ni los mensajes de los commits
   async function limpio(x) {
     assert.deepStrictEqual([x.api.violaciones, x.api.enClaro, x.errores], [[], [], []]);
@@ -124,6 +125,104 @@ function excel(datos, web) {
     assert.deepStrictEqual(datosDe(x.api), datosDePrueba());
     assert.strictEqual(textoDe(x.api, EXCEL), 'otro Excel');
     bien('con ✖ los enseña y deja pasar; avisa del Excel que ya había; si otra mesa pasó antes, no pisa nada');
+    await limpio(x);
+  }
+
+  console.log('B y D. Jugadores, licencias y lista de enero');
+  const vista = async (pg, id) => { await pg.click(`#rk8-menu button[data-vista=${id}]`); };
+  const guardar = async (x) => { await x.pg.click('#rk8-guardar'); await terminado(x.pg); };
+  const webDe = (x) => x.api.json('web', WEB);
+  for (const ancho of [1000, 320]) {
+    const x = await escenario({ datos: datosDePrueba(), ancho });
+    assert(await x.pg.isVisible('#rk8-publicar'), 'datos sin publicar: sale «Publicar»');
+    await x.pg.click('#rk8-publicar'); await terminado(x.pg);
+    await x.pg.waitForSelector('#rk8-al-dia');
+    assert.strictEqual(webDe(x).ranking.length, 40);
+    await vista(x.pg, 'jugadores');
+    await x.pg.fill('#rk8-buscar', 'ada arco');
+    await x.pg.click('#rk8-hallados button');
+    await x.pg.click('#rk8-b-licencia');
+    await x.pg.fill('#rk8-l-lic', '9801');
+    await x.pg.fill('#rk8-l-anio', '2027');
+    const antes = x.api.reqs.length;
+    await x.pg.click('#rk8-licencia button[type=submit]');
+    await x.pg.waitForSelector('#rk8-como-queda');
+    assert(/9001 → .*9801/.test(await x.pg.textContent('#rk8-cambios')), await x.pg.textContent('#rk8-como-queda'));
+    assert.deepStrictEqual(puts(x, antes), [], 'la vista no escribe nada');
+    await sinCortes(x.pg);
+    await guardar(x);
+    let d = datosDe(x.api);
+    assert.deepStrictEqual(d.licencias.filter((l) => l.codigo === cod(0)).map((l) => [l.licencia, l.desde, l.hasta]), [[9001, 2026, 2026], [9801, 2027, null]]);
+    assert.strictEqual(d.historial[0].que, 'Apuntada una licencia');
+    assert(d.historial[0].cambios.some((c) => c[0] === cod(0)));
+    assert(webDe(x).ranking.some((f) => f.licencia === '46/ 9801'));
+    const escritos = puts(x, antes).map((r) => (/programas-domino/.test(r.ruta) ? 'prog' : 'web'));
+    assert(escritos[0] === 'prog' && escritos.lastIndexOf('prog') < escritos.indexOf('web'), 'primero lo privado: ' + escritos);
+    // añadir un jugador con un nombre repetido pide confirmarlo
+    await x.pg.click('#rk8-nuevo');
+    await x.pg.fill('#rk8-n-nombre', persona(1).nombre); await x.pg.fill('#rk8-n-ape1', persona(1).apellido1);
+    await x.pg.click('#rk8-anadir button[type=submit]');
+    assert(/Ya hay 1 jugador/.test(await x.pg.textContent('#rk8-n-repetido')));
+    await x.pg.check('#rk8-n-otra'); await x.pg.click('#rk8-anadir button[type=submit]');
+    await guardar(x);
+    d = datosDe(x.api);
+    assert.deepStrictEqual([d.jugadores.length, d.jugadores[N].codigo], [N + 1, cod(N)]);
+    // una licencia de más de 4 cifras se dice claro y no se guarda
+    await vista(x.pg, 'jugadores');
+    await x.pg.fill('#rk8-buscar', '9802'); assert(/No hay nadie/.test(await x.pg.textContent('#rk8-hallados')));
+    await x.pg.fill('#rk8-buscar', 'bda brco'); await x.pg.click('#rk8-hallados button'); await x.pg.click('#rk8-b-licencia');
+    await x.pg.fill('#rk8-l-lic', '10001'); await x.pg.click('#rk8-licencia button[type=submit]');
+    assert(/hasta 4 cifras/.test(await x.pg.textContent('#rk8-licencia-prev')));
+    await sinCortes(x.pg);
+    bien(`${ancho} px: publicar, licencia nueva con su vista previa, jugador nuevo con aviso de repetido y licencia demasiado larga`);
+    await limpio(x);
+  }
+  {
+    const x = await escenario({ datos: datosDePrueba() });
+    const lista = ['Licencia anterior\tLicencia nueva\tNombre', `9001\t9701\t${completo(0)}`, `9002\t9702\t${completo(1)}`, `9002\t9702\t${completo(1)}`, `9003\t9703\t${completo(2)}`, `9003\t9704\t${completo(2)}`,
+      '9999\t9705\tZoe Zarco', `9005\t9706\t${completo(9)}`, 'sin números'].join('\n');
+    await vista(x.pg, 'enero');
+    await x.pg.fill('#rk8-lista', lista); await x.pg.fill('#rk8-desde', '2027'); await x.pg.click('#rk8-ver-lista');
+    const t = await x.pg.textContent('#rk8-plan');
+    assert(/Se cambia: 2/.test(t) && /No se encuentra: 1/.test(t) && /Repetido o dudoso: 5/.test(t) && /Ya estaba: 0/.test(t), t);
+    await sinCortes(x.pg);
+    await x.pg.click('#rk8-e-ver'); await guardar(x);
+    assert.deepStrictEqual(datosDe(x.api).licencias.filter((l) => l.desde === 2027).map((l) => l.licencia), [9701, 9702]);
+    // pegar otra vez la misma lista no cambia nada
+    await vista(x.pg, 'enero');
+    await x.pg.fill('#rk8-lista', lista); await x.pg.fill('#rk8-desde', '2027'); await x.pg.click('#rk8-ver-lista');
+    assert(/Se cambia: 0/.test(await x.pg.textContent('#rk8-plan')) && /Ya estaba: 2/.test(await x.pg.textContent('#rk8-plan')));
+    assert.strictEqual(await x.pg.locator('#rk8-e-ver').count(), 0);
+    bien('lista de enero: se cambia, no se encuentra y repetido antes de guardar; pegarla otra vez no cambia nada');
+    await limpio(x);
+  }
+  {
+    // Dos dispositivos: el segundo no pisa lo que guardó el primero
+    const a = await escenario({ datos: datosDePrueba() }), b2 = await escenario({ api: a.api });
+    const prepara = async (x, i, lic) => {
+      await vista(x.pg, 'jugadores'); await x.pg.fill('#rk8-buscar', completo(i)); await x.pg.click('#rk8-hallados button'); await x.pg.click('#rk8-b-licencia');
+      await x.pg.fill('#rk8-l-lic', String(lic)); await x.pg.fill('#rk8-l-anio', '2027'); await x.pg.click('#rk8-licencia button[type=submit]'); await x.pg.waitForSelector('#rk8-guardar');
+    };
+    await prepara(a, 0, 9601); await prepara(b2, 1, 9602);
+    await guardar(a); await guardar(b2);
+    assert(/han cambiado desde que los viste/.test(await b2.pg.textContent('#rk8-registro')));
+    assert.deepStrictEqual(datosDe(a.api).licencias.filter((l) => l.desde === 2027).map((l) => l.licencia), [9601]);
+    await prepara(b2, 1, 9602); await guardar(b2);
+    assert.deepStrictEqual(datosDe(a.api).licencias.filter((l) => l.desde === 2027).map((l) => l.licencia), [9601, 9602]);
+    bien('dos dispositivos a la vez: el segundo no pisa nada y, al volver a mirar, guarda lo suyo');
+    await limpio(a); await limpio(b2);
+  }
+  {
+    // Si la web falla, queda dicho y el botón «Publicar»
+    const x = await escenario({ datos: datosDePrueba() });
+    x.api.fallar = (metodo, clave) => (clave === 'web' && metodo !== 'GET' ? 500 : null);
+    await x.pg.click('#rk8-publicar'); await terminado(x.pg);
+    assert(await x.pg.isVisible('#rk8-atrasada') && await x.pg.isVisible('#rk8-reintento button'), await x.pg.textContent('#rk8-registro'));
+    assert.strictEqual(webDe(x), null);
+    x.api.fallar = null;
+    await x.pg.click('#rk8-reintento button'); await x.pg.waitForSelector('#rk8-al-dia'); await quieto(x.pg);
+    assert.strictEqual(webDe(x).ranking.length, 40);
+    bien('si la web falla, dice que no tiene los últimos cambios y se puede reintentar');
     await limpio(x);
   }
 

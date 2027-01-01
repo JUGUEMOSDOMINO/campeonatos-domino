@@ -11,7 +11,7 @@
       RK = window.Ranking, NM = window.Nombres, AR = window.Archivos, SO = window.RankingSombra, XLSX = window.XLSX;
     const $ = (s) => document.querySelector(s);
     // temporadas: las que tienen datos; datos: los de la última; web: lo publicado de su ranking (o null).
-    const S = { leido: false, temporadas: [], temporada: null, datos: null, nombres: null, sinNombres: '', web: null };
+    const S = { leido: false, temporadas: [], temporada: null, datos: null, nombres: null, sinNombres: '', web: null, indice: null, vista: null, jugador: null };
     const salida = () => ({ pre: $('#rk8-registro'), acc: $('#rk8-reintento') });
     const limpiarSalida = () => { $('#rk8-registro').hidden = true; $('#rk8-reintento').hidden = true; poner($('#rk8-reintento')); };
     const nota = (t, mal) => el('p', { class: 'nota' + (mal ? ' caja' : '') }, t);
@@ -34,12 +34,14 @@
         const a = await M.acceso('prog');
         if (!a.ok) { poner($('#rk8-cab'), nota(a.msg, true)); poner($('#rk8-caja')); return false; }
         S.temporadas = await M.temporadasRanking();
-        S.temporada = S.temporadas[0] || null; S.datos = null; S.web = null; S.nombres = null; S.sinNombres = '';
+        S.temporada = S.temporadas[0] || null; S.datos = null; S.web = null; S.indice = null; S.nombres = null; S.sinNombres = '';
         if (S.temporada) {
           const x = await M.leerDatosRanking(S.temporada);
           S.datos = x && x.datos;
           await leerNombres();
           S.web = await webDe(S.datos);
+          const i = await M.leer('web', 'datos/indice.json');
+          S.indice = i && i.json;
         }
         S.leido = true;
       } catch (e) { if (!P.siCaduco(e)) { poner($('#rk8-cab'), nota(e.message, true)); poner($('#rk8-caja'), acciones(boton('Volver a leer', cargar, true))); } return false; }
@@ -56,9 +58,21 @@
       return f ? f.json : null;
     }
     const documento = (datos) => RP.documento(datos, NM, S.nombres);
-    // ¿La web enseña exactamente lo que sale de estos datos? (sin mirar la hora de publicación)
-    const alDia = (datos) => !!S.web && JSON.stringify({ ...documento(datos), publicado: S.web.publicado }) === JSON.stringify(S.web);
+    // ¿La web enseña lo mismo que sale de estos datos? Sin mirar la hora de publicación, el orden de las claves ni las casillas vacías.
+    const firma = (x) => JSON.stringify(x, (k, v) => (k === 'publicado' || v === null || v === '' ? undefined
+      : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((c) => [c, v[c]])) : v));
+    const alDia = (datos) => !!S.web && firma(documento(datos)) === firma(S.web);
+    // Por qué no se podría publicar el ranking de estos datos; vacía si se puede
+    const bloqueos = (datos) => M.bloqueosDelRanking(datos, documento(datos), S.indice);
     const cuentas = (datos) => `${plural(datos.jugadores.length, 'jugador', 'jugadores')}, ${plural(datos.licencias.length, 'licencia', 'licencias')} y ${plural(datos.torneos.length, 'torneo', 'torneos')}`;
+
+    const VISTAS = [['jugadores', 'Jugadores y licencias', () => vistaJugadores()], ['enero', 'Lista de enero', () => vistaEnero()]];
+    function abrirVista(id) {
+      S.vista = id; limpiarSalida();
+      for (const x of $('#rk8-menu').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.vista === id));
+      const v = VISTAS.find((x) => x[0] === id);
+      if (v) v[2](); else poner($('#rk8-caja'));
+    }
 
     function pintar() {
       const situacion = (t) => window.Plegables.apartado('plegar-ranking', t);
@@ -68,12 +82,183 @@
         pintarPasar();
         return;
       }
-      situacion(`temporada ${S.temporada}`);
+      const mal = bloqueos(S.datos), dia = !mal.length && alDia(S.datos);
+      situacion(mal.length ? 'con errores' : dia ? `temporada ${S.temporada}` : 'web sin actualizar');
       const h = (S.datos.historial || [])[0];
       poner($('#rk8-cab'),
         el('p', { class: 'nota sin-margen', id: 'rk8-resumen' }, `Temporada ${S.temporada}${S.datos.cerrada ? ' (cerrada)' : ''}: ${cuentas(S.datos)}.${h ? ` Último cambio: ${instante(h.fecha)}, ${h.que.toLowerCase()}.` : ''}`),
-        S.sinNombres ? nota(`No he podido leer el archivo de nombres: ${S.sinNombres}`, true) : null);
-      poner($('#rk8-caja'));
+        S.sinNombres ? nota(`No he podido leer el archivo de nombres: ${S.sinNombres}`, true) : null,
+        mal.length ? el('div', { id: 'rk8-bloqueos' }, nota('La web no puede cambiar hasta corregir esto:', true), listaLarga(bloqueosDichos(S.datos, mal), 'bloquea'))
+          : dia ? el('p', { class: 'nota sin-margen', id: 'rk8-al-dia' }, 'La web está al día.')
+          : el('div', { id: 'rk8-atrasada' }, nota('La web no tiene los últimos cambios.', true), acciones(boton('Publicar', publicar, false, 'rk8-publicar'))));
+      poner($('#rk8-menu'), VISTAS.map(([id, txt]) => el('button', { type: 'button', class: 'boton sec', 'data-vista': id, 'aria-pressed': 'false', onclick: () => { S.jugador = null; abrirVista(id); } }, txt)));
+      if (S.vista) abrirVista(S.vista); else poner($('#rk8-caja'));
+    }
+    // Los ✖, cada uno con su torneo y su puesto o su jugador; si lo que bloquea es otra cosa, la frase de la web
+    function bloqueosDichos(datos, mal) {
+      const equis = C.avisos(datos).filter((a) => a.nivel === '✖').map((a) => a.texto);
+      return equis.length ? equis : mal;
+    }
+
+    /* ---------- D. cómo queda, guardar y publicar ---------- */
+    const sinHistorial = (d) => JSON.stringify({ ...d, historial: undefined });
+    const DISTINTOS = 'Los datos del ranking han cambiado desde que los viste (otra mesa u otro dispositivo). No guardo nada: vuelve a mirarlos.';
+    function fraseCambio(c) {
+      const a = c.antes, b = c.despues;
+      if (!a) return `${c.nombre}: entra en el puesto ${b.puesto} con ${b.total} puntos.`;
+      if (!b) return `${c.nombre}: sale del ranking (estaba ${a.puesto}.º con ${a.total} puntos).`;
+      const t = [['puesto', 'puesto'], ['total', 'puntos'], ['licencia', 'licencia'], ['asociacion', 'asociación'], ['nombre', 'nombre']]
+        .filter(([k]) => a[k] !== b[k]).map(([k, n]) => `${n} ${a[k] === null ? 'nada' : a[k]} → ${b[k] === null ? 'nada' : b[k]}`);
+      return `${c.nombre}: ${t.join(', ')}.`;
+    }
+    // Lo que cambia entre dos versiones de los datos; lo que se pierde, lo primero y siempre
+    function verDiferencias(dif) {
+      const bloque = (titulo, x, clase, id) => {
+        const t = [...x.torneos.map((v) => `Torneo ${v}`), ...x.jugadores.map((v) => `Jugador ${v}`), ...x.licencias.map((v) => `Licencia ${v}`)];
+        return t.length ? [el('h4', null, titulo), listaLarga(t, clase, id)] : null;
+      };
+      return [bloque('SE PIERDE', dif.pierde, 'bloquea', 'rk8-pierde'), bloque('Se añade', dif.anade, 'ok', 'rk8-anade'), bloque('Cambia', dif.cambia, 'avisa', 'rk8-cambia'),
+        dif.ajustes.length ? [el('h4', null, 'Otros datos'), lista(dif.ajustes, 'avisa')] : null];
+    }
+    /* Enseña cómo queda y pide la confirmación. cambiar(datos) → los datos nuevos (o lanza la frase que explica por qué no se puede). `que` queda en el historial, sin nombres. */
+    function revisar(caja, que, cambiar, extra) {
+      limpiarSalida();
+      let nuevo;
+      try { nuevo = cambiar(S.datos); } catch (e) { poner(caja, nota(e.message, true)); return; }
+      if (sinHistorial(nuevo) === sinHistorial(S.datos)) { poner(caja, nota('No cambia nada.')); return; }
+      const vista = S.datos, crea = C.nuevosErrores(vista, nuevo), mal = bloqueos(nuevo), cambios = C.cambiosEntre(vista, nuevo), publica = !mal.length;
+      const guardarBoton = crea.length ? null : boton(publica ? 'Guardar y publicar' : 'Guardar', () => { poner(caja); guardar(vista, nuevo, que, cambiar, publica); }, false, 'rk8-guardar');
+      poner(caja, el('div', { class: 'aviso-accion', id: 'rk8-como-queda' },
+        extra, verDiferencias(C.diferencias(vista, nuevo)),
+        el('h4', null, 'Cómo queda el ranking'),
+        cambios.length ? listaLarga(cambios.map(fraseCambio), 'avisa', 'rk8-cambios') : el('p', null, 'Nadie cambia de puesto, puntos ni licencia.'),
+        crea.length ? [nota('No se puede guardar: con este cambio salen errores nuevos.', true), lista(crea, 'bloquea')]
+          : mal.length ? nota(`Se guarda, pero la web no cambiará hasta corregir los errores (✖).`, true) : null),
+      acciones(guardarBoton, boton('Cancelar', () => poner(caja), true)));
+      (guardarBoton || caja).scrollIntoView({ block: 'nearest' });
+    }
+    async function guardar(vista, nuevo, que, cambiar, publica) {
+      const temporada = S.temporada, visto = JSON.stringify(vista), quedara = sinHistorial(nuevo);
+      const privado = (txt, fn) => ({ privado: true, txt, fn });
+      const privados = [
+        privado('Guardar los datos del ranking en programas-domino (privado)', () => M.guardarDatosRanking(temporada, (d) => {
+          if (sinHistorial(d) === quedara) return null;   // ya entró (se repite tras un corte)
+          if (JSON.stringify(d) !== visto) throw new Error(DISTINTOS);
+          return C.anotar(d, cambiar(d), que, M.ahora());
+        })),
+        privado('Apuntarlo en DESCARGAS.md', () => M.anotarDatosRankingEnDescargas(temporada, AR.fechaHoy())),
+      ];
+      // Primero lo privado y después la web: si la web falla, queda el botón «Publicar»
+      const pasos = publica ? [M.unCommit([...privados, P.pasoWebRanking(temporada, M.ahora())], `Ranking ${temporada}`)] : privados;
+      await correrYRecargar(pasos, publica ? 'Guardado y publicado. La web lo mostrará en uno o dos minutos.' : 'Guardado. La web no ha cambiado.');
+    }
+    async function correrYRecargar(pasos, final) {
+      const bien = await P.correr(pasos, salida(), final, despuesDeGuardar);
+      if (bien === false) { P.alGuardar(); await leerTodo(); mostrarSalida(); }
+    }
+    // pintar() limpia el registro al cambiar de vista: tras un fallo hay que seguir viendo qué quedó hecho y «Reintentar»
+    const mostrarSalida = () => { $('#rk8-registro').hidden = false; $('#rk8-reintento').hidden = !$('#rk8-reintento').childElementCount; };
+    const publicar = () => correrYRecargar([M.unCommit([P.pasoWebRanking(S.temporada, M.ahora())], `Ranking ${S.temporada}`)], 'Publicado. La web lo mostrará en uno o dos minutos.');
+
+    /* ---------- B. jugadores y licencias ---------- */
+    const campo = (id, rotulo, atributos) => [el('label', { for: id, class: 'etiqueta-campo' }, rotulo), el('input', { id, type: 'text', autocomplete: 'off', ...atributos })];
+    const valor = (id) => $('#' + id).value.trim();
+    const hoyAnio = () => AR.fechaHoy().slice(0, 4);
+    const numeroLicencia = (t) => { const x = t.replace(/^46\s*\/\s*/, ''); return x === '' ? '' : /^\d+$/.test(x) ? Number(x) : NaN; };
+    const conCero = (n) => { const x = window.MotorRanking.lic(n); return typeof x === 'number' ? '46/ ' + String(x).padStart(4, '0') : String(n); };
+    const nombreCompleto = (j) => [j.nombre, j.apellido1, j.apellido2].filter(Boolean).join(' ');
+    const camposLicencia = (id, asociacion) => [
+      campo(`${id}-lic`, 'Número de licencia (solo cifras)', { inputmode: 'numeric' }),
+      campo(`${id}-anio`, 'Vale desde el año', { inputmode: 'numeric', value: hoyAnio() }),
+      campo(`${id}-asoc`, 'Asociación', { value: asociacion || '' }),
+      campo(`${id}-alta`, 'Día de alta (solo si se dio de alta a media temporada)', { type: 'date' })];
+    const licenciaEscrita = (id) => ({ licencia: numeroLicencia(valor(`${id}-lic`)), desde: Number(valor(`${id}-anio`)), asociacion: valor(`${id}-asoc`), alta: valor(`${id}-alta`) || null });
+    const formulario = (id, campos, alVer) => el('form', { id, class: 'destino', onsubmit: (e) => { e.preventDefault(); alVer(); } },
+      campos, acciones(el('button', { type: 'submit', class: 'boton' }, 'Ver cómo queda')), el('div', { id: `${id}-prev`, 'aria-live': 'polite' }));
+
+    function vistaJugadores() {
+      const buscador = campo('rk8-buscar', 'Buscar por nombre o licencia', { type: 'search' });
+      poner($('#rk8-caja'), el('h3', { class: 'subtitulo' }, 'Jugadores y licencias'), buscador,
+        el('ul', { class: 'vals', id: 'rk8-hallados', 'aria-live': 'polite' }),
+        acciones(boton('Añadir un jugador', () => { S.jugador = null; pintarNuevo(); }, true, 'rk8-nuevo')), el('div', { id: 'rk8-ficha' }));
+      $('#rk8-buscar').addEventListener('input', buscar);
+      if (S.jugador) pintarFicha(S.jugador);
+    }
+    function buscar() {
+      const t = window.LeerPdf.norm(valor('rk8-buscar')), caja = $('#rk8-hallados');
+      if (t.length < 2) { poner(caja); return; }
+      const de = (j) => { const l = C.vigenteDe(S.datos, j.codigo); return { j, l, texto: `${nombreCompleto(j)}${l ? ` · ${conCero(l.licencia)}${l.asociacion ? ` · ${l.asociacion}` : ''}` : ' · sin licencia'}` }; };
+      const todos = S.datos.jugadores.filter((j) => {
+        const lics = S.datos.licencias.filter((l) => l.codigo === j.codigo).map((l) => conCero(l.licencia)).join(' ');
+        return t.split(' ').every((p) => window.LeerPdf.norm(`${nombreCompleto(j)} ${lics}`).includes(p));
+      }).map(de);
+      poner(caja, todos.length ? todos.slice(0, 20).map((x) => el('li', null, el('button', { type: 'button', class: 'boton sec', onclick: () => { S.jugador = x.j.codigo; pintarFicha(x.j.codigo); } }, x.texto)))
+        : el('li', null, 'No hay nadie con eso.'), todos.length > 20 ? el('li', null, `Y ${todos.length - 20} más: escribe algo más.`) : null);
+    }
+    function pintarFicha(codigo) {
+      const j = S.datos.jugadores.find((x) => x.codigo === codigo), caja = $('#rk8-ficha');
+      if (!j) { S.jugador = null; poner(caja); return; }
+      const lics = S.datos.licencias.filter((l) => l.codigo === codigo), vig = C.vigenteDe(S.datos, codigo);
+      const abrir = (nodo) => poner($('#rk8-editar'), nodo);
+      poner(caja, el('div', { class: 'nom-tarjeta' },
+        el('h4', null, `${nombreCompleto(j)} (${codigo})`),
+        lics.length ? el('ul', { class: 'vals' }, lics.map((l) => el('li', null, [conCero(l.licencia), l.asociacion, l.desde ? `desde ${l.desde}` : null, l.hasta ? `hasta ${l.hasta}` : null].filter(Boolean).join(' · ')))) : el('p', { class: 'nota sin-margen' }, 'Sin licencia.'),
+        acciones(
+          boton('Corregir nombre o asociación', () => abrir(formulario('rk8-corregir', [
+            campo('rk8-c-nombre', 'Nombre', { value: j.nombre || '' }), campo('rk8-c-ape1', 'Primer apellido', { value: j.apellido1 || '' }), campo('rk8-c-ape2', 'Segundo apellido', { value: j.apellido2 || '' }),
+            lics.length ? campo('rk8-c-asoc', 'Asociación', { value: (vig || lics[lics.length - 1]).asociacion || '' }) : nota('La asociación se apunta con la licencia.')],
+          () => revisar($('#rk8-corregir-prev'), 'Corregido un jugador', (d) => C.corregirJugador(d, codigo,
+            { nombre: valor('rk8-c-nombre'), apellido1: valor('rk8-c-ape1'), apellido2: valor('rk8-c-ape2'), asociacion: lics.length ? valor('rk8-c-asoc') : undefined })))), true, 'rk8-b-corregir'),
+          boton('Licencia nueva', () => abrir(formulario('rk8-licencia', camposLicencia('rk8-l', vig && vig.asociacion),
+            () => revisar($('#rk8-licencia-prev'), 'Apuntada una licencia', (d) => C.nuevaLicencia(d, codigo, licenciaEscrita('rk8-l'))))), true, 'rk8-b-licencia')),
+        el('div', { id: 'rk8-editar' })));
+      caja.scrollIntoView({ block: 'nearest' });
+    }
+    function pintarNuevo() {
+      const otra = el('input', { type: 'checkbox', id: 'rk8-n-otra' });
+      poner($('#rk8-ficha'), el('h4', null, 'Añadir un jugador'), formulario('rk8-anadir', [
+        campo('rk8-n-nombre', 'Nombre', {}), campo('rk8-n-ape1', 'Primer apellido', {}), campo('rk8-n-ape2', 'Segundo apellido', {}),
+        nota('La licencia puede quedar vacía. La asociación y el año solo se guardan con licencia.'), camposLicencia('rk8-n'),
+        el('div', { id: 'rk8-n-repetido' })],
+      () => {
+        const x = { nombre: valor('rk8-n-nombre'), apellido1: valor('rk8-n-ape1'), apellido2: valor('rk8-n-ape2'), ...licenciaEscrita('rk8-n') };
+        const ya = C.repetidos(S.datos, x);
+        if (ya.length && !otra.checked) {
+          poner($('#rk8-n-repetido'), nota(`Ya hay ${plural(ya.length, 'jugador', 'jugadores')} con ese nombre y primer apellido (${ya.join(', ')}). Búscalo antes de añadirlo.`, true),
+            el('label', { class: 'opcion' }, otra, 'Es otra persona'));
+          return;
+        }
+        revisar($('#rk8-anadir-prev'), 'Añadido un jugador', (d) => C.nuevoJugador(d, x).datos);
+      }));
+      $('#rk8-n-nombre').focus();
+    }
+
+    /* ---------- B. la lista de enero ---------- */
+    function vistaEnero() {
+      const texto = el('textarea', { id: 'rk8-lista', rows: '8', spellcheck: 'false' });
+      poner($('#rk8-caja'), el('h3', { class: 'subtitulo' }, 'Lista de enero'),
+        nota('Pega una línea por jugador: licencia anterior, licencia nueva y nombre. Vale copiarlo desde Excel.'),
+        el('label', { for: 'rk8-lista', class: 'etiqueta-campo' }, 'La lista'), texto, campo('rk8-desde', 'Las licencias nuevas valen desde el año', { inputmode: 'numeric', value: hoyAnio() }),
+        acciones(boton('Ver qué se cambia', verLista, false, 'rk8-ver-lista')), el('div', { id: 'rk8-plan', 'aria-live': 'polite' }));
+    }
+    function verLista() {
+      const caja = $('#rk8-plan'), desde = Number(valor('rk8-desde')), lineas = C.leerLista($('#rk8-lista').value);
+      limpiarSalida();
+      if (!lineas.length) { poner(caja, nota('Pega la lista en el recuadro.', true)); return; }
+      if (!(desde >= 2000 && desde <= 2100)) { poner(caja, nota('Escribe el año con sus cuatro cifras.', true)); return; }
+      const p = C.planEnero(S.datos, lineas, desde);
+      const grupo = (titulo, xs, clase, id, frase) => [el('h4', null, `${titulo}: ${xs.length}`), xs.length ? listaLarga(xs.map(frase), clase, id) : null];
+      const linea = (x) => `Línea ${x.n}: ${x.linea}`;
+      poner(caja,
+        grupo('Se cambia', p.cambia, 'ok', 'rk8-e-cambia', (x) => `${x.jugador} (${x.codigo}): ${x.anterior} → ${x.nueva}`),
+        grupo('Ya estaba', p.yaEstaba, 'avisa', 'rk8-e-ya', (x) => `${x.jugador} (${x.codigo}): ${x.nueva}`),
+        grupo('No se encuentra', p.noEncontrado, 'bloquea', 'rk8-e-no', linea),
+        grupo('Repetido o dudoso', p.dudoso, 'confirma', 'rk8-e-dudoso', (x) => `${linea(x)}. ${x.motivo}`),
+        p.cambia.length ? acciones(boton(`Ver cómo queda con ${plural(p.cambia.length, 'cambio', 'cambios')}`, () => revisar($('#rk8-e-prev'), `Lista de licencias desde ${desde}`, (d) => {
+          const plan = C.planEnero(d, lineas, desde);
+          return C.aplicarEnero(d, plan);
+        }), false, 'rk8-e-ver')) : nota('No hay nada que cambiar.'),
+        el('div', { id: 'rk8-e-prev', 'aria-live': 'polite' }));
     }
 
     /* ---------- A. pasar el ranking al panel ---------- */

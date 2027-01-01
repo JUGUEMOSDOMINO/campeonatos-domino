@@ -186,7 +186,7 @@ ok('un Excel antiguo: dice lo que SE PIERDE (torneo, jugador y licencia), lo que
   const dif = C.diferencias(actual, viejo);
   assert.deepStrictEqual(dif.pierde, { torneos: ['«3º Torneo de prueba» (14/11/2026)'], jugadores: ['Zoe Zarco (J0045)'], licencias: ['46/ 9500 de Ada Arco (J0001)', '46/ 9600 de Zoe Zarco (J0045)'] });
   assert.deepStrictEqual(dif.anade.torneos, ['«4º Torneo de prueba» (12/12/2026)']);
-  assert(dif.cambia.torneos.some((x) => /2º Open.*1 fila/.test(x)), JSON.stringify(dif.cambia));
+  assert(dif.cambia.torneos.some((x) => /2º Open.*: cambia 1 fila/.test(x)), JSON.stringify(dif.cambia));
   assert(dif.cambia.jugadores.some((x) => /Otro/.test(x)) && dif.cambia.licencias.some((x) => /9001.*hasta/.test(x)), JSON.stringify(dif.cambia));
   assert.strictEqual(dif.nada, false);
   assert.strictEqual(C.diferencias(actual, C.copia(actual)).nada, true);
