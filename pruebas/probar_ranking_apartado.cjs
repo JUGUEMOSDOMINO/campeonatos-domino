@@ -376,6 +376,34 @@ function excel(datos, web) {
     await limpio(x);
   }
 
+  console.log('Avisos de la revisión anterior');
+  {
+    const x = await escenario({ datos: datosDePrueba() });
+    const dos = await x.pg.evaluate(() => {
+      const paso = [{ txt: 'uno', fn: () => new Promise((ok) => setTimeout(ok, 50)) }];
+      return Promise.all([window.Mesa.ejecutar(paso), window.Mesa.ejecutar(paso)]).then((r) => r.map((y) => (y.error ? y.error.message : 'bien')));
+    });
+    assert.strictEqual(dos[0], 'bien'); assert(/otra publicación en marcha/.test(dos[1]), dos[1]);
+    await x.pg.route('https://api.github.com/repos/JUGUEMOSDOMINO/campeonatos-domino/contents/datos/limite/**', (r) => r.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"message":"API rate limit exceeded"}' }));
+    const limite = await x.pg.evaluate(() => window.Mesa.leer('web', 'datos/limite/actual.json').then(() => 'bien', (e) => [e.estado, e.message]));
+    assert(limite[0] === 429 && /Espera unos minutos/.test(limite[1]), String(limite));
+    x.api.repos.web.delete('datos/indice.json');
+    await x.pg.click('#rk8-publicar'); await terminado(x.pg);
+    assert(/datos\/indice\.json/.test(await x.pg.textContent('#rk8-registro')));
+    assert.strictEqual(webDe(x), null);
+    bien('dos publicaciones a la vez no se mezclan, el límite de GitHub se dice aparte y sin índice no se publica el ranking');
+    await x.ctx.close();
+  }
+  {
+    // Un jugador sin puntos cuyo apellido está en el identificador: tampoco se publica
+    const datos = datosDePrueba();
+    datos.jugadores.push({ fila: 3 + N, codigo: cod(N), nombre: 'Pep', apellido1: 'Prueba', apellido2: null, renuncia_ce: false, plaza_suelta: null, notas: null });
+    const x = await escenario({ datos });
+    assert(/lleva «prueba»/.test(await x.pg.textContent('#rk8-bloqueos')), await x.pg.textContent('#rk8-cab'));
+    bien('el identificador se compara con todos los jugadores de los datos, no solo con los del ranking');
+    await limpio(x);
+  }
+
   console.log(`\n${hechos} comprobaciones bien`);
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

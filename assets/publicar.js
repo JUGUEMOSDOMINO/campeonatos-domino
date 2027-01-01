@@ -264,7 +264,7 @@
     } catch (e) { siCaduco(e); return; }
     if (!sumados) return;
     for (const e of E.indices.web.torneos) {
-      if (e.estado !== 'terminado' || !['parejas', 'sp', 'individual'].includes(e.tipo)) continue;
+      if (e.estado !== 'terminado' || !['parejas', 'sp'].includes(e.tipo)) continue;
       const li = [...$('#lista-web').querySelectorAll('li.torneo')].find((x) => x.dataset.id === e.id);
       if (!li || li.querySelector('.al-ranking')) continue;
       li.querySelector('.acciones').append(el('button', { type: 'button', class: 'boton sec al-ranking', onclick: () => panelRanking(e, li.querySelector('.panel')) }, sumados.has(e.id) ? 'Volver a pasar al ranking' : 'Añadir al ranking'));
@@ -2599,6 +2599,7 @@
   // ctx: { json, bloque (Hoja, Access o PDF), repintar(selector o id) }
   function rankingUI(st, ctx) {
     if (!st || st.estado === 'no') return null;
+    if (ctx.json.torneo.tipo === 'individual') { st.plan = null; return null; }   // los individuales no puntúan para el ranking
     const caja = (...hijos) => el('div', { id: 'apartado-ranking', class: 'sep-12' }, el('h3', { class: 'subtitulo' }, 'Ranking'), hijos);
     if (st.estado === 'mal') return caja(el('p', { class: 'nota caja' }, st.msg + ' El campeonato se puede publicar; el ranking no se toca.'));
     const p = st.plan = planRanking(st, ctx.json, ctx.bloque), s = puntua(st, p.d);
@@ -2663,7 +2664,12 @@
     return {
       privados: [
         ...(ops.length ? [privado('Guardar quién es quién en programas-domino (privado)', () => M.guardarNombres(ops))] : []),
-        privado('Guardar el torneo en los datos del ranking (privado)', async () => { await M.guardarDatosRanking(temporada, (d) => RP.meter(d, torneo).datos); }),
+        privado('Guardar el torneo en los datos del ranking (privado)', async () => { await M.guardarDatosRanking(temporada, (d) => {
+          // d son los datos de ahora mismo (otra mesa puede haber guardado): se comprueba otra vez
+          const r = RP.meter(d, torneo), errores = RP.avisos(d, r.datos, r.col).errores;
+          if (errores.length) throw new Error(`Los datos del ranking han cambiado y ahora este torneo tiene algo en rojo: ${errores.join(' ')} No lo guardo en el ranking.`);
+          return r.datos;
+        }); }),
         privado('Añadir su línea a DESCARGAS.md (datos del ranking)', () => M.anotarDatosRankingEnDescargas(temporada, AR.fechaHoy())),
       ],
       web: [pasoWebRanking(temporada, ahora)],

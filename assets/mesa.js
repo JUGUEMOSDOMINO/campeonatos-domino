@@ -124,11 +124,17 @@
       token.borrar();
       throw new ErrorGH(401, 'GitHub no acepta el token: es incorrecto o ha caducado. Lo he borrado de este navegador. Crea uno nuevo, pégalo en el paso 1 y vuelve a intentarlo.', clave);
     }
+    if (r.status === 429 || (r.status === 403 && (await porLimite(r)))) throw new ErrorGH(429, 'GitHub pide esperar: se han hecho muchas peticiones seguidas. Espera unos minutos y vuelve a intentarlo.', clave);
     if (r.status === 403 || r.status === 404) throw new ErrorGH(r.status, SIN_ACCESO[clave], clave);
     if (r.status === 409 || r.status === 422) throw new ErrorGH(r.status, 'Alguien ha cambiado el archivo a la vez. Vuelve a intentarlo.', clave);
     throw new ErrorGH(r.status, `GitHub ha respondido con un error (${r.status}). Prueba otra vez dentro de un minuto.`, clave);
   }
 
+  // GitHub contesta 403 también cuando se pasa su límite de peticiones: se sabe por sus cabeceras o por su mensaje
+  async function porLimite(r) {
+    if (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')) return true;
+    try { return /rate limit/i.test((await r.json()).message || ''); } catch (e) { return false; }
+  }
   function bytesDe(b64) { const bin = atob(b64.replace(/\s/g, '')); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
   function aBase64(txt) { const u = new TextEncoder().encode(txt); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(bin); }
   const noEncontrado = (e) => e.estado === 404;
@@ -232,7 +238,7 @@
   /* Carpeta → lista de { name, type } o null si no existe. */
   async function listar(clave, dir) {
     try {
-      const r = await llamar(clave, `/contents/${dir}?ref=${RAMA}`);
+      const r = await llamar(clave, `/contents/${dir}?ref=${lote && clave === 'web' ? lote.cabeza : RAMA}`);
       return Array.isArray(r) ? r : null;
     } catch (e) { if (noEncontrado(e)) return null; throw e; }
   }
@@ -422,7 +428,14 @@
   function bloqueosDelRanking(datos, doc, indice) {
     const D = raiz.DatosRanking, errores = D.contarErrores(D.validar(datos));
     const mal = raiz.Ranking.validar({ doc, estructura: [], celdasError: [], errores }, { indice }).filter((x) => x.gravedad === 'bloquea')
-      .map((x) => (x.cod === 'VR6' ? `Los datos del ranking tienen ${errores} error${errores === 1 ? '' : 'es'} (✖) y hay que corregirlo antes de publicar el ranking.` : x.msg.replace(/(en|de) la hoja INICIO/g, 'en los datos del ranking')));
+      .map((x) => (x.cod === 'VR6' ? `Los datos del ranking tienen ${errores} error${errores === 1 ? '' : 'es'} (✖) y hay que corregirlo antes de publicar el ranking.`
+        : x.msg.replace(/(en|de) la hoja INICIO/g, 'en los datos del ranking').replace(/^Esta hoja WEB no es la del Excel del ranking.*$/, 'El ranking calculado no tiene una versión que la web admita. Avisa a quien mantiene la web.')
+          .replace('¿Se guardó el Excel después de calcular?', 'Avisa a quien mantiene la web.')));
+    // El identificador tampoco puede llevar el nombre de un jugador que aún no sale en el ranking (las carpetas de la web no se cifran)
+    const palabrasDe = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-zñ]+/);
+    const nombres = new Set(datos.jugadores.flatMap((j) => [j.nombre, j.apellido1, j.apellido2].flatMap(palabrasDe)).filter((p) => p.length >= 3));
+    const delata = String((datos.ajustes && datos.ajustes.web_id) || '').split('-').find((p) => nombres.has(p));
+    if (delata && !mal.some((m) => m.includes(`«${delata}»`))) mal.push(`El identificador del ranking lleva «${delata}», que es el nombre o el apellido de un jugador. Las carpetas de la web no se cifran: avisa a quien mantiene la web para cambiarlo.`);
     return mal.length > 3 ? [...mal.slice(0, 3), `Y ${mal.length - 3} fallos más como estos.`] : mal;
   }
   /* El ranking que se publica sale siempre de los datos de ahora: primero se mira lo publicado (su sha) y después los datos, para que no se quede fuera lo que sumó otra mesa.
@@ -436,7 +449,9 @@
       const ruta = `datos/${id}/actual.json`, viejo = await leerArchivo('web', ruta);
       const n = await leerNombres(), d = await leerDatosRanking(temporada);
       const doc = construir(d.datos, n && n.datos);
-      const indice = await leer('web', 'datos/indice.json'), mal = bloqueosDelRanking(d.datos, doc, indice && indice.json);
+      const indice = await leer('web', 'datos/indice.json');
+      if (!indice) throw new ErrorGH(0, 'No puedo leer datos/indice.json de la web, así que no publico el ranking. Vuelve a intentarlo en un momento.', 'web');
+      const mal = bloqueosDelRanking(d.datos, doc, indice.json);
       if (mal.length) throw new ErrorGH(0, `No publico el ranking. ${mal.join(' ')} El ranking de la web no se ha cambiado. Si este torneo ya se guardó en los datos del ranking (programas-domino), sigue guardado. Para publicar el campeonato sin el ranking, elige «Ahora no» en «Ranking».`, 'web');
       try { await escribir('web', ruta, await cifrarPara('web', ruta, aTexto(doc)), viejo && viejo.sha, mensaje); return doc; }
       catch (e) { if (!choque(e) || intento >= 3) throw e; }
@@ -1016,7 +1031,14 @@
   }
 
   /* Ejecuta los pasos en orden. Si uno falla, devuelve lo hecho y lo que queda para poder repetirlo. */
+  let ejecutando = false;
   async function ejecutar(pasos, alAnotar) {
+    // Las escrituras de la web se juntan en una variable común (`lote`): dos publicaciones a la vez se mezclarían
+    if (ejecutando) return { hechos: [], pendientes: pasos, error: new ErrorGH(0, 'Hay otra publicación en marcha. Espera a que termine y vuelve a intentarlo.', 'web') };
+    ejecutando = true;
+    try { return await enOrden(pasos, alAnotar); } finally { ejecutando = false; }
+  }
+  async function enOrden(pasos, alAnotar) {
     const hechos = [];
     const anotar = (t) => { hechos.push(t); if (alAnotar) alAnotar(t); };
     for (let i = 0; i < pasos.length; i++) {

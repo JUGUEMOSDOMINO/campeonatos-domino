@@ -130,12 +130,12 @@
     });
   }
 
-  // Lo que se propone antes de preguntar. `puntua`: null = hay que preguntarlo (individual).
+  // Lo que se propone antes de preguntar. Los individuales no puntúan para el ranking.
   function porDefecto(json) {
     const t = json.torneo || {};
     return {
       tipo: t.tipo === 'sp' ? 'sp' : /\bopen\b/i.test(t.nombre || '') ? 'federacion' : 'asociacion',
-      puntua: t.tipo === 'individual' ? null : t.tipo === 'sp' || t.tipo === 'parejas',
+      puntua: t.tipo === 'sp' || t.tipo === 'parejas',
       nombre: String(t.nombre || '').trim().slice(0, 60), fecha: /^\d{4}-\d{2}-\d{2}$/.test(t.fecha || '') ? t.fecha : '', partidas: Number.isInteger(t.n_jornadas) ? t.n_jornadas : null,
     };
   }

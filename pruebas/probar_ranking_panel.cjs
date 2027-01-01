@@ -116,8 +116,8 @@ ok('un campeonato individual: una licencia por fila', () => {
   assert.deepStrictEqual(b.filas[1], ['A', 2, 90002, completo(1), null, null, null, null, null, null, null, null]);
   assert(!b.avisos.some((a) => /sin licencia/.test(a)));
 });
-ok('qué se propone: parejas y Súper Prestigio puntúan, individual se pregunta, «Open» es de Federación', () => {
-  assert.deepStrictEqual([R.porDefecto(publicado(2)).puntua, R.porDefecto(publicado(2, { tipo: 'sp' })).puntua, R.porDefecto(publicado(2, { tipo: 'individual' })).puntua], [true, true, null]);
+ok('qué se propone: parejas y Súper Prestigio puntúan, individual no, «Open» es de Federación', () => {
+  assert.deepStrictEqual([R.porDefecto(publicado(2)).puntua, R.porDefecto(publicado(2, { tipo: 'sp' })).puntua, R.porDefecto(publicado(2, { tipo: 'individual' })).puntua], [true, true, false]);
   assert.deepStrictEqual([R.porDefecto(publicado(2)).tipo, R.porDefecto(publicado(2, { tipo: 'sp' })).tipo, R.porDefecto(publicado(2, { nombre: 'Open de ejemplo' })).tipo], ['asociacion', 'sp', 'federacion']);
 });
 ok('el mismo torneo otra vez lo sustituye (por identificador y, si no lo tenía, por nombre y fecha) y no lo duplica', () => {
