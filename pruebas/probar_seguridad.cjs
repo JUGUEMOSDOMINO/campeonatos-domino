@@ -53,7 +53,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     'assets/libro-portada.jpg', 'icon-512.png',
     'img/banner-calendario.png', 'img/favicon-192.png', 'img/favicon-32.png', 'img/favicon.svg', 'img/logo-barra-oscuro.svg', 'img/logo-barra.svg',
     'img/jaume-i/logo-blanca-doble.jpg', 'img/jaume-i/logo-federacion.jpg', 'img/jaume-i/logo-torrefiel.jpg',
-    'img/torrefiel-17/bases-17-torrefiel.jpeg', 'pruebas/datos/sp-ejemplo/normativa.pdf',
+    'pruebas/datos/sp-ejemplo/normativa.pdf',
   ];
   const nuevas = sigue.filter((f) => /\.(jpe?g|png|gif|webp|svg|ico|bmp|tiff?|heic|heif|avif|pdf)$/i.test(f) && !IMAGENES.includes(f));
   assert.deepStrictEqual(nuevas, [], AVISO + ' Imagen o PDF que no está en la lista cerrada: ' + nuevas.join(', ') +
