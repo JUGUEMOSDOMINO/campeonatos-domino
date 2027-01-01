@@ -235,7 +235,7 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     assert((await x.pg.textContent('#pub-nota')).includes('quién es cada jugador'));
     await x.pg.click('#apartado-ranking button:text("Confirmar las 40 propuestas")');
     await x.pg.waitForSelector('#rk-como-queda');
-    assert.strictEqual(await x.pg.locator('#bloque-excel').count(), 1, 'el bloque para el Excel sigue a mano, plegado');
+    assert.strictEqual(await x.pg.locator('#bloque-excel, #copiar-bloque, #bloque-ranking').count(), 0, 'con el ranking en el panel no hay nada que copiar al Excel');
     await sinCortes(x.pg, '#apartado-ranking');
     assert.strictEqual(await x.pg.isDisabled('#publicar'), false, await x.pg.textContent('#pub-nota'));
     await publicar(x.pg);
@@ -245,7 +245,7 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     assert.deepStrictEqual([t.resultados[0].lic1, t.resultados[0].lic2], [9001, 9002]);
     assert.deepStrictEqual(t.resultados.filter((r) => r.caso != null).map((r) => [r.puesto, String(r.caso)]), [[2, '10'], [20, '10']]);
     assert.deepStrictEqual(rankingWeb(x.api).torneos.map((y) => y.col), [1]);
-    limpio(x); bien('Hoja de resumen: se suma con las mismas preguntas, y el bloque para el Excel sigue disponible');
+    limpio(x); bien('Hoja de resumen: se suma con las mismas preguntas, sin bloque para copiar');
     await x.ctx.close();
   }
 

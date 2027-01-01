@@ -66,7 +66,7 @@
     const bloqueos = (datos) => M.bloqueosDelRanking(datos, documento(datos), S.indice);
     const cuentas = (datos) => `${plural(datos.jugadores.length, 'jugador', 'jugadores')}, ${plural(datos.licencias.length, 'licencia', 'licencias')} y ${plural(datos.torneos.length, 'torneo', 'torneos')}`;
 
-    const VISTAS = [['jugadores', 'Jugadores y licencias', () => vistaJugadores()], ['enero', 'Lista de enero', () => vistaEnero()], ['torneos', 'Torneos', () => vistaTorneos()]];
+    const VISTAS = [['jugadores', 'Jugadores y licencias', () => vistaJugadores()], ['enero', 'Lista de enero', () => vistaEnero()], ['torneos', 'Torneos', () => vistaTorneos()], ['excel', 'Descargar el Excel', () => vistaDescargar()]];
     function abrirVista(id) {
       S.vista = id; limpiarSalida();
       for (const x of $('#rk8-menu').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x.dataset.vista === id));
@@ -137,8 +137,8 @@
       acciones(guardarBoton, boton('Cancelar', () => poner(caja), true)));
       (guardarBoton || caja).scrollIntoView({ block: 'nearest' });
     }
-    async function guardar(vista, nuevo, que, cambiar, publica) {
-      const temporada = S.temporada, visto = JSON.stringify(vista), quedara = sinHistorial(nuevo);
+    async function guardar(vista, nuevo, que, cambiar, publica, temporada = S.temporada, extra = []) {
+      const visto = JSON.stringify(vista), quedara = sinHistorial(nuevo);
       const privado = (txt, fn) => ({ privado: true, txt, fn });
       const privados = [
         privado('Guardar los datos del ranking en programas-domino (privado)', () => M.guardarDatosRanking(temporada, (d) => {
@@ -146,6 +146,7 @@
           if (JSON.stringify(d) !== visto) throw new Error(DISTINTOS);
           return C.anotar(d, cambiar(d), que, M.ahora());
         })),
+        ...extra.map((p) => privado(p.txt, p.fn)),
         privado('Apuntarlo en DESCARGAS.md', () => M.anotarDatosRankingEnDescargas(temporada, AR.fechaHoy())),
       ];
       // Primero lo privado y después la web: si la web falla, queda el botón «Publicar»
@@ -453,6 +454,76 @@
         retirada: numeroOTexto(valor(`${id}-ret`)), caso: valor(`${id}-caso`), sustituye_a: numeroOTexto(valor(`${id}-sa`)),
         lic_sust: licDe(`${id}-s-lic`), nombre_sust: valor(`${id}-s-nombre`), partidas_sust: numeroOTexto(valor(`${id}-ps`)) })));
     }
+
+    /* ---------- E. el Excel, segunda vía ---------- */
+    function vistaDescargar() {
+      poner($('#rk8-caja'), el('h3', { class: 'subtitulo' }, 'Descargar el Excel del ranking'),
+        nota('Es el Excel de la Mesa relleno con los datos de ahora. Ábrelo y guárdalo en Excel para que haga sus cuentas.'),
+        acciones(boton('Descargar el Excel del ranking', () => tarea('rk-bajar', 'Preparando el Excel…', descargar), false, 'rk8-descargar')), el('div', { id: 'rk8-bajado', 'aria-live': 'polite' }));
+    }
+    async function descargar() {
+      const temporada = S.temporada, x = await M.leerDatosRanking(temporada), plantilla = await M.rankingExcel();
+      const caja = $('#rk8-bajado');
+      if (!x || !plantilla) { poner(caja, nota('No encuentro en programas-domino el Excel del ranking que hay que rellenar. Súbelo en «5. Archivos para descargar».', true)); return; }
+      const bytes = await window.ExcelRanking.rellenar(plantilla.bytes, x.datos);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = el('a', { download: `Ranking_FVD_${temporada}.xlsx` });
+      a.href = url;   // aquí y no en el(): este enlace es de un archivo hecho en este ordenador
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      poner(caja, nota(`Descargado: Ranking_FVD_${temporada}.xlsx. Lleva nombres y licencias: no lo envíes ni lo subas fuera.`));
+    }
+    const antesDe = (bytes, datos) => {
+      let cuando = null;
+      try { const p = XLSX.read(bytes, { type: 'array', bookProps: true }).Props; cuando = p && p.ModifiedDate ? new Date(p.ModifiedDate) : null; } catch (e) { cuando = null; }
+      const ultimo = ((datos.historial || [])[0] || {}).fecha;
+      return !!(cuando && ultimo && cuando < new Date(ultimo));
+    };
+    // Un Excel del ranking elegido en «4. Subir archivo». → la frase que se dice allí, o null si hay que seguir como siempre (el ranking no está en el panel)
+    async function excelSubido(bytes) {
+      const temporadas = await M.temporadasRanking();
+      if (!temporadas.length) return null;
+      const x = leerExcel(bytes);
+      if (x.error) return null;
+      const { temporada } = x.datos, ultima = temporadas[0];
+      const actual = await M.leerDatosRanking(ultima);
+      const mismoSitio = !!actual && actual.datos.ajustes.web_id === x.datos.ajustes.web_id;
+      if (temporada !== ultima && mismoSitio && temporada < ultima) return `Ese Excel es de la temporada ${temporada} y el panel ya lleva la ${ultima}. No lo publico: pisaría el ranking de la web.`;
+      if (!temporadas.includes(temporada) && !mismoSitio) return null;
+      S.vista = null; limpiarSalida();
+      if (!(await leerTodo())) return 'El ranking ya se lleva desde el panel, pero no he podido leerlo. Mira «8. Ranking».';
+      $('#plegar-ranking').open = true;
+      if (temporadas.includes(temporada)) await verExcel(bytes, x.datos);
+      else { poner($('#rk8-caja'), el('div', { id: 'rk8-pasar', 'aria-live': 'polite' })); await revisarPasar(bytes); }
+      $('#paso-ranking').scrollIntoView();
+      return 'El ranking ya se lleva desde el panel: este Excel no se publica solo. Mira abajo, en «8. Ranking», lo que cambiaría.';
+    }
+    async function verExcel(bytes, delExcel) {
+      const { temporada } = delExcel, x = await M.leerDatosRanking(temporada);
+      const vista = x.datos, nuevo = C.importarSobre(vista, delExcel), caja = $('#rk8-caja');
+      const titulo = el('h3', { class: 'subtitulo' }, `El Excel de la temporada ${temporada}`);
+      const dif = C.diferencias(vista, nuevo);
+      if (dif.nada) { poner(caja, titulo, el('p', { class: 'nota', id: 'rk8-excel-igual' }, 'Dice lo mismo que el panel. No hay nada que cambiar.')); return; }
+      const pierde = Object.values(dif.pierde).some((v) => v.length);
+      const malos = C.visibles(nuevo).filter((a) => a.nivel === '✖'), mal = bloqueos(nuevo), publica = !mal.length, cambios = C.cambiosEntre(vista, nuevo);
+      const viejo = antesDe(bytes, vista) ? el('p', { class: 'nota caja', id: 'rk8-excel-viejo' }, `⚠ Este Excel es de antes del último cambio hecho en el panel (${instante(vista.historial[0].fecha)}). Si lo traes, ese cambio se puede perder.`) : null;
+      const sinNada = { torneos: [], jugadores: [], licencias: [] };
+      const perdido = pierde ? el('div', null, verDiferencias({ pierde: dif.pierde, anade: sinNada, cambia: sinNada, ajustes: [] })) : el('p', { class: 'nota', id: 'rk8-nada-perdido' }, el('b', null, 'SE PIERDE: '), 'nada.');
+      const traer = boton('Sustituir los datos del panel con este Excel', () => {
+        traer.disabled = true;
+        poner($('#rk8-confirmar'), el('div', { class: 'aviso-accion' }, el('p', null, el('b', null, pierde ? '¿Seguro? Lo de «SE PIERDE» desaparece del panel.' : '¿Sustituir los datos del panel?'))),
+          acciones(boton('Sí, sustituir', () => { poner(caja); guardar(vista, nuevo, 'Traído un Excel del ranking', (d) => C.importarSobre(d, delExcel), publica, temporada,
+            [{ txt: 'Guardar el Excel en programas-domino (privado)', fn: async () => { if (await M.estadoExcelRanking(temporada, bytes) !== 'igual') await M.guardarExcelRanking(temporada, bytes); await M.anotarExcelRankingEnDescargas(temporada, AR.fechaHoy()); } }]); }, false, 'rk8-si'),
+          boton('No', () => { traer.disabled = false; poner($('#rk8-confirmar')); }, true)));
+      }, false, 'rk8-traer');
+      poner(caja, titulo, pierde ? [perdido, viejo] : [viejo, perdido],
+        verDiferencias({ ...dif, pierde: sinNada }),
+        el('h4', null, 'Cómo queda el ranking'),
+        cambios.length ? listaLarga(cambios.map(fraseCambio), 'avisa', 'rk8-cambios') : el('p', null, 'Nadie cambia de puesto, puntos ni licencia.'),
+        mal.length ? [nota('Los datos se guardan, pero la web no cambiará hasta corregir esto:', true), listaLarga(malos.length ? malos.map((a) => a.texto) : mal, 'bloquea', 'rk8-excel-equis')] : null,
+        acciones(traer, boton('No traer nada', () => poner(caja), true)), el('div', { id: 'rk8-confirmar' }));
+    }
+    window.RankingApartado = { excelSubido };
 
     $('#plegar-ranking').addEventListener('toggle', () => { if ($('#plegar-ranking').open && !S.leido) cargar(); });
   });

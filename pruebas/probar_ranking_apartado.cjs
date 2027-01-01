@@ -283,6 +283,70 @@ function excel(datos, web) {
     await limpio(x);
   }
 
+  console.log('E. El Excel, segunda vía');
+  const subir = async (x, f) => { await x.pg.setInputFiles('#archivo', f); await x.pg.waitForSelector('#ranking-en-panel'); await quieto(x.pg); };
+  for (const ancho of [1000, 320]) {
+    // El panel va por delante: un jugador y una licencia más, y un torneo más que el Excel antiguo
+    const panel = datosDePrueba();
+    panel.jugadores.push({ fila: 3 + N, codigo: cod(N), ...persona(N), renuncia_ce: false, plaza_suelta: null, notas: null });
+    panel.licencias.push({ fila: 3 + N, licencia: 9801, codigo: cod(N), asociacion: 'Asociación de ejemplo', desde: 2026, hasta: null, alta: null });
+    panel.historial = [{ fecha: new Date(Date.now() + 86400000).toISOString().replace(/\.\d{3}Z$/, 'Z'), que: 'Añadido un jugador', cambios: [] }];   // después de que se guardara el Excel
+    const viejo = datosDePrueba(); viejo.torneos = [viejo.torneos[0]];
+    const x = await escenario({ datos: panel, ancho, abrir: false });
+    await subir(x, excel(viejo));
+    await x.pg.waitForSelector('#rk8-traer');
+    assert((await x.pg.textContent('#ranking-en-panel')).includes('no se publica solo'));
+    const pierde = await x.pg.textContent('#rk8-pierde');
+    assert(/2º Open/.test(pierde) && /9801/.test(pierde) && pierde.includes(cod(N)), pierde);
+    assert(await x.pg.isVisible('#rk8-excel-viejo'), 'avisa de que es más antiguo');
+    assert.strictEqual(await x.pg.evaluate(() => { const a = document.querySelector('#rk8-pierde'), b = document.querySelector('#rk8-excel-viejo'); return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }), true, 'lo que se pierde, lo primero');
+    await sinCortes(x.pg);
+    await x.pg.click('#rk8-traer');
+    assert.deepStrictEqual(puts(x), [], 'nada sin la segunda confirmación');
+    await x.pg.click('#rk8-si'); await terminado(x.pg);
+    const d = datosDe(x.api);
+    assert.deepStrictEqual([d.torneos.length, d.jugadores.length, d.historial[0].que, d.historial.length], [1, N, 'Traído un Excel del ranking', 2]);
+    assert(x.api.repos.prog.has(EXCEL) && webDe(x).torneos.length === 1);
+    bien(`${ancho} px: un Excel antiguo dice primero lo que SE PIERDE y que es viejo; con doble confirmación sustituye`);
+    await limpio(x);
+  }
+  {
+    const x = await escenario({ datos: datosDePrueba(), abrir: false });
+    await subir(x, excel(datosDePrueba()));
+    await x.pg.waitForSelector('#rk8-excel-igual');
+    assert.deepStrictEqual(puts(x), []);
+    const otra = datosDePrueba(); otra.temporada = '2025-26';
+    await x.pg.setInputFiles('#archivo', excel(otra));
+    await x.pg.waitForFunction(() => /pisaría/.test((document.querySelector('#ranking-en-panel') || {}).textContent || ''));
+    assert.deepStrictEqual(puts(x), []);
+    // Descargar: el Excel de la Mesa con los datos de ahora; al subirlo, dice lo mismo
+    x.api.poner('prog', EXCEL, fs.readFileSync(excel(datosDePrueba())));
+    await quieto(x.pg);
+    await x.pg.evaluate(() => { document.querySelector('#plegar-ranking').open = true; });
+    await x.pg.click('#rk8-menu button[data-vista=excel]');
+    const [bajada] = await Promise.all([x.pg.waitForEvent('download'), x.pg.click('#rk8-descargar')]);
+    assert.strictEqual(bajada.suggestedFilename(), `Ranking_FVD_${T}.xlsx`);
+    const guardado = path.join(tmp, 'bajado.xlsx'); await bajada.saveAs(guardado);
+    await subir(x, guardado);
+    await x.pg.waitForSelector('#rk8-excel-igual');
+    await sinCortes(x.pg);
+    bien('el mismo Excel no cambia nada, el de otra temporada anterior no se publica y el descargado vuelve igual');
+    await limpio(x);
+  }
+
+  {
+    const x = await escenario({ datos: datosDePrueba(), abrir: false });
+    const NM = require('../assets/nombres.js');
+    x.api.poner('prog', 'entregables/del_arbitro/ranking-fvd/nombres_jugadores.json', Buffer.from(JSON.stringify(NM.aplicar(NM.vacio(), [{ op: 'persona', j: cod(0) }]))));
+    await x.pg.click('#plegar-nombres > summary');
+    await x.pg.fill('#persona-buscar', '9001'); await x.pg.click('#persona-buscar-boton');
+    await x.pg.waitForSelector('#persona-en-panel'); await quieto(x.pg);
+    assert.strictEqual(await x.pg.locator('#persona-lics, #persona-rk, #persona-sin-ranking').count(), 0);
+    assert.strictEqual(x.api.reqs.some((r) => /git\/blobs/.test(r.ruta)), false, 'no lee ningún Excel del ranking');
+    bien('«Nombres y jugadores» busca en los datos y manda a «8. Ranking» para la licencia');
+    await limpio(x);
+  }
+
   console.log(`\n${hechos} comprobaciones bien`);
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });
