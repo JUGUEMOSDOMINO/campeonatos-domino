@@ -1,0 +1,34 @@
+{
+ "tipo": "extra",
+ "pagina": "jugar",
+ "estrategia": {
+  "version": 1,
+  "nivel": "inventado",
+  "definiciones": [
+   ["total", "suma(mano, f.a + f.b)"],
+   ["iguales", "cuenta(jugadas, f.a == f.b)"]
+  ],
+  "niveles": {
+   "inventado": {
+    "reglas": [
+     { "si": "doble", "puntos": "3" },
+     { "si": "lado == 'left'", "puntos": "0.5" },
+     { "si": "puntos % 2 == 1", "puntos": "iguales + 1" },
+     { "si": "total > 30 && !doble", "puntos": "-puntos / 10" },
+     { "si": "si", "puntos": "min(a, b) * 0.01" }
+    ],
+    "pausa": [
+     { "si": "cuenta(jugadas, si) == 1", "tipo": "corta", "ms": 1500, "burbuja": false },
+     { "si": "si", "tipo": "larga", "ms": 2100, "burbuja": true }
+    ],
+    "tiempos": [
+     { "si": "segundos < 7", "tipo": "corta" },
+     { "si": "si", "tipo": "larga" }
+    ],
+    "deduce": [
+     { "si": "tiempo == 'larga' && a == 6", "palo": "abre" }
+    ]
+   }
+  }
+ }
+}
