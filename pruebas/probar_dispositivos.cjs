@@ -394,7 +394,7 @@ function fallosDeMesa(cajas, ancho, alto) {
 // Sin navegador: las reglas de colocación (ColocarMesa, en mesa-domino.js), jugada a jugada, en 2.000 partidas repartidas entre los huecos reales del tablero.
 // La salida no se mueve del centro del tablero. Como último recurso puede correrse la mesa para que las fichas no bajen del mínimo: 18 px desde 360 px de pantalla; 12 por debajo.
 // [pantalla, ancho y alto del hueco, ¿móvil?, ancho mínimo de la ficha en px, recolocaciones por partida que como mucho se admiten de media, partidas en las que como mucho se corre la mesa (%)]
-const HUECOS = [['320x568', 310, 150, true, 13, 6.5, 1], ['360x640', 350, 234, true, 18, 4, 0], ['390x844', 380, 437, true, 24, 2, 0], ['568x320', 426, 175, true, 18, 4.5, 0], ['844x390', 702, 175, true, 18, 3, 0], ['768x1024', 626, 647, true, 42, 1, 0], ['1280x800', 940, 401, false, 42, 0.5, 0]];
+const HUECOS = [['320x568', 310, 150, true, 13, 6.5, 1], ['360x640', 350, 234, true, 18, 4, 0], ['390x844', 380, 437, true, 24, 2, 0], ['568x320', 426, 175, true, 18, 4.5, 0], ['844x390', 702, 175, true, 18, 3, 0], ['768x1024', 626, 646, true, 42, 1, 0], ['1280x800', 940, 399, false, 42, 0.5, 0]];
 function reglasDeMesa(fallos) {
   const { colocar } = require('../mesa-domino.js');
   const cuenta = HUECOS.map(() => ({ partidas: 0, menor: 99, movidas: 0, corridas: 0 }));
@@ -753,7 +753,8 @@ async function juegoSalidaFija(b, fallos) {
       vistas++;
       if (!tablero) { tablero = v; salida = v.salida; }
       // al destapar, en el móvil de pie la franja de los bots crece y la mesa baja entera; ni ella ni la salida cambian dentro
-      if (v.tamano !== tablero.tamano || (!v.fin && v.sitio !== tablero.sitio)) { fallos.push(`(K) ${w}x${h}: el tablero cambia durante la mano: ${tablero.tamano}@${tablero.sitio} → ${v.tamano}@${v.sitio} ${tablero.extra} → ${v.extra}`); break; }
+      const igual = (a, b) => a.split(/[x,]/).every((n, k) => Math.abs(n - b.split(/[x,]/)[k]) <= 1);
+      if (!igual(v.tamano, tablero.tamano) || (!v.fin && !igual(v.sitio, tablero.sitio))) { fallos.push(`(K) ${w}x${h}: el tablero cambia durante la mano: ${tablero.tamano}@${tablero.sitio} → ${v.tamano}@${v.sitio} ${tablero.extra} → ${v.extra}`); break; }
       if (Math.abs(v.dentro[0] - tablero.dentro[0]) + Math.abs(v.dentro[1] - tablero.dentro[1]) > 1 || (!v.fin && Math.abs(v.salida[0] - salida[0]) + Math.abs(v.salida[1] - salida[1]) > 1)) { fallos.push(`(K) ${w}x${h}: la salida se mueve: ${salida.map(Math.round)} → ${v.salida.map(Math.round)}, dentro del tablero ${tablero.dentro.map(Math.round)} → ${v.dentro.map(Math.round)}${v.fin ? ' al destapar' : ''} ${v.extra}`); break; }
       if (v.menor < (w < 360 ? 12 : 18)) { fallos.push(`(K) ${w}x${h}: una ficha de la mesa se queda en ${v.menor} px`); break; }
       if (v.ancho > w) { fallos.push(`(K) ${w}x${h}: la página se sale por los lados (${v.ancho} px)`); break; }

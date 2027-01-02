@@ -142,6 +142,7 @@ button {
 .left-zone .player-badge, .right-zone .player-badge { flex-direction: column; text-align: center; width: 100%; }
 
 .player-badge {
+    line-height: 1.3;   /* el alto no depende de la letra que tenga cada aparato: así la mesa no cambia cuando sale un aviso */
     background: rgba(0, 0, 0, 0.65);
     padding: 4px 12px;
     border-radius: 15px;
