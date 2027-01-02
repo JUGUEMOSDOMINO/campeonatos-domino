@@ -105,19 +105,36 @@
   }
 
   /* ---------- datos de la partida ---------- */
-  const DEL_TURNO = 'mano mesa izq der yo sig comp ant fichas mias salidas fallos dobleSalido duenoIzq duenoDer tiempoIzq tiempoDer paloSalida salidor historia sinVer puntosMesa jugadas puedeCerrar'.split(' ');
+  const DEL_TURNO = 'mano mesa izq der yo sig comp ant fichas mias salidas fallos dobleSalido duenoIzq duenoDer tiempoIzq tiempoDer paloSalida salidor historia pasos sinVer puntosMesa jugadas puedeCerrar'.split(' ');
   const DE_LA_JUGADA = 'idx a b lado doble puntos corta abre nuevaIzq nuevaDer tras cierra'.split(' ');
   const DE_LO_JUGADO = 'jugador a b lado doble corta abre tiempo'.split(' ');
   const sietes = (v) => new Array(7).fill(v);
   const contar = (r, x, y) => { r[x]++; if (x !== y) r[y]++; return r; };
   const clave = (x, y) => Math.min(x, y) * 7 + Math.max(x, y);
 
+  /* pasos[jugador][palo]: ha pasado con ese palo en una punta. Sale de la historia: entre dos jugadas seguidas pasaron los de en medio.
+     Son solo los pases; «fallos» lleva además lo que se deduce. Sin la historia desde la salida no se sabe ninguno. */
+  function pases(historia, yo) {
+    const r = [0, 1, 2, 3].map(() => sietes(false)), salida = historia[0];
+    if (!salida || salida.side !== 'center') return r;
+    const puntas = [salida.tile.a, salida.tile.b];
+    let antes = salida.player;
+    const pasan = (hasta) => { for (let j = (antes + 1) % 4; j !== hasta; j = (j + 1) % 4) puntas.forEach((palo) => { r[j][palo] = true; }); };
+    for (const x of historia.slice(1)) {
+      pasan(x.player);
+      puntas[puntas[0] === x.cutSuit ? 0 : 1] = x.openedSuit;
+      antes = x.player;
+    }
+    pasan(yo);
+    return r;
+  }
+
   function datosTurno(st, yo, jugadas) {
     const m = st.memory, mano = st.hands[yo], vistas = new Set([...st.board.map((t) => clave(t.left, t.right)), ...mano.map((t) => clave(t.a, t.b))]), sinVer = [];
     for (let a = 0; a < 7; a++) for (let b = a; b < 7; b++) if (!vistas.has(clave(a, b))) sinVer.push({ a, b });
     return { mano, mesa: st.board.length, izq: st.leftEnd, der: st.rightEnd, yo, sig: (yo + 1) % 4, comp: (yo + 2) % 4, ant: (yo + 3) % 4, fichas: st.hands.map((h) => h.length),
       mias: mano.reduce((r, t) => contar(r, t.a, t.b), sietes(0)), salidas: m.playedCount, fallos: m.voids, dobleSalido: m.doublesPlayed, duenoIzq: m.leftOwner, duenoDer: m.rightOwner,
-      tiempoIzq: m.leftThought, tiempoDer: m.rightThought, paloSalida: m.startingSuit, salidor: st.startingPlayer, historia: m.moves, sinVer,
+      tiempoIzq: m.leftThought, tiempoDer: m.rightThought, paloSalida: m.startingSuit, salidor: st.startingPlayer, historia: m.moves, pasos: pases(m.moves, yo), sinVer,
       puntosMesa: st.board.reduce((s, t) => s + t.left + t.right, 0), jugadas: jugadas.map((j) => ({ idx: j.idx, a: j.tile.a, b: j.tile.b, lado: j.side, cierra: datosJugada(st, j).cierra })) };
   }
   function datosJugada(st, { idx, tile: { a, b }, side: lado }) {
