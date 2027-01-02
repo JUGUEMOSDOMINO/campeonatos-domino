@@ -237,9 +237,22 @@ const ColocarMesa = (() => {
 // === FIN COLOCACIÓN ===
 
 // === INICIO BLOQUE 1 DE 4 ===
-// En Node (las pruebas) solo están las cuentas; en la página, además, el juego
+// En Node (las pruebas) solo están las cuentas; en la página, además, el juego.
+// Empieza cuando la web avisa de que se ha escrito la contraseña y entrega la estrategia de los bots, ya descifrada (assets/web.js). Es lo único que el juego toma del resto de la web.
+// Si la estrategia está dañada o es de otra versión, lo dice y no empieza.
 if (typeof module !== 'undefined') module.exports = ColocarMesa;
-else document.addEventListener('DOMContentLoaded', () => {
+else document.addEventListener('extra-listo', (ev) => {
+    let bots;
+    try { bots = window.DominoMotor.preparar(ev.detail.estrategia); } catch (e) {
+        console.error(e);
+        const aviso = document.createElement('p');
+        aviso.id = 'sin-bots'; aviso.className = 'aviso alerta'; aviso.setAttribute('role', 'alert');
+        aviso.textContent = 'El juego no se puede abrir: los datos de los bots están dañados o son de otra versión. Avisa a la mesa de control.';
+        document.querySelector('main').replaceChildren(aviso);
+        return;
+    }
+    document.querySelectorAll('.tras-clave').forEach((e) => e.classList.remove('tras-clave', 'hidden'));
+
     let TARGET_SCORE = 300;
     const TURN_TIME_LIMIT = 20;
     const STORAGE_RANKING_KEY = 'domino_fed_ranking_v2';
@@ -1145,7 +1158,7 @@ else document.addEventListener('DOMContentLoaded', () => {
         state.pendingTileIndex = null;
         state.gameActive = true;
         state.revealHands = false;
-        state.memory = window.DominoAI ? window.DominoAI.createEmptyMemory() : null;
+        state.memory = window.DominoMotor.memoria();
 
         dom.mesaTexto.textContent = '';
         if (focoEnMiZona()) dom.handContainers.at(0).focus();
@@ -1278,7 +1291,7 @@ else document.addEventListener('DOMContentLoaded', () => {
                     setLog(`Única jugada posible (${onlyTile.a}|${onlyTile.b})...`);
                     state.botTimeout = setTimeout(() => {
                         if (state.gameActive && state.currentTurn === 0) {
-                            playTile(0, onlyIdx, validSides.at(0), 'fast');
+                            playTile(0, onlyIdx, validSides.at(0), bots.tiempoDe(0));
                         }
                     }, 2900);
                 } else {
@@ -1300,7 +1313,7 @@ else document.addEventListener('DOMContentLoaded', () => {
             }
         } else {
             dom.btnPass.classList.add('hidden');
-            planAndExecuteBotTurn(p, possibleClose);
+            planAndExecuteBotTurn(p);
         }
     }
     
@@ -1403,7 +1416,7 @@ else document.addEventListener('DOMContentLoaded', () => {
         state.pendingTileIndex = null;
     }
 
-       function planAndExecuteBotTurn(botIdx, possibleClose = false) {
+       function planAndExecuteBotTurn(botIdx) {
         if (!state.gameActive || state.currentTurn !== botIdx) return;
 
         const hand = state.hands.at(botIdx);
@@ -1427,36 +1440,23 @@ else document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Delegar análisis táctico y Sistema Combinado FED al motor DominoAI
-        const decision = window.DominoAI.decideBotMove(
-            state,
-            botIdx,
-            validMoves,
-            possibleClose,
-            isClosingPlay
-        );
+        const { jugada, tiempo, ms, burbuja } = bots.decidir(state, botIdx, validMoves);
 
-        showThought(botIdx, decision.showBubble ? 'Pensando...' : '', 0);
+        showThought(botIdx, burbuja ? 'Pensando...' : '', 0);
         state.botTimeout = setTimeout(() => {
-            playTile(botIdx, decision.move.idx, decision.move.side, decision.thoughtType);
-        }, decision.delayMs);
+            playTile(botIdx, jugada.idx, jugada.side, tiempo);
+        }, ms);
     }
 
 // === FIN BLOQUE 3B ===
 // === INICIO BLOQUE 4A ===
-            // === INICIO PLAYTILE (CON MEMORIA TÁCTICA Y CIERRE INMEDIATO) ===
+            // === INICIO PLAYTILE (CON MEMORIA Y CIERRE INMEDIATO) ===
     function playTile(playerIdx, tileIndex, side, explicitThought = null) {
         clearTimers();
         hideSideSelector();
         dom.btnPass.classList.add('hidden');
 
-        let thoughtType = explicitThought;
-        if (!thoughtType) {
-            const elapsedSec = (Date.now() - (state.turnStartTime || Date.now())) / 1000;
-            if (elapsedSec < 4.5) thoughtType = 'fast';
-            else if (elapsedSec <= 10.5) thoughtType = 'normal';
-            else thoughtType = 'long';
-        }
+        const thoughtType = explicitThought || bots.tiempoDe((Date.now() - (state.turnStartTime || Date.now())) / 1000);
 
         const prevLeft = state.leftEnd;
         const prevRight = state.rightEnd;
@@ -1500,16 +1500,7 @@ else document.addEventListener('DOMContentLoaded', () => {
             openedSuit = state.rightEnd;
         }
 
-        if (window.DominoAI) {
-            window.DominoAI.recordMove(state, {
-                playerIdx,
-                tile,
-                side,
-                cutSuit,
-                openedSuit,
-                thoughtType
-            });
-        }
+        bots.anotar(state, { jugador: playerIdx, ficha: tile, lado: side, corta: cutSuit, abre: openedSuit, tiempo: thoughtType });
 
         sound.clack();
         state.consecutivePasses = 0;
@@ -1545,16 +1536,14 @@ else document.addEventListener('DOMContentLoaded', () => {
         beginTurn();
     }
    
-     // === FIN PLAYTILE (CON MEMORIA TÁCTICA Y CIERRE INMEDIATO) ===
+     // === FIN PLAYTILE (CON MEMORIA Y CIERRE INMEDIATO) ===
 
     function passTurn(playerIdx, byTimeout) {
         clearTimers();
         hideSideSelector();
         dom.btnPass.classList.add('hidden');
 
-        if (window.DominoAI) {
-            window.DominoAI.recordPass(state, playerIdx);
-        }
+        window.DominoMotor.anotarPaso(state, playerIdx);
 
         sound.pass();
         state.consecutivePasses++;
@@ -2057,11 +2046,7 @@ else document.addEventListener('DOMContentLoaded', () => {
 
             state.scores = s.scores || { us: 0, them: 0 };
             state.scoreHistory = Array.isArray(s.scoreHistory) ? s.scoreHistory : new Array();
-            state.memory = memoriaValida(s.memory) ? s.memory : null;
-            if (!state.memory && window.DominoAI) {
-                state.memory = window.DominoAI.rebuildMemoryFromBoard(state.board);
-            }
- 
+            state.memory = memoriaValida(s.memory) ? s.memory : window.DominoMotor.memoria(state.board);
             state.hands = s.hands;
             state.board = s.board || [];
             state.leftEnd = s.leftEnd;

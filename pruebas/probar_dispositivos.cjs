@@ -244,12 +244,15 @@ function partida(mano, extra = {}) {
 const FIN = partida(MIA, { gameActive: false, revealHands: true, summaryVisible: true, summaryTitle: '¡DOMINÓ de Prueba!', summaryScoresText: 'Marcador: Nosotros 45 — Rivales 0 (Meta: 300)',
   summaryDetailHtml: '<div class="scoresheet-paper"><div class="scoresheet-header"><div class="scoresheet-col left">Nosotros</div><div class="scoresheet-col right">Ellos</div></div><div class="scoresheet-body"><div class="scoresheet-row latest"><div class="scoresheet-col left">45 - 45</div><div class="scoresheet-col right"></div></div></div><div class="scoresheet-footer-note">¡¡¡Dominada!!!</div></div>' });
 
-// Abre jugar.html con lo guardado que se diga (silenciado, para no depender del audio) y devuelve la página y los errores que dé
+// Abre jugar.html con la contraseña de prueba y lo guardado que se diga (silenciado, para no depender del audio) y devuelve la página y los errores que dé.
+// La banda «Datos de prueba» se quita: la web de verdad no la lleva y le quita alto a la mesa
+const juegoListo = (pg) => pg.waitForFunction(() => !document.querySelector('.tras-clave'));
 async function abrirJuego(b, viewport, guardado = {}, opciones = {}) {
   const ctx = await b.newContext({ viewport, ...opciones }), pg = await ctx.newPage(), errores = [];
   pg.on('pageerror', (e) => errores.push(e.message));
   await pg.addInitScript((g) => { if (sessionStorage.getItem('puesto')) return; sessionStorage.setItem('puesto', '1'); localStorage.setItem('domino_fed_muted_v1', 'true'); for (const [k, v] of Object.entries(g)) localStorage.setItem(k, v); }, guardado);
-  await pg.goto(`${base}/jugar.html`); await pg.waitForTimeout(150);
+  await recordarPrueba(ctx); await pg.addInitScript(() => document.addEventListener('DOMContentLoaded', () => setTimeout(() => document.querySelector('.banda-prueba').remove())));
+  await pg.goto(`${base}/jugar.html?${D}`); await juegoListo(pg); await pg.waitForTimeout(150);
   return { ctx, pg, errores };
 }
 const conPartida = (p) => ({ domino_fed_active_match_v1: JSON.stringify(p) });
@@ -702,9 +705,10 @@ async function juegoEstropeado(b, fallos) {
       await mira(f);
       await pg.goto(`${base}/${f}.html`); await pg.waitForSelector('#candado #clave'); await mira(f + ' · contraseña');
     }
-    await pg.goto(`${base}/jugar.html`); await pg.waitForTimeout(400); await mira('jugar');
+    await pg.goto(`${base}/jugar.html`); await pg.waitForSelector('#candado #clave'); await mira('jugar · contraseña');
+    await pg.goto(`${base}/jugar.html?${D}`); await juegoListo(pg); await pg.waitForTimeout(400); await mira('jugar');
     await pg.goto(`${base}/retos.html?${D}`); await pg.waitForSelector('#selector-anexos button'); await pg.click('#btn-siguiente'); await pg.click('#btn-siguiente'); await pg.waitForSelector('.carro-continuo .ficha'); await mira('retos · paso 3');
-    await pg.goto(`${base}/jugar.html`); await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game'); await pg.waitForTimeout(800); await mira('jugar · mesa');
+    await pg.goto(`${base}/jugar.html?${D}`); await juegoListo(pg); await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game'); await pg.waitForTimeout(800); await mira('jugar · mesa');
     n += await juegoEnPantalla(b, w, h, fallos);
     if (w === 320) {   // una sola vez (320 está en un solo trozo): el móvil más bajo, de pie y tumbado, y lo que no depende del tamaño
       n += await juegoEnPantalla(b, 320, 568, fallos) + await juegoEnPantalla(b, 568, 320, fallos);
