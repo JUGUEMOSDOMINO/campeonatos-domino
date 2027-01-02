@@ -53,6 +53,73 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
   bien('extra-*.json: ni escribir en borradores ni borrar en ninguna parte');
   bien('mesa.js solo deja escribir datos/extra-retos.json, datos/extra-ejemplos-libro.json y datos/extra-federacion-jaume-i.json');
 
+
+  // --- Federación: vídeos y logos (inventados), sin navegador ---
+  const X = require('../assets/extras.js');
+  const FED = 'federacion-jaume-i';
+  const C1 = 'abcDEF123_-', C2 = 'ZZZzzz99900';
+  for (const e of [`https://youtu.be/${C1}`, `youtu.be/${C1}?si=xx`, `https://www.youtube.com/watch?v=${C1}`, `https://m.youtube.com/watch?t=9&v=${C1}`, `https://youtube.com/shorts/${C1}`, `https://www.youtube.com/live/${C1}?feature=share`, `  https://youtu.be/${C1}  `]) {
+    assert.deepStrictEqual(X.codigoDeEnlace(e), { codigo: C1 }, e);
+  }
+  for (const [e, motivo] of [['', /Pega el enlace/], ['https://vimeo.com/123', /no es de YouTube/], [`https://youtube.com.malo.example/watch?v=${C1}`, /no es de YouTube/], ['no es un enlace', /no es de YouTube/],
+    [`javascript:alert(1)`, /no es de YouTube/], ['https://www.youtube.com/@canal', /no lleva a un vídeo/], ['https://www.youtube.com/playlist?list=PL1', /no lleva a un vídeo/],
+    ['https://youtu.be/corto', /incompleto/], [`https://youtu.be/${C1}XX`, /incompleto/], ['https://www.youtube.com/watch?v=a"><script>', /incompleto/]]) {
+    const r = X.codigoDeEnlace(e);
+    assert(motivo.test(r.problema || ''), `${e}: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.codigo, undefined, e);
+  }
+  bien('enlaces de YouTube: youtu.be, watch?v=, /shorts/ y /live/ dejan solo el código; con otro enlace se dice qué falla');
+  const V = (titulo, fecha, codigo) => ({ titulo, fecha, codigo });
+  assert.deepStrictEqual(X.videosValidos([V('Viejo', '2026-01-05', C1), V('Nuevo', '2026-12-31', C2), V('', '2026-01-01', C1), V('Sin fecha', 'ayer', C1), V('Código raro', '2026-01-01', 'javascript:x'),
+    V('Código largo', '2026-01-01', C1 + 'x'), { titulo: 'Con de más', fecha: '2026-06-01', codigo: C1, url: 'https://malo.example' }, null, 7]),
+  [V('Nuevo', '2026-12-31', C2), V('Con de más', '2026-06-01', C1), V('Viejo', '2026-01-05', C1)]);
+  assert.deepStrictEqual(X.videosValidos(undefined), []);
+  assert.strictEqual(X.urlDeVideo(C1), `https://www.youtube.com/watch?v=${C1}`);
+  for (const c of ['', 'corto', `${C1}&x=1`, '../../../x/', undefined]) assert.strictEqual(X.urlDeVideo(c), null, String(c));
+  bien('vídeos: al pintar solo pasan los que tienen título, fecha y un código de 11 caracteres, lo más reciente primero; el enlace lo construye el código');
+  const IMG = 'data:image/jpeg;base64,/9j/2Q==';
+  assert.deepStrictEqual(X.logosValidos([{ asociacion: '  Club   Uno ', imagen: IMG }, { asociacion: 'Club Dos', imagen: 'https://malo.example/a.png' }, { asociacion: 'Club Tres', imagen: 'data:image/svg+xml;base64,PHN2Zz4=' },
+    { asociacion: '', imagen: IMG }, { asociacion: 'Enorme', imagen: 'data:image/png;base64,' + 'A'.repeat(90000) }, null]), [{ asociacion: 'Club Uno', imagen: IMG }]);
+  bien('logos: solo imágenes data: JPG o PNG de menos de 60 KB, con el nombre de su asociación');
+  {
+    const nuevo = { tipo: 'extra', pagina: FED, html: '<p>nuevo</p>', videos: ['sobra'] };
+    X.conservar(nuevo, { tipo: 'extra', pagina: FED, html: '<p>viejo</p>', videos: [V('A', '2026-01-01', C1)], logos: [{ asociacion: 'Club Uno', imagen: IMG }] });
+    assert.deepStrictEqual(nuevo, { tipo: 'extra', pagina: FED, html: '<p>nuevo</p>', videos: [V('A', '2026-01-01', C1)], logos: [{ asociacion: 'Club Uno', imagen: IMG }] });
+    const solo = { tipo: 'extra', pagina: FED, html: '<p>x</p>' };
+    X.conservar(solo, null);
+    assert.deepStrictEqual(solo, { tipo: 'extra', pagina: FED, html: '<p>x</p>' });
+  }
+  bien('volver a subir la página conserva los vídeos y los logos que ya había; un archivo sin ellos se queda como antes');
+  {
+    const { simular, WEB } = require('./github_memoria.cjs');
+    const RUTA = `datos/extra-${FED}.json`;
+    const preparar = async () => {
+      const s = await simular();
+      await s.ponerWeb(RUTA, JSON.stringify({ tipo: 'extra', pagina: FED, html: '<p>v1</p>' }));
+      Mesa.token.usar('ghp_TOKEN_DE_PRUEBA');
+      await Mesa.estadoClave();
+      assert(await Mesa.abrirClave('contraseña de la web de prueba', false));
+      return s;
+    };
+    const datos = { tipo: 'extra', pagina: FED, html: '<p>v2</p>' };
+    const nadieMas = (publicado) => { if (publicado.json.html !== '<p>v1</p>') throw new Error('han publicado entre medias'); };
+    let s = await preparar();
+    let r = await Mesa.ejecutar(X.planSobreLoPublicado(Mesa, FED, datos, nadieMas).pasos);
+    assert.strictEqual(r.error, null);
+    assert.strictEqual(s.commits.length, 1); assert.deepStrictEqual(s.commits[0].rutas, [RUTA]);
+    assert.deepStrictEqual(await s.web(RUTA), datos); assert.deepStrictEqual(s.enClaro, []);
+    // otra mesa publica justo antes de mover main: se vuelve a mirar y no se pisa
+    s = await preparar();
+    const ajeno = { tipo: 'extra', pagina: FED, html: '<p>de otra mesa</p>' };
+    let hecho = false;
+    s.antesDeEscribir = async (m) => { if (m === 'PATCH' && !hecho) { hecho = true; await s.ponerWeb(RUTA, JSON.stringify(ajeno)); } };
+    r = await Mesa.ejecutar(X.planSobreLoPublicado(Mesa, FED, datos, nadieMas).pasos);
+    assert(r.error && /entre medias/.test(r.error.message), r.error && r.error.message);
+    assert.strictEqual(s.commits.length, 0); assert.deepStrictEqual(await s.web(RUTA), ajeno);
+    Mesa.olvidarClave(); Mesa.token.borrar();
+  }
+  bien('guardar sobre lo publicado: un solo commit; si otra mesa publica entre medias, no se pisa lo suyo');
+
   // --- navegador ---
   const b = await chromium.launch();
   async function pagina(ctx, url, rutas) {
@@ -168,7 +235,7 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
       return { x: window.__x, peligro: ex.querySelectorAll('script, iframe, style, svg, form, input, [style], [id]').length,
         on: [...ex.querySelectorAll('*')].some((e) => [...e.attributes].some((a) => /^on/i.test(a.name))),
         ampliar: [...ex.querySelectorAll('[data-ampliar]')].map((e) => e.getAttribute('data-ampliar')),
-        hrefs: [...ex.querySelectorAll('[href], [src]')].map((e) => e.getAttribute('href') || e.getAttribute('src')), texto: ex.innerText };
+        hrefs: [...ex.querySelectorAll('[href]:not(.banner-videoteca), [src]')].map((e) => e.getAttribute('href') || e.getAttribute('src')), texto: ex.innerText };
     });
     assert.strictEqual(r.x, undefined, p + ': se ejecutó código');
     assert.strictEqual(r.peligro, 0, p); assert.strictEqual(r.on, false, p);
@@ -191,6 +258,97 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
     await pg2.limpia(); await pg2.close();
   }
   bien('lo que viene cifrado se limpia al pintarlo: sin scripts, estilos, on*, iframes, formularios ni enlaces a otras webs; unos ejemplos con nombres raros no se pintan');
+
+  // --- la página de la Federación: banner, videoteca y logos que llegan como datos ---
+  {
+    const portada = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8');
+    assert(portada.includes('<div class="banner-fed-sub">Ver asociaciones y videoteca →</div>') && !portada.includes('Ver clubes y asociaciones federadas'), 'banner de la portada');
+    bien('portada: el banner de la Federación dice «Ver asociaciones y videoteca →»');
+  }
+  const BASE_FED = JSON.parse(fs.readFileSync(path.join(__dirname, 'datos/extra-federacion-jaume-i.json'), 'utf8'));
+  const CLUB = 'Club Inventado de Prueba con un nombre muy largo para ver que cabe';
+  const ABRE = `${'federacion-jaume-i'}.html?${D}`;
+  const comprobarAncho = async (pg, donde) => {
+    assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, donde + ': se desborda');
+    const cortados = await pg.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 0.5 || r.left < -0.5); }).map((e) => e.tagName + '.' + e.className));
+    assert.deepStrictEqual(cortados, [], donde);
+  };
+  {
+    await ctx.route('https://www.youtube.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<p>inventado</p>' }));
+    // un archivo de antes (sin vídeos ni logos): como siempre, más el banner
+    let pg = await pagina(ctx, ABRE);
+    await pg.setViewportSize({ width: 320, height: 700 });
+    await pg.waitForSelector('a.banner-videoteca');
+    assert.strictEqual(await pg.textContent('a.banner-videoteca'), '🎬 Videoteca Oficial FVD →');
+    assert(await pg.evaluate(() => !!(document.querySelector('.banner-videoteca').compareDocumentPosition(document.querySelector('.grid')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'va antes de los logos');
+    assert.strictEqual(await pg.locator('#extra .logo-box img').count(), 2);
+    assert(!(await pg.locator('#videoteca').isVisible()));
+    await comprobarAncho(pg, 'federación a 320');
+    await pg.focus('a.banner-videoteca'); await pg.keyboard.press('Enter');
+    await pg.waitForSelector('#videoteca', { state: 'visible' });
+    assert((await pg.textContent('#videoteca')).includes('Todavía no hay vídeos'));
+    assert(!(await pg.locator('#extra').isVisible()));
+    await comprobarAncho(pg, 'videoteca vacía a 320');
+    assert((await pg.$eval('#videoteca .back-btn', (e) => e.getBoundingClientRect().height)) >= 44);
+    await pg.click('#videoteca .back-btn'); await pg.waitForSelector('#extra', { state: 'visible' });
+    assert(!(await pg.locator('#videoteca').isVisible()));
+    await pg.goBack(); await pg.waitForSelector('#videoteca', { state: 'visible' }); // el «atrás» del móvil también vale
+    await pg.limpia(); await pg.close();
+
+    const largo = 'Final inventada de la liga de prueba con un título larguísimo para ver que cabe entero: Supercalifragilisticoespialidoso';
+    const conVideos = { ...BASE_FED, videos: [{ titulo: 'El viejo', fecha: '2026-03-01', codigo: 'abcDEF123_-' }, { titulo: largo, fecha: '2027-01-02', codigo: 'ZZZzzz99900' }, { titulo: 'Con trampa', fecha: '2027-02-01', codigo: '" onclick="x' }] };
+    pg = await pagina(ctx, ABRE, servir('federacion-jaume-i', conVideos));
+    await pg.setViewportSize({ width: 320, height: 700 });
+    await pg.click('a.banner-videoteca'); await pg.waitForSelector('#videoteca .video');
+    assert.deepStrictEqual(await pg.locator('#videoteca .video-titulo').allTextContents(), [largo, 'El viejo']);
+    assert.deepStrictEqual(await pg.locator('#videoteca time').allTextContents(), ['02/01/2027', '01/03/2026']);
+    const enlaces = await pg.locator('#videoteca .video a').evaluateAll((l) => l.map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel, Math.round(a.getBoundingClientRect().height) >= 44]));
+    assert.deepStrictEqual(enlaces, [['Ver vídeo', 'https://www.youtube.com/watch?v=ZZZzzz99900', '_blank', 'noopener noreferrer', true], ['Ver vídeo', 'https://www.youtube.com/watch?v=abcDEF123_-', '_blank', 'noopener noreferrer', true]]);
+    assert.strictEqual(await pg.locator('iframe, video, embed, object').count(), 0);
+    await comprobarAncho(pg, 'videoteca con vídeos a 320');
+    await pg.focus('#videoteca .video a >> nth=0');
+    const [otra] = await Promise.all([ctx.waitForEvent('page'), pg.keyboard.press('Enter')]);
+    await otra.waitForLoadState(); assert.strictEqual(otra.url(), 'https://www.youtube.com/watch?v=ZZZzzz99900'); await otra.close();
+    await pg.limpia(); await pg.close();
+    bien('videoteca: banner antes de los logos; sin vídeos dice «Todavía no hay vídeos»; con vídeos, lo más reciente primero y «Ver vídeo» abre YouTube en otra pestaña; a 320 px y con teclado');
+
+    // logos que llegan como datos: sustituyen al de la ficha o lo ponen donde no había; se ven enteros y se amplían
+    const lienzo = await b.newPage();
+    const [apaisado, ruido] = await lienzo.evaluate(() => [[400, 100, false], [400, 400, true]].map(([w, h, azar]) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#c00'; g.fillRect(0, 0, w, h);
+      if (azar) { const d = g.createImageData(w, h); for (let i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.random() * 256; g.putImageData(d, 0, 0); }
+      for (let q = 0.95; ; q -= 0.05) { const u = c.toDataURL('image/jpeg', q); if (u.length <= 80000) return u; }
+    }));
+    await lienzo.close();
+    const sinLogo = '<article class="card"><div class="card-info"><h2 class="card-title">Asociación Sin Logo</h2></div></article>';
+    const conLogos = { ...BASE_FED, html: BASE_FED.html.replace(/<\/div><\/div>$/, sinLogo + '</div></div>'), logos: [{ asociacion: CLUB, imagen: apaisado }, { asociacion: 'Asociación Sin Logo', imagen: apaisado }, { asociacion: 'Ya no está', imagen: apaisado }] };
+    pg = await pagina(ctx, ABRE, servir('federacion-jaume-i', conLogos));
+    await pg.setViewportSize({ width: 320, height: 700 });
+    await pg.waitForSelector('#extra .logo-box');
+    assert.deepStrictEqual(await pg.locator('.logo-box img').evaluateAll((l) => l.map((i) => i.getAttribute('src').slice(0, 5))), ['img/j', 'data:', 'data:']);
+    await pg.waitForFunction(() => [...document.querySelectorAll('.logo-box img')].every((i) => i.complete && i.naturalWidth > 0));
+    const dentro = await pg.locator('.logo-box img').evaluateAll((l) => l.map((i) => { const a = i.getBoundingClientRect(), c = i.parentElement.getBoundingClientRect(); return a.left >= c.left && a.right <= c.right && a.top >= c.top && a.bottom <= c.bottom && getComputedStyle(i).objectFit === 'contain'; }));
+    assert.deepStrictEqual(dentro, [true, true, true], 'enteros, sin recortar');
+    await comprobarAncho(pg, 'logos a 320');
+    await pg.focus('.logo-box >> nth=2'); await pg.keyboard.press('Enter'); await pg.waitForSelector('#lightbox.open');
+    assert.strictEqual(await pg.getAttribute('#lightbox-img', 'src'), apaisado);
+    await pg.keyboard.press('Escape'); await pg.waitForSelector('#lightbox:not(.open)', { state: 'attached' });
+    assert(await pg.evaluate(() => document.activeElement === document.querySelectorAll('.logo-box')[2]), 'el foco vuelve al logo');
+    await pg.click('.logo-box >> nth=1'); await pg.waitForSelector('#lightbox.open'); await pg.click('#lightbox');
+    await pg.limpia(); await pg.close();
+    bien('logos: los subidos desde el panel sustituyen al de su ficha o lo ponen donde no había, se ven enteros y se amplían al tocarlos o con el teclado');
+
+    // 60 asociaciones con el logo más grande que se admite: cabe, se abre y se ven
+    const gordo = (() => { const b0 = Buffer.from(ruido.split(',')[1], 'base64'); return 'data:image/jpeg;base64,' + Buffer.concat([b0, Buffer.alloc(59999 - b0.length)]).toString('base64'); })(); // lo que sobra tras el final de la imagen se ignora
+    const nombres = Array.from({ length: 60 }, (_, i) => `Asociación Inventada ${i + 1}`);
+    const sesenta = { tipo: 'extra', pagina: 'federacion-jaume-i', html: `<div class="grid">${nombres.map((n) => `<article class="card"><div class="card-info"><h2 class="card-title">${n}</h2></div></article>`).join('')}</div>`, logos: nombres.map((n) => ({ asociacion: n, imagen: gordo })) };
+    const sobre = K.sobreTexto(K.clavePrueba(), JSON.stringify(sesenta));
+    pg = await pagina(ctx, ABRE, servir('federacion-jaume-i', sesenta));
+    await pg.waitForSelector('#extra .logo-box');
+    await pg.waitForFunction(() => [...document.querySelectorAll('.logo-box img')].filter((i) => i.naturalWidth > 0).length === 60, null, { timeout: 30000 });
+    await pg.limpia(); await pg.close();
+    bien(`60 asociaciones con logos de 60 KB: el archivo cifrado pesa ${(sobre.length / 1e6).toFixed(1)} MB, se abre y se ven los 60`);
+  }
   await ctx.close();
 
   // --- la mesa: valida, cifra y sube ---
@@ -300,6 +458,162 @@ const huella = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(
     await c.close();
     bien('al cambiar la contraseña, el contenido de las tres páginas se cifra de nuevo con la nueva');
   }
+  // --- la mesa: «Federación: vídeos y logos» (todo inventado) ---
+  {
+    const RUTA = 'datos/extra-federacion-jaume-i.json';
+    const BASE_FED = JSON.parse(fs.readFileSync(path.join(__dirname, 'datos/extra-federacion-jaume-i.json'), 'utf8'));
+    const CLUB = 'Club Inventado de Prueba con un nombre muy largo para ver que cabe', SOLA = 'Asociación Sin Logo', FEDE = 'Federación Inventada de Prueba';
+    const HTML = BASE_FED.html.replace(/<\/div><\/div>$/, `<article class="card"><div class="card-info"><h2 class="card-title">${SOLA}</h2></div></article></div></div>`);
+    const publicada = { tipo: 'extra', pagina: 'federacion-jaume-i', html: HTML };
+    const poner = (d) => (a) => a.ponerCifrado(RUTA, Buffer.from(JSON.stringify(d)));
+    const lienzo = await b.newPage();
+    const [transparente, foto] = (await lienzo.evaluate(() => [[1600, 800, 'image/png'], [300, 900, 'image/jpeg']].map(([w, h, tipo]) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+      if (tipo === 'image/jpeg') { const d = g.createImageData(w, h); for (let i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.random() * 256; g.putImageData(d, 0, 0); }
+      else { g.fillStyle = '#00f'; g.fillRect(w / 4, h / 4, w / 2, h / 2); }
+      return c.toDataURL(tipo, 1).split(',')[1];
+    }))).map((x) => Buffer.from(x, 'base64'));
+    const medir = (pg, uri) => pg.evaluate(async (u) => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return [i.width, i.height, [...g.getImageData(1, 1, 1, 1).data]]; }, uri);
+    await lienzo.close();
+    const escogerLogo = async (pg, nombre, archivo, buffer) => {
+      const [f] = await Promise.all([pg.waitForEvent('filechooser'), pg.click(`#fed-logos li[data-asociacion="${nombre}"] button.fed-subir`)]);
+      await f.setFiles({ name: archivo, mimeType: 'application/octet-stream', buffer });
+    };
+    const anadir = async (pg, titulo, fecha, enlace) => { await pg.fill('#fed-titulo', titulo); await pg.fill('#fed-fecha', fecha); await pg.fill('#fed-enlace', enlace); await pg.press('#fed-enlace', 'Enter'); };
+    const cambios = (pg) => pg.locator('#fed-cambios li').allTextContents();
+    const guardar = async (pg, api) => { const n = api.puts.length; await pg.click('#fed-guardar'); await pg.waitForSelector('#fed-estado:has-text("Guardado")'); return api.puts.slice(n).map((x) => x.ruta); };
+    const htmlSinApartado = fs.readFileSync(path.join(raiz, 'publicar.html'), 'utf8');
+    assert(/<details class="categoria plegable" id="plegar-federacion">\s*<summary><h2 class="cat-nombre" id="t-federacion">9\. Federación: vídeos y logos<\/h2>/.test(htmlSinApartado), 'apartado plegado como los demás');
+
+    {
+      const { c, pg, api } = await mesa();
+      await pg.waitForSelector('#fed-caja:has-text("Subir archivo")');
+      assert.strictEqual(await pg.locator('#fed-guardar').count(), 0);
+      assert.deepStrictEqual(api.puts, []);
+      await c.close();
+      bien('panel: sin página de la Federación subida, dice que se suba primero con «Subir archivo»');
+    }
+
+    const { c, pg, api } = await mesa(poner(publicada));
+    await pg.waitForSelector('#fed-logos li');
+    assert.deepStrictEqual(await pg.locator('#fed-logos li').evaluateAll((l) => l.map((x) => [x.dataset.asociacion, x.querySelector('.fed-situacion').textContent, x.querySelector('button.fed-subir').textContent])),
+      [[FEDE, 'Con logo', 'Cambiar logo'], [CLUB, 'Con logo', 'Cambiar logo'], [SOLA, 'Sin logo', 'Subir logo']]);
+    assert(await pg.locator('#fed-guardar').isDisabled(), 'sin cambios no hay nada que guardar');
+    for (const [t, f, e, motivo] of [['', '2026-05-01', 'https://youtu.be/abcDEF123_-', /título/], ['Uno', '', 'https://youtu.be/abcDEF123_-', /fecha/], ['Uno', '2026-05-01', 'https://vimeo.com/1', /no es de YouTube/]]) {
+      await anadir(pg, t, f, e);
+      assert(motivo.test(await pg.textContent('#fed-video-error')), `${motivo}: ${await pg.textContent('#fed-video-error')}`);
+    }
+    assert.strictEqual(await pg.locator('#fed-videos li').count(), 0);
+    // lo escrito a medias no se pierde cuando el panel se refresca solo
+    await pg.fill('#fed-titulo', 'A medio escribir');
+    const leidas = () => api.reqs.filter((r) => r.ruta.endsWith('extra-federacion-jaume-i.json')).length, n0 = leidas();
+    await pg.click('#actualizar'); await pg.waitForFunction(() => !document.body.dataset.espera);
+    await pg.click('#plegar-federacion > summary'); await pg.click('#plegar-federacion > summary'); await pg.waitForTimeout(200);
+    assert.strictEqual(await pg.inputValue('#fed-titulo'), 'A medio escribir');
+    assert.strictEqual(leidas(), n0, 'no vuelve a leer mientras hay algo a medias');
+    await anadir(pg, 'Vídeo inventado de marzo', '2026-03-01', 'https://youtu.be/abcDEF123_-?si=zz');
+    await anadir(pg, 'Vídeo inventado de mayo', '2026-05-01', 'https://www.youtube.com/shorts/ZZZzzz99900');
+    assert.strictEqual(await pg.inputValue('#fed-titulo') + await pg.inputValue('#fed-enlace') + await pg.textContent('#fed-video-error'), '', 'el formulario queda vacío');
+    assert.deepStrictEqual(await pg.locator('#fed-videos .fed-video-titulo').allTextContents(), ['Vídeo inventado de mayo', 'Vídeo inventado de marzo']);
+    await escogerLogo(pg, SOLA, 'logo.png', transparente);
+    await pg.waitForSelector(`#fed-logos li[data-asociacion="${SOLA}"] img.fed-nuevo`);
+    await escogerLogo(pg, CLUB, 'foto.jpg', foto);
+    await pg.waitForSelector(`#fed-logos li[data-asociacion="${CLUB}"] img.fed-nuevo`);
+    await escogerLogo(pg, FEDE, 'x.gif', Buffer.from('GIF89a-inventado'));
+    await pg.waitForSelector('#fed-estado:has-text("JPG ni PNG")');
+    await escogerLogo(pg, FEDE, 'rota.png', transparente.subarray(0, 40));
+    await pg.waitForSelector('#fed-estado:has-text("dañada")');
+    assert.deepStrictEqual(await cambios(pg), ['Se añade el vídeo «Vídeo inventado de mayo».', 'Se añade el vídeo «Vídeo inventado de marzo».', `Se cambia el logo de «${CLUB}».`, `Logo nuevo para «${SOLA}».`]);
+    assert.deepStrictEqual(api.puts, [], 'nada se sube hasta «Guardar»');
+    assert.strictEqual(await pg.locator('#paso-federacion button:text-is("Guardar")').count(), 1);
+    await pg.setViewportSize({ width: 320, height: 700 });
+    assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'panel a 320 px');
+    assert.deepStrictEqual(await pg.locator('#paso-federacion button, #paso-federacion input:not([type=file]), #paso-federacion summary').evaluateAll((l) => l.filter((x) => x.offsetParent && x.getBoundingClientRect().height < 44).map((x) => x.id || x.textContent)), []);
+    await pg.setViewportSize({ width: 1000, height: 900 });
+    assert.deepStrictEqual(await guardar(pg, api), [RUTA]);
+    let j = api.json('web', RUTA);
+    assert.deepStrictEqual(j.videos, [{ titulo: 'Vídeo inventado de mayo', fecha: '2026-05-01', codigo: 'ZZZzzz99900' }, { titulo: 'Vídeo inventado de marzo', fecha: '2026-03-01', codigo: 'abcDEF123_-' }]);
+    assert.strictEqual(j.html, HTML);
+    assert.deepStrictEqual(j.logos.map((l) => l.asociacion).sort(), [CLUB, SOLA].sort());
+    for (const l of j.logos) { assert(l.imagen.startsWith('data:image/jpeg;base64,')); assert(Buffer.from(l.imagen.split(',')[1], 'base64').length < 60000, l.asociacion + ': pesa de más'); }
+    const deLogo = (d, n) => d.logos.find((l) => l.asociacion === n).imagen;
+    const [an, al, blanco] = await medir(pg, deLogo(j, SOLA));
+    assert.deepStrictEqual([an, al], [400, 200], 'reducido sin deformar'); assert(blanco.slice(0, 3).every((v) => v > 245), 'fondo blanco: ' + blanco);
+    const [an2, al2] = await medir(pg, deLogo(j, CLUB));
+    assert(al2 <= 400 && Math.abs(an2 / al2 - 1 / 3) < 0.02, `foto reducida: ${an2}x${al2}`);
+    assert.deepStrictEqual(api.enClaro, []);
+    await pg.waitForSelector('#fed-guardar:disabled');
+    bien('panel: vídeos y logos (reducidos a 400 px, en JPG, con fondo blanco y menos de 60 KB) se preparan, se ve qué va a cambiar y «Guardar» los sube cifrados de una vez, sin tocar la página');
+
+    // corregir y quitar un vídeo, y cambiar un logo
+    await pg.click('#fed-videos li:has-text("de mayo") button.fed-corregir');
+    assert.deepStrictEqual([await pg.inputValue('#fed-titulo'), await pg.inputValue('#fed-fecha'), await pg.inputValue('#fed-enlace')], ['Vídeo inventado de mayo', '2026-05-01', 'https://youtu.be/ZZZzzz99900']);
+    await pg.fill('#fed-titulo', 'Vídeo de mayo corregido'); await pg.press('#fed-titulo', 'Enter');
+    await pg.focus('#fed-videos li:has-text("de marzo") button.fed-quitar'); await pg.keyboard.press('Enter');
+    assert.strictEqual(await pg.textContent('#fed-videos li:has-text("de marzo") button.fed-quitar'), 'No quitar');
+    assert(await pg.evaluate(() => document.activeElement.classList.contains('fed-quitar')), 'el foco no se pierde');
+    await escogerLogo(pg, SOLA, 'foto.jpg', foto);
+    await pg.waitForSelector(`#fed-logos li[data-asociacion="${SOLA}"] img.fed-nuevo`);
+    assert.deepStrictEqual(await cambios(pg), ['Se corrige el vídeo «Vídeo de mayo corregido».', 'Se quita el vídeo «Vídeo inventado de marzo».', `Se cambia el logo de «${SOLA}».`]);
+    // un vídeo escrito y sin añadir no se pierde sin avisar
+    await pg.fill('#fed-titulo', 'A medias'); await pg.click('#fed-guardar');
+    await pg.waitForSelector('#fed-estado:has-text("sin añadir")');
+    await pg.fill('#fed-titulo', '');
+    assert.deepStrictEqual(await guardar(pg, api), [RUTA]);
+    j = api.json('web', RUTA);
+    assert.deepStrictEqual(j.videos, [{ titulo: 'Vídeo de mayo corregido', fecha: '2026-05-01', codigo: 'ZZZzzz99900' }]);
+    assert.strictEqual(j.logos.length, 2);
+    bien('panel: se corrige y se quita un vídeo y se cambia un logo, también con el teclado');
+
+    // otra mesa publica entre medias: no se pisa lo suyo
+    await anadir(pg, 'Mío', '2026-06-01', 'https://youtu.be/MIOmio12345');
+    const suyo = { ...j, videos: [...j.videos, { titulo: 'De la otra mesa', fecha: '2026-07-01', codigo: 'OTRotr12345' }] };
+    poner(suyo)(api);
+    const antes = api.puts.length;
+    await pg.click('#fed-guardar');
+    await pg.waitForSelector('#fed-estado:has-text("No he guardado nada")');
+    assert.strictEqual(api.puts.length, antes); assert.deepStrictEqual(api.json('web', RUTA), suyo);
+    assert(!(await pg.locator('#reintento-fed').isVisible()));
+    await pg.click('#fed-recargar');
+    await pg.waitForSelector('#fed-videos li:has-text("De la otra mesa")');
+    assert.strictEqual(await pg.locator('#fed-videos li:has-text("Mío")').count(), 0);
+    bien('panel: si alguien ha publicado entre medias, no guarda nada y lo dice; «Volver a cargar» enseña lo suyo');
+
+    // volver a subir la página no borra los vídeos ni los logos
+    await elegir(pg, 'federacion-jaume-i', 'federacion-jaume-i.html', `<!DOCTYPE html><html><head><link rel="stylesheet" href="assets/federacion-jaume-i.css"></head><body>${HTML.replace('Clubes inventados de prueba', 'Clubes inventados, segunda versión').replace(`>${SOLA}<`, '>Asociación Rebautizada<')}</body></html>`);
+    await pg.waitForSelector('#extra-subir:not([disabled])');
+    assert(/vídeos y los logos/.test(await pg.textContent('#extra-estado')));
+    await pg.click('#extra-subir');
+    await pg.waitForSelector('#registro-extra:has-text("Página subida")');
+    const k = api.json('web', RUTA);
+    assert(k.html.includes('segunda versión'));
+    assert.deepStrictEqual([k.videos, k.logos], [suyo.videos, suyo.logos]);
+    bien('panel: volver a subir la página con «Subir archivo» conserva los vídeos y los logos');
+    // el logo de una asociación que ya no está en la página: se dice y se puede quitar
+    await pg.waitForSelector(`#fed-sueltos li:has-text("${SOLA}")`);
+    await pg.click(`#fed-sueltos li:has-text("${SOLA}") button`);
+    assert.deepStrictEqual(await cambios(pg), [`Se quita el logo guardado de «${SOLA}».`]);
+    await guardar(pg, api);
+    assert.deepStrictEqual(api.json('web', RUTA).logos.map((l) => l.asociacion), [CLUB]);
+    assert.deepStrictEqual(api.enClaro, []);
+    await pg.limpia(); await c.close();
+    bien('panel: un logo que ya no casa con ninguna asociación se ve aparte y se puede quitar');
+
+    // 60 logos: el archivo pasa de 1 MB y se sigue leyendo y guardando
+    {
+      const nombres = Array.from({ length: 60 }, (_, i) => `Asociación Inventada ${i + 1}`);
+      const grande = 'data:image/jpeg;base64,' + Buffer.concat([foto.subarray(0, 59000), Buffer.alloc(999)]).toString('base64');
+      const sesenta = { tipo: 'extra', pagina: 'federacion-jaume-i', html: `<div class="grid">${nombres.map((n) => `<article class="card"><div class="card-info"><h2 class="card-title">${n}</h2></div></article>`).join('')}</div>`, logos: nombres.map((n) => ({ asociacion: n, imagen: grande })) };
+      const { c, pg, api } = await mesa(poner(sesenta));
+      await pg.waitForSelector('#fed-logos li >> nth=59');
+      await anadir(pg, 'Con sesenta logos', '2026-01-01', 'https://youtu.be/abcDEF123_-');
+      assert.deepStrictEqual(await guardar(pg, api), [RUTA]);
+      assert.deepStrictEqual(api.json('web', RUTA).logos, sesenta.logos);
+      await pg.limpia(); await c.close();
+      bien(`panel: con 60 logos el archivo pesa ${(api.repos.web.get(RUTA).texto.length / 1e6).toFixed(1)} MB y se lee y se guarda igual`);
+    }
+  }
+
   // --- calendario: la imagen se sube cifrada desde el panel y la página pide la contraseña. Imágenes inventadas, hechas aquí ---
   {
     const lienzo = await b.newPage({ viewport: { width: 900, height: 1600 } });

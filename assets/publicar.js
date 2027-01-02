@@ -226,7 +226,7 @@
     }));
     return { estado: 'ok', torneos, soloLectura: !ac.push, enClaro };
   }
-  const leerTorneos = async () => { await pintarClave(); await cargarListas(); };
+  const leerTorneos = async () => { await pintarClave(); await cargarListas(); await cargarFederacion(); };
   const cargarTorneos = () => Espera.tarea('lista', 'Cargando los campeonatos…', leerTorneos);
   const recargarTorneos = () => Espera.tarea('lista-otra-vez', 'Cargando los campeonatos…', leerTorneos); // desde dentro de una carga (cifrar lo que estaba en claro): otra clave, para que el cerrojo no la ignore
   async function cargarListas() {
@@ -2886,15 +2886,16 @@
       plan = null; subir.disabled = true;
       const d = X.deArchivo(sel.value, r.texto, document);
       if (d.problemas.length) { decir('No se puede subir. ' + d.problemas.join(' '), true); return; }
-      try { plan = M.planExtra(sel.value, d.datos); } catch (e) { decir(e.message, true); return; }
-      decir(`Lleva ${d.resumen} Al pulsar «Cifrar y subir» se cifra con la contraseña de la web y se sube a ${plan.ruta}. Si ya había contenido, se sustituye.`);
+      const fed = sel.value === X.FEDERACION; // la de la Federación lleva además vídeos y logos (apartado 9): se leen al subir y se quedan
+      try { plan = fed ? X.planSobreLoPublicado(M, sel.value, d.datos, (a) => X.conservar(d.datos, a && a.json)) : M.planExtra(sel.value, d.datos); } catch (e) { decir(e.message, true); return; }
+      decir(`Lleva ${d.resumen} Al pulsar «Cifrar y subir» se cifra con la contraseña de la web y se sube a ${plan.ruta}. Si ya había contenido, se sustituye.${fed ? ' Los vídeos y los logos que ya hubiera se quedan.' : ''}`);
       subir.disabled = false;
     };
     sel.addEventListener('change', revisarExtra);
     subir.addEventListener('click', async () => {
       if (!plan) return;
       const p = plan; plan = null; subir.disabled = true; sel.disabled = true;
-      await correr(p.pasos, salida, 'Página subida y cifrada. Se verá en la web en uno o dos minutos.');
+      await correr(p.pasos, salida, 'Página subida y cifrada. Se verá en la web en uno o dos minutos.', sel.value === X.FEDERACION ? () => cargarFederacion() : undefined);
     });
     poner($('#lectura'),
       el('p', { class: 'nota' }, `He reconocido el contenido de una página de la web: «${X.PAGINAS[r.pagina]}». Si no es esa, elige la buena.`),
@@ -2927,6 +2928,188 @@
     subir.disabled = false;
   }
 
+  /* ---------- paso 9: Federación: vídeos y logos (datos/extra-federacion-jaume-i.json) ---------- */
+  // Nada se sube hasta «Guardar»: lo preparado vive en F. Guardar mira lo publicado dentro del mismo commit y, si ha cambiado desde que se leyó, no escribe.
+  const CHOQUE = 'Alguien ha publicado esta página mientras la editabas. No he guardado nada. Pulsa «Volver a cargar» y repite tus cambios.';
+  const F = { publicado: null, asociaciones: [], guardados: new Map(), videos: [], nuevos: new Map(), fuera: new Set(), editando: null, pidiendo: '', turno: 0 };
+  const fechaEs = (iso) => iso.split('-').reverse().join('/');
+  const ordenarVideos = () => F.videos.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const corregido = (v) => ['titulo', 'fecha', 'codigo'].some((k) => v[k] !== v.antes[k]);
+  const decirFed = (t, mal) => { const p = $('#fed-estado'); if (p) { p.className = mal ? 'nota caja' : 'nota'; p.textContent = t; } };
+  // Deja F como está lo publicado (al cargar y después de guardar).
+  function tomar(datos) {
+    const X = window.Extras;
+    F.publicado = datos;
+    F.asociaciones = datos ? X.asociaciones(X.limpiar(datos.html, document).fragmento) : [];
+    F.guardados = new Map(X.logosValidos(datos && datos.logos).map((l) => [l.asociacion, l.imagen]));
+    F.videos = X.videosValidos(datos && datos.videos).map((v) => ({ ...v, antes: v }));
+    F.nuevos = new Map(); F.fuera = new Set(); F.editando = null;
+  }
+  const logoDe = (a) => F.guardados.get(a.nombre) || a.imagen;
+  const logosSueltos = () => [...F.guardados.keys()].filter((n) => !F.asociaciones.some((a) => a.nombre === n));
+  function cambiosFed() {
+    if (!F.publicado) return [];
+    return [
+      ...F.videos.map((v) => (!v.antes ? `Se añade el vídeo «${v.titulo}».` : v.fuera ? `Se quita el vídeo «${v.antes.titulo}».` : corregido(v) ? `Se corrige el vídeo «${v.titulo}».` : null)),
+      ...F.asociaciones.map((a) => (!F.nuevos.has(a.nombre) ? null : logoDe(a) ? `Se cambia el logo de «${a.nombre}».` : `Logo nuevo para «${a.nombre}».`)),
+      ...[...F.fuera].map((n) => `Se quita el logo guardado de «${n}».`),
+    ].filter(Boolean);
+  }
+  const datosFed = () => ({
+    ...F.publicado,
+    videos: F.videos.filter((v) => !v.fuera).map(({ titulo, fecha, codigo }) => ({ titulo, fecha, codigo })),
+    logos: [...F.guardados].filter(([n]) => !F.nuevos.has(n) && !F.fuera.has(n)).concat([...F.nuevos]).map(([asociacion, imagen]) => ({ asociacion, imagen })),
+  });
+
+  const CASILLAS_VIDEO = ['#fed-titulo', '#fed-fecha', '#fed-enlace'];
+  const videoAMedias = () => CASILLAS_VIDEO.some((id) => $(id) && $(id).value);
+  const fedAMedias = () => cambiosFed().length > 0 || videoAMedias();   // lo que se está preparando no se pierde al refrescarse solo
+  async function cargarFederacion(forzar) {
+    const caja = $('#fed-caja');
+    if (!caja || !$('#plegar-federacion').open) return;
+    const otraVez = () => el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', id: 'fed-recargar', onclick: () => cargarFederacion(true) }, 'Volver a cargar'));
+    const solo = (...kids) => { tomar(null); poner(caja, ...kids); };
+    if (!M.token.obtener() || !M.claveAbierta) { F.turno++; return solo(el('p', { class: 'nota' }, 'Para ver los vídeos y los logos, pega el token en el paso 1 y escribe la contraseña de la web en el paso 2.')); }
+    if (!forzar && fedAMedias()) return;
+    const turno = ++F.turno;
+    let a;
+    try { a = await M.leer('web', `datos/${window.Extras.ruta(window.Extras.FEDERACION)}`); }
+    catch (e) { if (turno === F.turno && !siCaduco(e)) solo(el('p', { class: 'nota caja' }, e.message), otraVez()); return; }
+    if (turno !== F.turno || (!forzar && fedAMedias())) return;
+    if (!a || typeof a.json.html !== 'string') return solo(el('p', { class: 'nota' }, 'Todavía no está subida la página de la Federación. Súbela primero con «Subir archivo» (paso 4).'), otraVez());
+    tomar(a.json);
+    pintarFederacion();
+  }
+
+  function pintarFederacion() {
+    const campo = (id, rotulo, atributos) => el('div', { class: 'campo' }, el('label', { for: id }, rotulo), el('input', { id, class: 'campo-panel', autocomplete: 'off', onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); anadirVideo(); } }, ...atributos }));
+    const archivo = el('input', { type: 'file', id: 'fed-archivo', accept: 'image/jpeg,image/png', hidden: true });
+    archivo.addEventListener('change', () => { const f = archivo.files[0]; archivo.value = ''; if (f) Espera.tarea('logo', 'Preparando el logo…', () => prepararLogo(F.pidiendo, f)); });
+    poner($('#fed-caja'),
+      el('h3', { class: 'subtitulo' }, 'Vídeos'),
+      el('p', { class: 'nota' }, 'Sube el vídeo a YouTube en «Oculto», copia su enlace y ponlo aquí con su título.'),
+      campo('fed-titulo', 'Título', { type: 'text', maxlength: 200 }), campo('fed-fecha', 'Fecha', { type: 'date' }), campo('fed-enlace', 'Enlace de YouTube', { type: 'text', inputmode: 'url' }),
+      el('p', { id: 'fed-video-error', class: 'malo', 'aria-live': 'polite' }),
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton sec', id: 'fed-anadir', onclick: () => anadirVideo() }, 'Añadir vídeo'),
+        el('button', { type: 'button', class: 'boton sec', id: 'fed-dejar', hidden: true, onclick: () => { vaciarVideo(); $('#fed-titulo').focus(); } }, 'Dejarlo como estaba')),
+      el('ul', { id: 'fed-videos', class: 'fed-lista' }),
+      el('h3', { class: 'subtitulo' }, 'Logos'),
+      el('p', { class: 'nota' }, 'Vale una imagen JPG o PNG. Aquí se reduce sola y, si era transparente, se le pone fondo blanco.'),
+      el('ul', { id: 'fed-logos', class: 'fed-lista' }), el('div', { id: 'fed-sueltos' }), archivo,
+      el('h3', { class: 'subtitulo' }, 'Al guardar'),
+      el('div', { 'aria-live': 'polite' }, el('ul', { id: 'fed-cambios', class: 'vals' })),
+      el('p', { id: 'fed-estado', class: 'nota', 'aria-live': 'polite' }),
+      el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'fed-guardar', onclick: guardarFederacion }, 'Guardar'),
+        el('button', { type: 'button', class: 'boton sec', id: 'fed-recargar', onclick: () => cargarFederacion(true) }, 'Volver a cargar')),
+      el('pre', { class: 'registro', id: 'registro-fed', hidden: true }), el('div', { class: 'acciones', id: 'reintento-fed', hidden: true }));
+    repintarFed();
+  }
+
+  // Las listas y el resumen. El formulario no se toca (no se pierde lo escrito) y el foco vuelve al mismo botón.
+  function repintarFed() {
+    const foco = document.activeElement && document.activeElement.dataset.f;
+    const boton = (clase, f, texto, fn) => el('button', { type: 'button', class: 'boton sec ' + clase, 'data-f': f, onclick: () => { decirFed(''); fn(); } }, texto);
+    poner($('#fed-videos'), F.videos.map((v, i) => el('li', { class: v.fuera ? 'fed-fuera' : null },
+      el('b', { class: 'fed-video-titulo' }, v.titulo), el('p', { class: 'nota sin-margen' }, `${fechaEs(v.fecha)} · youtu.be/${v.codigo}${v.fuera ? ' · se quitará al guardar' : ''}`),
+      el('div', { class: 'acciones' },
+        v.fuera ? null : boton('fed-corregir', 'c' + i, 'Corregir', () => corregirVideo(v)),
+        boton('fed-quitar', 'q' + i, v.fuera ? 'No quitar' : 'Quitar', () => { if (F.editando === v) vaciarVideo(); if (v.antes) v.fuera = !v.fuera; else F.videos.splice(i, 1); repintarFed(); })))));
+    const figura = (src, pie, clase) => el('figure', null, el('img', { src, alt: '', class: clase }), el('figcaption', null, pie));
+    poner($('#fed-logos'), F.asociaciones.length ? F.asociaciones.map((a, i) => {
+      const actual = logoDe(a), nuevo = F.nuevos.get(a.nombre);
+      return el('li', { 'data-asociacion': a.nombre },
+        el('b', { class: 'fed-nombre' }, a.nombre), el('p', { class: 'nota sin-margen fed-situacion' }, actual ? 'Con logo' : 'Sin logo'),
+        el('div', { class: 'fed-imagenes' }, actual ? figura(actual, 'Ahora') : null, nuevo ? figura(nuevo, `Nuevo, ${Math.ceil((nuevo.length - 23) * 3 / 4 / 1000)} KB`, 'fed-nuevo') : null),
+        el('div', { class: 'acciones' }, boton('fed-subir', 's' + i, actual ? 'Cambiar logo' : 'Subir logo', () => { F.pidiendo = a.nombre; $('#fed-archivo').click(); }),
+          nuevo ? boton('fed-descartar', 'd' + i, 'Descartar', () => { F.nuevos.delete(a.nombre); repintarFed(); $(`#fed-logos [data-f="s${i}"]`).focus(); }) : null));
+    }) : el('li', null, 'No encuentro ninguna asociación en la página.'));
+    const sueltos = logosSueltos();
+    poner($('#fed-sueltos'), sueltos.length ? [el('p', { class: 'nota sin-margen' }, 'Logos guardados de asociaciones que ya no están en la página:'),
+      el('ul', { class: 'fed-lista' }, sueltos.map((n, i) => el('li', { class: F.fuera.has(n) ? 'fed-fuera' : null }, el('b', { class: 'fed-nombre' }, n),
+        el('div', { class: 'fed-imagenes' }, figura(F.guardados.get(n), 'Guardado')),
+        el('div', { class: 'acciones' }, boton('fed-quitar', 'x' + i, F.fuera.has(n) ? 'No quitar' : 'Quitar', () => { if (!F.fuera.delete(n)) F.fuera.add(n); repintarFed(); })))))] : null);
+    const cambios = cambiosFed();
+    poner($('#fed-cambios'), cambios.length ? cambios.map((t) => el('li', { class: 'avisa' }, t)) : el('li', { class: 'ok' }, 'No hay nada que guardar.'));
+    $('#fed-cambios').dataset.cambios = cambios.length;
+    $('#fed-guardar').disabled = !cambios.length;
+    $('#fed-recargar').textContent = cambios.length ? 'Descartar cambios y volver a cargar' : 'Volver a cargar';
+    if (foco) { const b = $(`#paso-federacion [data-f="${foco}"]`); if (b) b.focus(); }
+  }
+
+  function vaciarVideo() {
+    F.editando = null;
+    for (const id of CASILLAS_VIDEO) $(id).value = '';
+    $('#fed-video-error').textContent = '';
+    $('#fed-anadir').textContent = 'Añadir vídeo'; $('#fed-dejar').hidden = true;
+  }
+  function corregirVideo(v) {
+    vaciarVideo();
+    F.editando = v;
+    $('#fed-titulo').value = v.titulo; $('#fed-fecha').value = v.fecha; $('#fed-enlace').value = `https://youtu.be/${v.codigo}`;
+    $('#fed-anadir').textContent = 'Aplicar corrección'; $('#fed-dejar').hidden = false;
+    $('#fed-titulo').focus();
+  }
+  function anadirVideo() {
+    const titulo = $('#fed-titulo').value.trim(), fecha = $('#fed-fecha').value, enlace = window.Extras.codigoDeEnlace($('#fed-enlace').value);
+    const problema = !titulo ? 'Escribe el título del vídeo.' : !fecha ? 'Pon la fecha del vídeo.' : enlace.problema;
+    if (problema) { $('#fed-video-error').textContent = problema; return; }
+    const v = { titulo, fecha, codigo: enlace.codigo };
+    if (F.editando) Object.assign(F.editando, v); else F.videos.push({ ...v, antes: null });
+    ordenarVideos(); vaciarVideo(); decirFed(''); repintarFed();
+    $('#fed-titulo').focus();
+  }
+
+  // Logo elegido → JPG de unos 400 px de lado como mucho, sobre blanco y de menos de Extras.MAX_LOGO bytes.
+  async function reducirLogo(archivo) {
+    const X = window.Extras;
+    if (archivo.size > MAX_BYTES) throw new Error('es demasiado grande.');
+    const bytes = new Uint8Array(await archivo.arrayBuffer());
+    if (!X.tipoImagen(bytes)) throw new Error('no es una imagen JPG ni PNG.');
+    let img;
+    try { img = await createImageBitmap(new Blob([bytes])); } catch (e) { throw new Error('está dañada y no se puede abrir.'); }
+    const lienzo = document.createElement('canvas'), g = lienzo.getContext('2d');
+    try {
+      for (let lado = 400; lado >= 50; lado = Math.round(lado * 0.8)) {
+        const escala = Math.min(1, lado / Math.max(img.width, img.height));
+        lienzo.width = Math.max(1, Math.round(img.width * escala)); lienzo.height = Math.max(1, Math.round(img.height * escala));
+        g.fillStyle = '#fff'; g.fillRect(0, 0, lienzo.width, lienzo.height);
+        g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+        for (const calidad of [0.92, 0.8, 0.65]) {
+          const uri = lienzo.toDataURL('image/jpeg', calidad);
+          if ((uri.length - 23) * 3 / 4 < X.MAX_LOGO) return uri;
+        }
+      }
+    } finally { img.close(); }
+    throw new Error('no se puede reducir lo suficiente.');
+  }
+  async function prepararLogo(nombre, archivo) {
+    try {
+      const uri = await reducirLogo(archivo);
+      F.nuevos.set(nombre, uri);
+      decirFed('');
+      repintarFed();
+    } catch (e) { decirFed(`No puedo usar «${archivo.name}»: ${e.message}`, true); }
+  }
+
+  async function guardarFederacion() {
+    if (!cambiosFed().length) return;
+    if (videoAMedias()) {
+      decirFed(F.editando ? 'Tienes un vídeo a medio corregir: pulsa «Aplicar corrección» o «Dejarlo como estaba».' : 'Hay un vídeo escrito sin añadir: pulsa «Añadir vídeo» o vacía sus casillas.', true); return;
+    }
+    const nuevo = datosFed(), antes = JSON.stringify(F.publicado), despues = JSON.stringify(nuevo);
+    const salida = { pre: $('#registro-fed'), acc: $('#reintento-fed') };
+    let choque = false, plan;
+    try {
+      plan = window.Extras.planSobreLoPublicado(M, window.Extras.FEDERACION, nuevo, (a) => {
+        const ahora = a && JSON.stringify(a.json);                                    // `despues`: ya había entrado y solo se perdió la respuesta
+        if (ahora !== antes && ahora !== despues) { choque = true; throw new M.ErrorGH(0, CHOQUE, 'web'); }
+      });
+    } catch (e) { decirFed(e.message, true); return; }
+    decirFed('');
+    await correr(plan.pasos, salida, 'Guardado. Se verá en la web en uno o dos minutos.', () => { tomar(nuevo); repintarFed(); decirFed('Guardado. Se verá en la web en uno o dos minutos.'); });
+    if (choque) { salida.pre.hidden = true; salida.pre.textContent = ''; salida.acc.hidden = true; decirFed(CHOQUE, true); }
+  }
+
   // Lo que comparte el apartado «Ranking» (assets/ranking-apartado.js). alGuardar: lo leído del ranking anterior ya no vale.
   window.Publicar = { correr, siCaduco, cargarTorneos, pasoWebRanking, alGuardar: () => { E.ix = null; E.ixBytes = null; E.ixDe = ''; E.rkp = null; } };
   document.addEventListener('DOMContentLoaded', () => {
@@ -2941,6 +3124,7 @@
     $('#persona-buscar').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); Espera.tarea('buscar-persona', 'Buscando…', buscarPersona); } });
     $('#revisar-publicados').addEventListener('click', () => Espera.tarea('revisar-nombres', 'Revisando los nombres…', revisarPublicados));
     if (AR) AR.alLeer = botonesRanking;
+    $('#plegar-federacion').addEventListener('toggle', () => cargarFederacion());
     cargarTorneos();
   });
 })();
