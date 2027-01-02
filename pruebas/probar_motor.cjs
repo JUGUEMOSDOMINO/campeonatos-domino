@@ -223,7 +223,7 @@ const aMano = {
     await pg.goto(`${base}/jugar.html?d=datos/_prueba`);
     return { ctx, pg, errores };
   };
-  const seVe = (pg) => pg.evaluate(() => [...document.querySelectorAll('#login-modal, .controls, .middle-row, .bottom-zone, .team')].filter((e) => e.getClientRects().length).map((e) => e.id || e.className));
+  const seVe = (pg) => pg.evaluate(() => [...document.querySelectorAll('#login-modal, .controls, .board-area, .bottom-zone, .team')].filter((e) => e.getClientRects().length).map((e) => e.id || e.className));
   for (const [que, e] of [['otra versión', copia((x) => { x.version = 2; })], ['sin estrategia', null], ['una fórmula rota', copia((x, v) => { v.reglas[0].si = '1 +'; })], ['un dato que no existe', copia((x, v) => { v.reglas[0].puntos = 'mano[9].a'; })]]) {
     const { ctx, pg, errores } = await jugar({ width: 320, height: 568 }, e);
     await pg.waitForSelector('#sin-bots'); assert(/dañados o son de otra versión/.test(await pg.textContent('#sin-bots')));
@@ -247,7 +247,11 @@ const aMano = {
   {   // una mano empezada: los bots juegan
     const { ctx, pg, errores } = await jugar({ width: 390, height: 844 });
     await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game');
-    await pg.waitForFunction(() => /\((Der|Izq|Compañero)\) jugó \d\|\d/.test(document.getElementById('game-log').textContent), null, { timeout: 30000 });
+    await pg.waitForFunction(() => {   // si sale la persona, juega: así no se espera a que se le acabe el tiempo
+      const lado = document.querySelector('#side-selector:not(.hidden) button'), mia = document.querySelector('#hand-p0 .domino-tile.playable');
+      if (lado) lado.click(); else if (mia) mia.click();
+      return /\((Der|Izq|Compañero)\) jugó \d\|\d/.test(document.getElementById('game-log').textContent);
+    }, null, { timeout: 60000, polling: 500 });
     assert.deepStrictEqual(errores, []); await ctx.close();
   }
   bien('con la contraseña se entra (también con el móvil tumbado) y los bots juegan');

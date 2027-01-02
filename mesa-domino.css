@@ -306,6 +306,7 @@ button {
 }
 
 .bot-hand { display: flex; gap: 3px; }
+.top-zone .bot-hand { min-height: 48px; }   /* sin fichas ocupa lo mismo: así la mesa no crece cuando el compañero se queda sin ellas */
 .bot-hand.vertical { flex-direction: column; }
 
 .tile-back {
@@ -325,6 +326,7 @@ button {
     display: flex;
     gap: 8px;
     padding: 6px;
+    min-height: 104px;   /* sin fichas ocupa lo mismo: así la mesa no crece al acabar la mano */
     flex-wrap: wrap;
     justify-content: center;
 }
@@ -668,6 +670,7 @@ th { color: #ffd966; }
     }
 
         .tile-back { width: 16px; height: 28px; border-width: 1.5px; }
+    .top-zone .bot-hand { min-height: 36px; }
     .bot-hand.vertical .tile-back { width: 28px; height: 16px; }
 
     .middle-row { height: 100%; min-height: 190px; }
@@ -691,6 +694,7 @@ th { color: #ffd966; }
         gap: 2px;
         padding: 2px 0 4px;
         flex-wrap: nowrap;
+        min-height: calc(min(88px, (100vw - 12px) / 7 * 1.9) + 6px);
     }
     .user-hand .domino-tile {
         width: min(46px, calc((100vw - 12px) / 7));
@@ -705,12 +709,14 @@ th { color: #ffd966; }
 @media (max-width: 900px) and (max-height: 500px) {
     body { height: auto; min-height: 100dvh; }
     .table-container { flex: 1 0 auto; }
-    .middle-row { height: 196px; flex: none; }
+    .middle-row { height: 240px; flex: none; }   /* tumbado, la página se desplaza: la mesa, lo bastante alta para que las fichas se lean */
     .table-container:has(#btn-pass:not(.hidden)) .game-log { height: 54px; min-height: 54px; padding: 5px 8px; }   /* aquí «PASO» va al lado y no quita alto */
     .top-zone, .bottom-zone { flex-direction: row; gap: 8px; }
+    .top-zone { min-height: 36px; }   /* lo que ocupa con el aviso del compañero puesto: así la mesa no baja y sube */
     .top-zone .player-badge, .bottom-zone .player-badge { margin-bottom: 0; }
     .bottom-zone { padding-bottom: 0; }
     .bottom-zone .player-badge { flex-direction: column; max-width: 150px; }
+    .user-hand { min-height: 78px; }
     .user-hand .domino-tile { width: 44px; height: 72px; }
 }
 /* Fichas descubiertas de los bots al terminar la mano */
@@ -937,4 +943,26 @@ th { color: #ffd966; }
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
     }
+}
+
+/* Móvil de pie: los tres bots en una franja arriba (izquierda, compañero, derecha) y la mesa a todo lo ancho, para que las fichas se vean grandes */
+@media (max-width: 600px) and (min-height: 501px) {
+    .table-container { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); grid-template-rows: minmax(62px, auto) minmax(180px, 1fr) auto; column-gap: 3px; }
+    .middle-row { display: contents; }
+    .left-zone, .top-zone, .right-zone { grid-row: 1; position: relative; justify-content: flex-start; margin: 0; }
+    .left-zone { grid-column: 1; }
+    .top-zone { grid-column: 2; }
+    .right-zone { grid-column: 3; }
+    .left-zone, .right-zone { width: auto; min-width: 0; max-width: none; }
+    .board-area { grid-row: 2; grid-column: 1 / -1; height: auto; }
+    .bottom-zone { grid-row: 3; grid-column: 1 / -1; min-width: 0; }
+    .left-zone .player-badge, .top-zone .player-badge, .right-zone .player-badge { display: block; text-align: center; padding: 2px 5px; margin-bottom: 3px; width: auto; border-radius: 10px; }   /* nombre y fichas, como mucho en dos líneas */
+    .left-zone .p-cards, .top-zone .p-cards, .right-zone .p-cards { margin-left: 4px; }
+    /* «Pensando...» sale encima de las fichas boca abajo: así la franja no cambia de alto y la mesa no se mueve */
+    .left-zone .thought-bubble, .top-zone .thought-bubble, .right-zone .thought-bubble { position: absolute; left: 0; right: 0; bottom: 2px; z-index: 1; text-align: center; }
+    .left-zone .thought-bubble:not(:empty), .top-zone .thought-bubble:not(:empty), .right-zone .thought-bubble:not(:empty) { background: rgba(0, 0, 0, 0.85); border-radius: 6px; }
+    .bot-hand, .bot-hand.vertical { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 100%; }
+    .tile-back, .bot-hand.vertical .tile-back { width: 11px; height: 20px; border-width: 1px; border-radius: 2px; }
+    .bot-hand.vertical .domino-tile.revealed-tile { width: 19px; height: 36px; }   /* en la franja, de pie como las del compañero */
+    .top-zone .bot-hand { min-height: 20px; }
 }

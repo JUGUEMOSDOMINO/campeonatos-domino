@@ -182,18 +182,15 @@ const ColocarMesa = (() => {
         return medidas.get(clave);
     }
 
-    // En las dos pantallas pequeñas, ancho mínimo de la ficha: si con la salida en el centro quedara por debajo, se corre la mesa
-    const minimo = (ancho, alto) => (ancho * alto < 70000 ? (ancho < alto ? 12 : 15) : 0);
-
     // tablero: las fichas de izquierda a derecha ({ isDouble, isCenter }); ancho y alto del hueco, en px; «vertical»: la salida se pone de pie y los brazos
     // van arriba y abajo; «antes»: lo que se devolvió en la jugada anterior (o null), para mover lo menos posible lo que ya está puesto.
     // Devuelve «fichas», en el orden del tablero: { x, y, w, h } en px dentro del hueco, «dir» (hacia dónde avanza) y si es un extremo; S es el lado corto;
-    // «libre», si la mesa se ha corrido y la salida ya no está en el centro.
-    function colocar(tablero, ancho, alto, vertical = false, antes = null) {
+    // «libre», si la mesa se ha corrido y la salida ya no está en el centro. «piso»: lado corto por debajo del cual antes que encoger se corre la mesa.
+    function colocar(tablero, ancho, alto, vertical = false, antes = null, piso = 0) {
         const salida = Math.max(0, tablero.findIndex((t) => t.isCenter));
         const fichas = tablero.map((t, i) => ({ k: i - salida, doble: !!t.isDouble }));
         const A = Math.max(60, (vertical ? alto : ancho) - 2 * MARGEN), B = Math.max(60, (vertical ? ancho : alto) - 2 * MARGEN);
-        const { S, cajas, libre } = (antes && seguirDe(antes, fichas, A, B, vertical)) || deNuevo(fichas, A, B, antes && parecido(antes, A, B, vertical) ? antes.S : null, minimo(ancho, alto));
+        const { S, cajas, libre } = (antes && seguirDe(antes, fichas, A, B, vertical)) || deNuevo(fichas, A, B, antes && parecido(antes, A, B, vertical) ? antes.S : null, piso);
 
         const GIRO = { R: 'D', D: 'L', L: 'U', U: 'R' };
         const puntas = [fichas[0].k, fichas.at(-1).k];
@@ -242,7 +239,7 @@ const ColocarMesa = (() => {
         return bajar(cajas, (libre >= fila && libre < 2 * fila ? (queda(1) < queda(-1) ? libre : 0) : libre / 2) - y0);
     }
 
-    // Todo otra vez. «S»: el tamaño que llevaba la mesa, si ya había una; no se agranda a mitad de una mano. «piso»: ver minimo()
+    // Todo otra vez. «S»: el tamaño que llevaba la mesa, si ya había una; no se agranda a mitad de una mano. «piso»: ver colocar()
     function deNuevo(fichas, A, B, S, piso) {
         const desde = S || inicial(A, B), mas = Math.min(28 - fichas.length, RESERVA);
         const probar = (libre) => {
@@ -418,6 +415,7 @@ else document.addEventListener('extra-listo', (ev) => {
         btnCancelRestart: document.getElementById('btn-cancel-restart'),
         btnConfirmRestart: document.getElementById('btn-confirm-restart'),
         gameLog: document.getElementById('game-log'),
+        boardArea: document.getElementById('board-area'),
         carroContainer: document.getElementById('carro-container'),
         sideSelector: document.getElementById('side-selector'),
         btnPlayLeft: document.getElementById('btn-play-left'),
@@ -895,7 +893,9 @@ else document.addEventListener('extra-listo', (ev) => {
             stage.className = 'carro-stage';
             dom.carroContainer.appendChild(stage);
         }
-        mesa.puesta = ColocarMesa.colocar(state.board, dom.carroContainer.clientWidth, dom.carroContainer.clientHeight, isVerticalStart, mesa.puesta);
+        // Que las fichas se lean: 18 px de lado corto. En pantallas de menos de 360 px no cabe tanto: 12
+        const piso = window.innerWidth < 360 ? 12 : 18;
+        mesa.puesta = ColocarMesa.colocar(state.board, dom.carroContainer.clientWidth, dom.carroContainer.clientHeight, isVerticalStart, mesa.puesta, piso);
 
         mesa.puesta.fichas.forEach((c, i) => {
             const item = state.board.at(i);
@@ -923,6 +923,8 @@ else document.addEventListener('extra-listo', (ev) => {
     }
 
     function renderHands() {
+        // Al destaparse las fichas crece la franja de los bots: la mesa se queda del tamaño que tenía (la página se alarga) y no se recoloca nada
+        dom.boardArea.style.minHeight = state.revealHands ? dom.boardArea.style.minHeight || dom.boardArea.clientHeight + 'px' : '';
         const userContainer = dom.handContainers.at(0);
         const conFoco = focoEnMiZona();
         const posicion = Array.prototype.indexOf.call(userContainer.children, document.activeElement);
@@ -966,7 +968,7 @@ else document.addEventListener('extra-listo', (ev) => {
             }
 
             if (state.revealHands) {
-                const isSideBot = (p === 1 || p === 3);
+                const isSideBot = (p === 1 || p === 3) && !window.matchMedia('(max-width: 600px) and (min-height: 501px)').matches;   // en el móvil de pie van arriba, de pie
                 botHand.forEach(tile => {
                     const revealedTile = createTileElement(tile.a, tile.b, isSideBot);
                     revealedTile.classList.add('revealed-tile');
