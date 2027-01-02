@@ -343,7 +343,7 @@ async function juegoEnPantalla(b, w, h, fallos) {
       for (const an of document.getAnimations()) {
         const e = an.effect.target; if (!e.classList.contains('shuffle-tile')) continue;
         an.pause(); vistas++;
-        for (const p of [0.25, 0.4, 0.5, 0.65]) { an.currentTime = p * an.effect.getComputedTiming().duration; const q = e.getBoundingClientRect(); if (q.left < c.left - 1 || q.right > c.right + 1 || q.top < c.top - 1 || q.bottom > c.bottom + 1) fuera++; }
+        for (const p of [0.25, 0.4, 0.5, 0.65, 0.8, 0.85, 0.9, 0.95, 0.99]) { an.currentTime = p * an.effect.getComputedTiming().duration; const q = e.getBoundingClientRect(); if (q.left < c.left - 1 || q.right > c.right + 1 || q.top < c.top - 1 || q.bottom > c.bottom + 1) fuera++; }
       }
       return { vistas, fuera };
     });
@@ -351,6 +351,135 @@ async function juegoEnPantalla(b, w, h, fallos) {
     n++; await ctx.close();
   }
   return n;
+}
+
+// H: las fichas de la mesa. Partidas inventadas, siempre las mismas (semilla fija): de 8 a 28 fichas, brazos desiguales, la salida en una punta y dobles lo más seguidos que dejan las reglas.
+function azar(s) { return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// Las 28 fichas en una sola fila bien casada; con «dobles», empieza 0-0, 0-1, 1-1, 1-2, 2-2…
+function fila28(r, dobles) {
+  const libres = Array.from({ length: 7 }, () => [0, 1, 2, 3, 4, 5, 6]), pila = [0], sal = [];
+  const quita = (a, b) => { libres[a].splice(libres[a].indexOf(b), 1); if (a !== b) libres[b].splice(libres[b].indexOf(a), 1); pila.push(b); };
+  if (dobles) for (let i = 0; i < 7; i++) { quita(i, i); quita(i, (i + 1) % 7); }
+  while (pila.length) { const a = pila[pila.length - 1]; if (libres[a].length) quita(a, libres[a][Math.floor(r() * libres[a].length)]); else sal.push(pila.pop()); }
+  return sal.slice(1).map((b, i) => ({ left: sal[i], right: b, isDouble: sal[i] === b }));
+}
+// Cada partida: las mesas que se van viendo, jugada a jugada, y quién sale
+function partidasDeMesa(cuantas, semilla) {
+  const r = azar(semilla);
+  return Array.from({ length: cuantas }, (_, p) => {
+    const f = fila28(r, p % 4 === 1), giro = Math.floor(r() * 28), largo = p % 5 === 0 ? 28 : 8 + Math.floor(r() * 21), fila = [...f.slice(giro), ...f.slice(0, giro)].slice(0, largo);
+    const centro = p % 4 === 2 ? (r() < 0.5 ? 0 : largo - 1) : p % 4 === 3 ? Math.floor(largo * (r() < 0.5 ? 0.15 : 0.85)) : Math.floor(r() * largo), sesgo = r();
+    fila[centro] = { ...fila[centro], isCenter: true };
+    let i = centro, j = centro; const mesas = [fila.slice(i, j + 1)];
+    while (i > 0 || j < largo - 1) { if (j >= largo - 1 || (i > 0 && r() < sesgo)) i--; else j++; mesas.push(fila.slice(i, j + 1)); }
+    return { mesas, sale: Math.floor(r() * 4) };
+  });
+}
+// Fallos de unas cajas en orden de juego: dos que se pisan, seguidas que no se tocan, no seguidas que parecen unidas o algo fuera del hueco
+function fallosDeMesa(cajas, ancho, alto) {
+  const f = [], lado = Math.min(...cajas.map((c) => Math.min(c.w, c.h)));
+  cajas.forEach((a, i) => {
+    if (a.x < -0.1 || a.y < -0.1 || a.x + a.w > ancho + 0.1 || a.y + a.h > alto + 0.1) f.push(`la ficha ${i} se sale`);
+    for (let j = i + 1; j < cajas.length; j++) {
+      const b = cajas[j], hueco = Math.max(a.x - b.x - b.w, b.x - a.x - a.w, a.y - b.y - b.h, b.y - a.y - a.h);
+      if (hueco < 0.4) f.push(`${i} y ${j} se pisan`);
+      else if (j === i + 1 ? hueco > lado * 0.2 + 0.1 : hueco < lado * 0.3) f.push(`${i} y ${j} ${j === i + 1 ? 'van seguidas y no se tocan' : 'parecen unidas'}`);
+    }
+  });
+  return f;
+}
+// Sin navegador: las reglas de colocación (ColocarMesa, en mesa-domino.js), jugada a jugada, en 2.000 partidas repartidas entre los huecos reales del tablero.
+// [pantalla, ancho y alto del hueco, ¿móvil?, ancho mínimo de la ficha en px, recolocaciones por partida que como mucho se admiten de media]
+const HUECOS = [['320x568', 178, 198, true, 12, 7], ['390x844', 248, 485, true, 24, 2.5], ['568x320', 426, 131, true, 15, 5.5], ['844x390', 702, 131, true, 19, 3.5], ['768x1024', 626, 675, true, 42, 1.5], ['1280x800', 1002, 421, false, 42, 1.8]];
+function reglasDeMesa(fallos) {
+  const { colocar } = require('../mesa-domino.js');
+  const cuenta = HUECOS.map(() => ({ partidas: 0, menor: 99, movidas: 0 }));
+  partidasDeMesa(2000, 20270101).forEach((p, n) => {
+    const q = n % HUECOS.length, [nombre, ancho, alto, movil, minimo] = HUECOS[q], c = cuenta[q], dePie = movil && p.sale % 2 === 0;
+    let antes = null; c.partidas++;
+    for (const mesa of p.mesas) {
+      const ahora = colocar(mesa, ancho, alto, dePie, antes), donde = `(H) reglas · ${nombre} · partida ${n}, ficha ${mesa.length} · `;
+      const salida = mesa.findIndex((t) => t.isCenter), s = ahora.fichas[salida];
+      for (const x of fallosDeMesa(ahora.fichas, ancho, alto)) fallos.push(donde + x);
+      if (ahora.fichas.length !== mesa.length || (s.w > s.h) !== (dePie === mesa[salida].isDouble)) fallos.push(donde + 'la salida no está como toca');
+      // los dobles, cruzados: de lado a lado respecto a hacia dónde avanza el brazo
+      if (ahora.fichas.some((f, i) => (f.w > f.h) !== (/[RL]/.test(f.dir) !== mesa[i].isDouble))) fallos.push(donde + 'un doble no va cruzado');
+      if (ahora.S < minimo) fallos.push(`${donde}la ficha mide ${ahora.S} px de ancho (mínimo ${minimo})`);
+      if (mesa.length > 1 && [0, mesa.length - 1].some((i) => Math.min(ahora.fichas[i].w, ahora.fichas[i].h) < 21.9)) fallos.push(donde + 'un extremo se ve pequeño');
+      const quietas = antes && antes.cajas.every((a) => ahora.cajas.some((b) => b.k === a.k && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < 0.1 && a.w === b.w));
+      if (antes && !quietas) c.movidas++;
+      c.menor = Math.min(c.menor, ahora.S); antes = ahora;
+    }
+  });
+  cuenta.forEach((c, q) => { if (c.movidas / c.partidas > HUECOS[q][5]) fallos.push(`(H) reglas · ${HUECOS[q][0]}: lo puesto se mueve ${(c.movidas / c.partidas).toFixed(2)} veces por partida (máximo ${HUECOS[q][5]})`); });
+  // mesas que no salen en una partida (un guardado raro, un hueco diminuto): hay colocación y nada se pisa
+  const r = azar(3);
+  for (let n = 0; n < 200; n++) {
+    const largo = 1 + Math.floor(r() * 28), raro = r(), mesa = Array.from({ length: largo }, () => ({ isDouble: r() < raro }));
+    mesa[Math.floor(r() * largo)].isCenter = true;
+    const m = colocar(mesa, 20 + r() * 400, 20 + r() * 400, r() < 0.5);
+    if (m.fichas.length !== largo || m.fichas.some((a, i) => !(a.w > 0) || m.fichas.some((b, j) => j > i && a.x < b.x + b.w - 0.1 && b.x < a.x + a.w - 0.1 && a.y < b.y + b.h - 0.1 && b.y < a.y + a.h - 0.1))) fallos.push('(H) reglas · mesa rara mal colocada: ' + JSON.stringify(mesa.map((t) => +t.isDouble)));
+  }
+  return cuenta.map((c, q) => `${HUECOS[q][0]}: ${c.partidas} partidas, ficha mínima ${c.menor} px, lo puesto se mueve ${(c.movidas / c.partidas).toFixed(2)} veces`);
+}
+// En el navegador, lo que se ve de verdad en mesas acabadas de 20 a 28 fichas
+async function juegoMesaLlena(b, w, h, minimo, fallos) {
+  const casos = partidasDeMesa(160, 7).filter((p) => p.mesas.length >= 20).slice(0, 10);
+  await Promise.all(casos.map(async (p, n) => {
+    const board = p.mesas[p.mesas.length - 1];
+    const { ctx, pg, errores } = await abrirJuego(b, { width: w, height: h }, conPartida(partida(MIA, { board, leftEnd: board[0].left, rightEnd: board[board.length - 1].right, startingPlayer: p.sale, currentTurn: 1 })));
+    const v = await pg.evaluate(async () => {
+      const caja = document.getElementById('carro-container');
+      await new Promise((ya) => requestAnimationFrame(() => requestAnimationFrame(ya)));   // que empiece lo que se vaya a mover…
+      await Promise.all(caja.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));   // …y que acabe, tarde lo que tarde
+      const m = document.getElementById('carro-container').getBoundingClientRect();
+      return { ancho: m.width, alto: m.height, marcadas: document.querySelectorAll('.carro-stage .extremo').length,
+        cajas: [...document.querySelectorAll('.carro-stage .domino-tile')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.left - m.left, y: r.top - m.top, w: r.width, h: r.height, puntos: [...e.querySelectorAll('.half')].map((x) => x.querySelectorAll('.pip').length) }; }) };
+    });
+    // el orden en la página no importa: se reconocen por sus puntos
+    const cajas = board.map((t) => v.cajas.find((c) => c.puntos.join() === `${t.left},${t.right}` || c.puntos.join() === `${t.right},${t.left}`));
+    const donde = `${w}x${h} · (H) mesa ${n} de ${board.length} fichas · `;
+    if (cajas.includes(undefined)) { fallos.push(donde + 'falta alguna ficha'); return ctx.close(); }
+    for (const x of fallosDeMesa(cajas, v.ancho, v.alto).slice(0, 3)) fallos.push(donde + x);
+    const lado = (c) => Math.min(c.w, c.h), menor = Math.min(...cajas.map(lado)), extremo = Math.min(lado(cajas[0]), lado(cajas[cajas.length - 1]));
+    if (menor < minimo - 0.1) fallos.push(`${donde}la ficha más pequeña mide ${menor.toFixed(1)} px de ancho (mínimo ${minimo})`);
+    if (extremo < 21.9 || v.marcadas !== 2) fallos.push(`${donde}los extremos no se ven grandes y señalados (${extremo.toFixed(1)} px, ${v.marcadas} marcados)`);
+    for (const e of errores) fallos.push(donde + e);
+    await ctx.close();
+  }));
+}
+
+// Lo puesto no se mueve si no hace falta: ni al jugar una ficha con sitio de sobra, ni al salir «PASO»; y con «reducir movimiento», lo que se mueva no se anima
+async function juegoQuieto(b, fallos) {
+  const sitios = (pg) => pg.evaluate(async () => {
+    const caja = document.getElementById('carro-container'), h = caja.getBoundingClientRect();
+    await new Promise((ya) => requestAnimationFrame(() => requestAnimationFrame(ya)));
+    await Promise.all(caja.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
+    return { hueco: `${h.width}x${h.height}`, fichas: [...caja.querySelectorAll('.domino-tile')].map((e) => { const r = e.getBoundingClientRect(); return [r.left - h.left, r.top - h.top, r.width].map(Math.round).join(); }) };
+  });
+  for (const [w, h] of [[320, 568], [390, 844], [568, 320], [1280, 800]]) {
+    const donde = `${w}x${h} · (H) `;
+    {
+      const { ctx, pg } = await abrirJuego(b, { width: w, height: h }, conPartida(partida(MIA)), { reducedMotion: 'reduce' });
+      const antes = await sitios(pg);
+      await pg.click('#hand-p0 .domino-tile >> nth=1');
+      const despues = await sitios(pg);
+      if (despues.fichas.length !== 2 || despues.fichas[0] !== antes.fichas[0]) fallos.push(`${donde}al jugar una ficha se mueve la que había: ${antes.fichas} → ${despues.fichas}`);
+      if (await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.carro-stage .domino-tile')).transitionDuration) > 0.001)) fallos.push(donde + 'las fichas se deslizan con «reducir movimiento»');
+      await ctx.close();
+    }
+    {
+      const { ctx, pg } = await abrirJuego(b, { width: w, height: h }, conPartida(partida(NADA)));
+      await pg.waitForSelector('#btn-pass:not(.hidden)');
+      const con = await sitios(pg);
+      const r = await pg.evaluate(() => { const l = document.getElementById('game-log'), u = l.lastElementChild.getBoundingClientRect(), c = l.getBoundingClientRect(); return { texto: l.lastElementChild.textContent, entero: u.top >= c.top && u.bottom <= c.bottom + 0.5 }; });
+      if (!r.entero) fallos.push(`${donde}con «PASO», el último aviso del historial no se ve entero: «${r.texto}»`);
+      await pg.evaluate(() => document.getElementById('btn-pass').classList.add('hidden'));
+      const sin = await sitios(pg);
+      if (con.hueco !== sin.hueco || con.fichas.join(' ') !== sin.fichas.join(' ')) fallos.push(`${donde}«PASO» le quita sitio al tablero: ${con.hueco} con él y ${sin.hueco} sin él`);
+      await ctx.close();
+    }
+  }
 }
 
 // D: entera con el teclado
@@ -579,7 +708,9 @@ async function juegoEstropeado(b, fallos) {
     n += await juegoEnPantalla(b, w, h, fallos);
     if (w === 320) {   // una sola vez (320 está en un solo trozo): el móvil más bajo, de pie y tumbado, y lo que no depende del tamaño
       n += await juegoEnPantalla(b, 320, 568, fallos) + await juegoEnPantalla(b, 568, 320, fallos);
-      for (const prueba of [juegoConTeclado, juegoConLector, juegoSinMovimiento, juegoEstropeado]) { await prueba(b, fallos).catch((e) => fallos.push(`juego · ${prueba.name}: ${e.message.split('\n')[0]}`)); n++; }
+      console.log(reglasDeMesa(fallos).join('\n')); n++;
+      for (const [a, l, minimo] of [[320, 568, 12], [390, 844, 24], [568, 320, 15], [768, 1024, 38], [1280, 800, 38]]) { await juegoMesaLlena(b, a, l, minimo, fallos); n++; }
+      for (const prueba of [juegoQuieto, juegoConTeclado, juegoConLector, juegoSinMovimiento, juegoEstropeado]) { await prueba(b, fallos).catch((e) => fallos.push(`juego · ${prueba.name}: ${e.message.split('\n')[0]}`)); n++; }
     }
 
     for (const [t, q] of [['sp-grande', D + '&'], ['nombres-largos', D + '&'], ['sp-ejemplo', D + '&'], ['parejas-ejemplo-2026-11-14', D + '&'], ['individual-ejemplo-2026-11-14', D + '&'], ['parejas-largos', D + '&'], ['parejas-sin-fecha', D + '&']]) {

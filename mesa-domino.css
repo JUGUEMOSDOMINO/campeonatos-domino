@@ -210,6 +210,13 @@ button {
     z-index: 10;
 }
 
+/* «PASO» necesita más alto: lo pone el historial, que mientras tanto enseña su último aviso (y se desplaza), para que el tablero no cambie de tamaño ni se muevan sus fichas */
+.table-container:has(#btn-pass:not(.hidden)) .game-log {
+    height: 30px;
+    min-height: 30px;
+    padding-block: 3px;
+}
+
 .carro-container {
     order: 1;
     position: relative;
@@ -222,18 +229,7 @@ button {
 
 .carro-stage {
     position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 0;
-    height: 0;
-    overflow: visible;
-    transform-origin: 0 0;
-    transition: transform 0.25s ease;
-}
-
-.carro-stage .domino-tile {
-    position: absolute;
-    margin: 0;
+    inset: 0;
 }
 
 .domino-tile {
@@ -283,6 +279,27 @@ button {
     height: 6px;
     background: #111;
     border-radius: 50%;
+}
+
+/* Fichas puestas en la mesa: el sitio y el tamaño los pone ColocarMesa (mesa-domino.js); borde y puntos van en proporción a --lado, el lado corto */
+.carro-stage .domino-tile {
+    position: absolute;
+    border-width: max(1px, calc(var(--lado) * 0.045));
+    border-radius: calc(var(--lado) * 0.12);
+    transition: left 0.28s ease, top 0.28s ease, width 0.28s ease, height 0.28s ease;
+}
+
+.carro-stage .domino-tile .half { padding: calc(var(--lado) * 0.07); }
+
+.carro-stage .pip {
+    width: max(2.4px, calc(var(--lado) * 0.145));
+    height: max(2.4px, calc(var(--lado) * 0.145));
+}
+
+/* Los dos extremos donde se juega */
+.carro-stage .domino-tile.extremo {
+    border-color: #8a6100;
+    box-shadow: 0 0 0 2px var(--accent-gold), 0 0 9px 2px rgba(251, 192, 45, 0.75);
 }
 
 .bot-hand { display: flex; gap: 3px; }
@@ -662,29 +679,7 @@ th { color: #ffd966; }
         height: 54px;
         min-height: 54px;
     }
-    .carro-container {
-        width: 100%;
-        max-width: 100%;
-        padding: 2px;
-        gap: 2px;
-        align-content: center;
-    }
-    .carro-container .domino-tile {
-        width: 5.2vw;
-        height: 10.4vw;
-        max-width: 24px;
-        max-height: 48px;
-        border-width: 1px;
-        border-radius: 3px;
-    }
-    .carro-container .domino-tile.horizontal {
-        width: 10.4vw;
-        height: 5.2vw;
-        max-width: 48px;
-        max-height: 24px;
-    }
-    .carro-container .domino-tile .half { padding: 1.5px; }
-    .carro-container .pip { width: 3px; height: 3px; }
+    .table-container:has(#btn-pass:not(.hidden)) .game-log { height: 25px; min-height: 25px; padding: 2px 5px; }
 
     /* La mano ocupa todo el ancho: con 320 px caben las siete a 44 px sin solaparse */
     .bottom-zone { margin: 0 -3px; }
@@ -707,6 +702,7 @@ th { color: #ffd966; }
     body { height: auto; min-height: 100dvh; }
     .table-container { flex: 1 0 auto; }
     .middle-row { height: 196px; flex: none; }
+    .table-container:has(#btn-pass:not(.hidden)) .game-log { height: 54px; min-height: 54px; padding: 5px 8px; }   /* aquí «PASO» va al lado y no quita alto */
     .top-zone, .bottom-zone { flex-direction: row; gap: 8px; }
     .top-zone .player-badge, .bottom-zone .player-badge { margin-bottom: 0; }
     .bottom-zone { padding-bottom: 0; }
