@@ -330,6 +330,12 @@ ok('una mesa con una pareja del A y otra del B desde el corte bloquea y dice dó
   assert.ok(cods(d).includes('T35:bloquea') && !puede(d));
   assert.match(msg(d, 'T35'), /ronda 6, mesa 1/);
 });
+ok('las cabeceras de la licencia pueden decir «(4 últimas cifras)» entre paréntesis', () => {
+  const libro = T.plantillaB();
+  libro.Sheets.PAREJAS.B1.v = 'Licencia jugador 1 (4 últimas cifras)'; libro.Sheets.PAREJAS.D1.v = 'Licencia jugador 2 (4 últimas cifras)';
+  assert.strictEqual(analizar(libro).plantilla, true);
+  assert.deepStrictEqual(filas(jsonDe(leer(libro)), 'B'), ESPERADO_B);
+});
 ok('una columna que la plantilla no conoce se dice', () => {
   const d = leerB({ columnas: { parejas: ['Teléfono de contacto'], resultados: ['Árbitro'] } });
   assert.deepStrictEqual(cods(d), ['T36:avisa', 'T36:avisa']);

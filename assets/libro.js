@@ -26,7 +26,6 @@
     detalles: 'Resultados de cada ronda (una fila por pareja y ronda)', jugadores: 'Las parejas y sus jugadores', clasificacion: 'Las parejas con su puesto final', otra: 'No la uso: no es una tabla del torneo' };
 
   const tablaDe = (libro, XLSX, hoja, min) => DT.tablas(libro, XLSX, min).find((t) => t.hoja === hoja) || null;
-  const mismas = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
   // Los datos de la hoja TORNEO: filas «Dato | Valor»
   function leerTorneo(libro, XLSX, hoja) {
@@ -132,7 +131,8 @@
     const nombres = libro.SheetNames || [], porNorm = Object.fromEntries(nombres.map((h) => [norm(h), h]));
     if (HOJAS.every((n) => porNorm[n])) {
       const [t0, t1] = [tablaDe(libro, XLSX, porNorm.resultados, 1), tablaDe(libro, XLSX, porNorm.parejas, 1)];
-      const cabOk = (t, n) => !t || mismas(t.titulos.slice(0, CABECERAS[n].length).map(norm), CABECERAS[n]);
+      // la cabecera puede llevar una aclaración entre paréntesis: «Licencia jugador 1 (4 últimas cifras)»
+      const cabOk = (t, n) => !t || CABECERAS[n].every((c, i) => [t.titulos[i] || '', String(t.titulos[i] || '').replace(/\(.*?\)/g, '')].some((x) => norm(x) === c));
       if (cabOk(t0, 'resultados') && cabOk(t1, 'parejas')) {
         const hojas = nombres.map((h) => { const n = norm(h), papel = n === 'instrucciones' ? 'instrucciones' : HOJAS.includes(n) ? n : 'otra'; return { hoja: h, papel, texto: TEXTO[papel] }; });
         const error = !t0 ? 'La hoja RESULTADOS no tiene ninguna fila.' : !t1 ? 'La hoja PAREJAS no tiene ninguna fila.' : null;
