@@ -46,3 +46,7 @@ Cada archivo nuevo o actualizado en `entregables/` lleva su línea en `entregabl
 ## Si no estás seguro
 
 Pregunta antes de hacer el cambio. Es mejor preguntar que subir algo que luego no se puede borrar.
+
+## Firmas
+
+Sin firmas ni menciones de Claude (Co-Authored-By, Generated with Claude Code, enlaces de sesión) en commits, peticiones, informes ni archivos.
