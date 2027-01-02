@@ -10,6 +10,7 @@ const INVENTADA = JSON.parse(fs.readFileSync(path.join(__dirname, 'datos/extra-j
 const copia = (cambio) => { const e = JSON.parse(JSON.stringify(INVENTADA)); if (cambio) cambio(e, e.niveles.inventado); return e; };
 let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
 const T = (a, b) => ({ a, b });
+const SUBIDA = copia((e, v) => { for (const r of v.pausa) if (!r.burbuja) delete r.burbuja; });   // lo que se sube: «burbuja», solo si es true
 
 // Una mesa a medias: 2-6, 6-6, 6-4 puestas; juega el asiento 1
 function mesa(cambios = {}) {
@@ -33,7 +34,7 @@ bien('datos de la partida: mano, mesa, extremos, asientos, palos y lo que deja c
 // --- decidir ---
 {
   const bot = M.preparar(INVENTADA);
-  assert.deepStrictEqual(bot.decidir(mesa(), 1, JUGADAS), { jugada: JUGADAS[1], tiempo: 'larga', ms: 2100, burbuja: true });
+  assert.deepStrictEqual(bot.decidir(mesa(), 1, JUGADAS), { jugada: JUGADAS[1], tiempo: 'corta', ms: 2100, burbuja: true });
   assert.deepStrictEqual(bot.decidir(mesa(), 1, [JUGADAS[0]]), { jugada: JUGADAS[0], tiempo: 'corta', ms: 1500, burbuja: false });
   const igual = M.preparar(copia((e, v) => { v.reglas = [{ si: 'si', puntos: '1' }]; }));
   assert.strictEqual(igual.decidir(mesa(), 1, JUGADAS).jugada, JUGADAS[0], 'con empate, la primera');
@@ -44,7 +45,12 @@ bien('datos de la partida: mano, mesa, extremos, asientos, palos y lo que deja c
   const con = (que) => M.preparar(copia((e, v) => { v.reglas = [{ si: que, puntos: '1' }]; }), { manos: 0 });
   assert.strictEqual(con('cierra').decidir({ ...st, board: board.concat([{ left: 4, right: 5 }]) }, 1, [{ idx: 1, tile: T(5, 3), side: 'right' }, { idx: 2, tile: T(3, 4), side: 'right' }]).jugada.idx, 2);
   assert.strictEqual(con('puedeCerrar && a == 3').decidir({ ...st, board: board.concat([{ left: 4, right: 5 }]) }, 1, [{ idx: 1, tile: T(5, 3), side: 'right' }, { idx: 2, tile: T(3, 4), side: 'right' }]).jugada.idx, 2);
-  bien('sabe cuándo una jugada cierra la mano');
+  assert.strictEqual(con('alguna(jugadas, f.idx != idx && f.cierra)').decidir({ ...st, board: board.concat([{ left: 4, right: 5 }]) }, 1, [{ idx: 1, tile: T(5, 3), side: 'right' }, { idx: 2, tile: T(3, 4), side: 'right' }]).jugada.idx, 1);
+  bien('sabe cuándo una jugada cierra la mano, la que mira y las demás');
+  // salida con ficha de dos números: lo que «abre» es el alto, como luego queda apuntado
+  const salida = { hands: [[], [T(2, 5), T(0, 0)], [], []], board: [], leftEnd: null, rightEnd: null, startingPlayer: 1, memory: M.memoria() };
+  assert.strictEqual(M.preparar(copia((e, v) => { v.pausa.unshift({ si: 'abre == 5', tipo: 'rara', ms: 700 }); }), { manos: 0 }).decidir(salida, 1, [{ idx: 0, tile: T(2, 5), side: 'center' }]).ms, 700);
+  bien('al salir, el palo que se abre es el número alto');
 }
 
 // --- lo que se apunta de la mano ---
@@ -86,6 +92,39 @@ bien('una fórmula mal escrita, un nombre desconocido o un dato que no existe se
 assert(!/\beval\b|new Function|innerHTML|setTimeout|document\b|fetch/.test(fs.readFileSync(path.join(__dirname, '../assets/domino-motor.js'), 'utf8').replace(/^\/\*[\s\S]*?\*\//, '')));
 bien('sin eval, sin new Function y sin tocar la página');
 
+// --- límites ---
+{
+  const anidada = (n) => Array.from({ length: n }).reduce((f) => `suma(mano, ${f})`, '1');
+  M.preparar(conRegla(anidada(3)));
+  falla(conRegla(anidada(4)), /demasiado anidad/);
+  falla(conRegla('cuenta(filtra(filtra(filtra(mano, si), si), si), alguna(mano, cuenta(mano, suma(mano, 1) > 0) > 0))'), /demasiado anidad/);
+  const niveles = (n) => copia((e, v) => { for (let i = 1; i < n; i++) e.niveles['n' + i] = JSON.parse(JSON.stringify(v)); });
+  M.preparar(niveles(10)); falla(niveles(11), /niveles/);
+  for (const t of [['larga'], 5, null, { toString: () => 'x' }]) falla(copia((e, v) => { v.pausa[1].tipo = t; }), /tipo/);
+  for (const t of [['corta'], 7]) falla(copia((e, v) => { v.tiempos[0].tipo = t; }), /tipo/);
+  assert.deepStrictEqual(M.sinNotas(copia((e, v) => { v.pausa[0].burbuja = 'sí, con notas'; })).niveles.inventado.pausa[0], { si: 'cuenta(jugadas, si) == 1', tipo: 'corta', ms: 1500 });
+  for (const p of ["'length'", '7', '0 - 1', '1.5', 'nada', "'3'"]) falla(copia((e, v) => { v.deduce = [{ si: 'si', palo: p }]; }), /palo|No existe/);
+  bien('sin fórmulas anidadas sin fin, como mucho diez niveles, y cada dato con su tipo');
+}
+
+// --- cuánto dura una pausa: un número o un intervalo ---
+{
+  let semilla = 0; const azar = () => { semilla = (semilla * 48271 + 1) % 2147483647; return semilla / 2147483647; };
+  const conIntervalo = copia((e, v) => { v.pausa[1].ms = [5000, 12000]; });
+  const bot = M.preparar(conIntervalo, { azar, manos: 0 });
+  const serie = (desde) => { semilla = desde; return Array.from({ length: 200 }, () => bot.decidir(mesa(), 1, JUGADAS).ms); };
+  const a = serie(7);
+  assert(a.every((ms) => Number.isInteger(ms) && ms >= 5000 && ms <= 12000) && new Set(a).size > 100, 'con intervalo, un tiempo distinto en cada jugada, dentro de él');
+  assert.deepStrictEqual(serie(7), a, 'con la misma semilla, los mismos tiempos');
+  assert.strictEqual(M.preparar(INVENTADA, { manos: 0 }).decidir(mesa(), 1, JUGADAS).ms, 2100, 'un número sigue valiendo');
+  assert.deepStrictEqual(M.sinNotas(conIntervalo).niveles.inventado.pausa[1].ms, [5000, 12000]);
+  for (const ms of [[1], [1, 2, 3], [5, 5], [9, 4], [-1, 5], [1.5, 7], ['1', 7], [0, 19001], []]) falla(copia((e, v) => { v.pausa[1].ms = ms; }), /pausa/);
+  // el nombre con el que se ve la pausa sale de lo que dura, con los mismos tiempos que la de una persona, no del que le ponga la regla
+  assert.strictEqual(M.preparar(INVENTADA, { manos: 0 }).decidir(mesa(), 1, JUGADAS).tiempo, 'corta');
+  assert.strictEqual(bot.decidir(mesa(), 1, JUGADAS).tiempo, bot.tiempoDe(serie(7)[0] / 1000));
+  bien('la pausa puede ser un intervalo, se elige al azar (con semilla en las pruebas) y se nombra por lo que dura');
+}
+
 // --- niveles ---
 {
   const dos = copia((e) => { e.niveles.otro = JSON.parse(JSON.stringify(e.niveles.inventado)); e.niveles.otro.reglas = [{ si: 'a == 4', puntos: 'total' }]; });
@@ -99,7 +138,7 @@ bien('sin eval, sin new Function y sin tocar la página');
 // --- lo que se sube ---
 {
   const conNotas = copia((e, v) => { e.nota = 'X'; e.definiciones[0].push('X'); v.nota = 'X'; for (const k of ['reglas', 'pausa', 'tiempos', 'deduce']) v[k] = v[k].map((r) => ({ id: 'X', nota: 'X', ...r })); });
-  assert.deepStrictEqual(M.sinNotas(conNotas), INVENTADA);
+  assert.deepStrictEqual(M.sinNotas(conNotas), SUBIDA);
   bien('al subirla se quitan las notas y los códigos, y nada más');
 }
 
@@ -137,7 +176,7 @@ const aMano = {
       return s + Math.min(a, b) * 0.01;
     };
     const valores = posibles.map(valor), jugada = posibles[valores.indexOf(Math.max(...valores))];
-    return posibles.length === 1 ? { jugada, tiempo: 'corta', ms: 1500, burbuja: false } : { jugada, tiempo: 'larga', ms: 2100, burbuja: true };
+    return posibles.length === 1 ? { jugada, tiempo: 'corta', ms: 1500, burbuja: false } : { jugada, tiempo: 'corta', ms: 2100, burbuja: true };   // 1,5 y 2,1 s son pausas cortas
   },
   anotar() {},
 };
@@ -170,7 +209,7 @@ const aMano = {
     await pg.click('#extra-subir'); await pg.waitForSelector('#registro-extra:has-text("Página subida")');
     assert.deepStrictEqual(api.puts.map((x) => x.ruta), ['datos/extra-jugar.json']);
     assert(K.esSobre(api.repos.web.get('datos/extra-jugar.json').texto)); assert.strictEqual(api.enClaro.length, 0);
-    assert.deepStrictEqual(api.json('web', 'datos/extra-jugar.json'), { tipo: 'extra', pagina: 'jugar', estrategia: INVENTADA });
+    assert.deepStrictEqual(api.json('web', 'datos/extra-jugar.json'), { tipo: 'extra', pagina: 'jugar', estrategia: SUBIDA });
     assert.deepStrictEqual(errores, []);
     await ctx.close();
     bien('el panel la reconoce, rechaza la que tiene un fallo en cualquier nivel y sube la buena cifrada, sin notas ni códigos');
@@ -184,7 +223,7 @@ const aMano = {
     await pg.goto(`${base}/jugar.html?d=datos/_prueba`);
     return { ctx, pg, errores };
   };
-  const seVe = (pg) => pg.evaluate(() => [...document.querySelectorAll('#login-modal, .controls, .middle-row, .bottom-zone, .team')].filter((e) => e.getClientRects().length).map((e) => e.id || e.className));
+  const seVe = (pg) => pg.evaluate(() => [...document.querySelectorAll('#login-modal, .controls, .board-area, .bottom-zone, .team')].filter((e) => e.getClientRects().length).map((e) => e.id || e.className));
   for (const [que, e] of [['otra versión', copia((x) => { x.version = 2; })], ['sin estrategia', null], ['una fórmula rota', copia((x, v) => { v.reglas[0].si = '1 +'; })], ['un dato que no existe', copia((x, v) => { v.reglas[0].puntos = 'mano[9].a'; })]]) {
     const { ctx, pg, errores } = await jugar({ width: 320, height: 568 }, e);
     await pg.waitForSelector('#sin-bots'); assert(/dañados o son de otra versión/.test(await pg.textContent('#sin-bots')));
@@ -208,7 +247,11 @@ const aMano = {
   {   // una mano empezada: los bots juegan
     const { ctx, pg, errores } = await jugar({ width: 390, height: 844 });
     await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game');
-    await pg.waitForFunction(() => /\((Der|Izq|Compañero)\) jugó \d\|\d/.test(document.getElementById('game-log').textContent), null, { timeout: 30000 });
+    await pg.waitForFunction(() => {   // si sale la persona, juega: así no se espera a que se le acabe el tiempo
+      const lado = document.querySelector('#side-selector:not(.hidden) button'), mia = document.querySelector('#hand-p0 .domino-tile.playable');
+      if (lado) lado.click(); else if (mia) mia.click();
+      return /\((Der|Izq|Compañero)\) jugó \d\|\d/.test(document.getElementById('game-log').textContent);
+    }, null, { timeout: 60000, polling: 500 });
     assert.deepStrictEqual(errores, []); await ctx.close();
   }
   bien('con la contraseña se entra (también con el móvil tumbado) y los bots juegan');
