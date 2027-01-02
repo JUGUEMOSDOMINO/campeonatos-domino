@@ -595,11 +595,14 @@
   // Con el ranking en el panel, el Excel es la segunda vía: se enseña en «8. Ranking» qué cambiaría y no se publica tal cual.
   async function rankingEnElPanel(bytes) {
     const decir = (t) => { poner($('#lectura'), el('p', { class: 'nota caja', id: 'ranking-en-panel' }, t)); return true; };
-    if (!window.RankingApartado || !E.prog.ok) return false;
+    // Si no se puede saber, se para: publicar a ciegas pisaría el ranking del panel
+    const noSe = (porque) => decir(`No puedo comprobar si el ranking ya está en el panel: ${porque} No he subido nada. Vuelve a elegir el Excel.`);
+    if (!window.RankingApartado) return noSe('la página no ha cargado entera. Recárgala.');
+    if (!E.prog.ok) return noSe(E.prog.msg || 'no he podido llegar a programas-domino.');
     try {
       const t = await window.RankingApartado.excelSubido(bytes, E.orig.nombre);
       return t ? decir(t) : false;
-    } catch (e) { return siCaduco(e) || decir(`No puedo comprobar si el ranking ya está en el panel: ${e.message} No he subido nada. Vuelve a elegir el Excel.`); }
+    } catch (e) { return siCaduco(e) || noSe(e.message); }
   }
   function cancelarSubida() {
     reiniciar();
@@ -1628,12 +1631,16 @@
     const plan = planNombres();
     boton.disabled = true;
     // Primero se guardan los nombres y los códigos; el ranking se escribe después, con los códigos tal como han quedado en el archivo.
+    // Entre la revisión y ahora, otra mesa puede haber pasado el ranking al panel
+    const sigueFuera = { txt: 'Comprobar que el ranking no está en el panel', fn: async () => {
+      if ((await M.temporadasRanking()).length) throw new Error('El ranking se lleva desde el panel. No he publicado nada: vuelve a elegir el Excel y mira «8. Ranking».');
+    } };
     const pasos = [
       { txt: 'Escribir actual.json', fn: () => M.poner(clave, `datos/${id}/actual.json`, RK.aTexto({ ...rankingFinal(), publicado: ahora }), msg) },
       { txt: 'Escribir indice.json', fn: async () => { const i = await M.leer(clave, 'datos/indice.json'); await M.poner(clave, 'datos/indice.json', C.aTexto(C.indiceCon(i && i.json, RK.entradaIndice(E.rk.doc), ahora)), msg); } },
     ];
     const final = clave === 'web' ? 'Ranking publicado. La web lo mostrará en uno o dos minutos.' : 'Ranking guardado como borrador. Solo lo ves tú, con el token de este navegador.';
-    const ok = await correr([...enUnCommit(clave, id, [...pasosNombres(plan), ...pasos]), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
+    const ok = await correr([sigueFuera, ...enUnCommit(clave, id, [...pasosNombres(plan), ...pasos]), ...pasosCopia().pasos], { pre: $('#registro'), acc: $('#reintento') }, conCopia(conNombres(final, plan)), async () => {
       refrescarArchivos();
       if (E.copia && !E.copia.motivo && E.copia.categoria) { E.ix = null; E.ixBytes = null; }      // la copia nueva es ya el Excel del árbitro: la próxima subida lo vuelve a leer
       poner($('#resultado'), el('a', { href: clave === 'web' ? `ranking.html?r=${encodeURIComponent(id)}` : `ranking.html?r=${encodeURIComponent(id)}&borrador=1`, target: '_blank', rel: 'noopener' },
@@ -2670,6 +2677,7 @@
         ...(ops.length ? [privado('Guardar quién es quién en programas-domino (privado)', () => M.guardarNombres(ops))] : []),
         privado('Guardar el torneo en los datos del ranking (privado)', async () => { await M.guardarDatosRanking(temporada, (d) => {
           // d son los datos de ahora mismo (otra mesa puede haber guardado): se comprueba otra vez
+          if (!p.aparte && RP.buscarTorneo({ torneos: d.apartados || [] }, torneo)) throw new Error('Mientras tanto se ha marcado «No puntúa» este torneo en «8. Ranking». No lo guardo en el ranking: vuelve a elegir el archivo si quieres sumarlo.');
           const r = RP.meter(d, torneo), errores = RP.avisos(d, r.datos, r.col).errores;
           if (errores.length) throw new Error(`Los datos del ranking han cambiado y ahora este torneo tiene algo en rojo: ${errores.join(' ')} No lo guardo en el ranking.`);
           return r.datos;
@@ -2684,7 +2692,8 @@
     return { txt: 'Escribir el ranking', fn: async () => {
       const doc = await M.publicarRankingDeDatos(temporada, (datos, nombres) => ({ ...RP.documento(datos, NM, nombres), publicado: ahora }), RK.aTexto, `Ranking ${temporada}`);
       const i = await M.leer('web', 'datos/indice.json');
-      await M.poner('web', 'datos/indice.json', C.aTexto(C.indiceCon(i && i.json, RK.entradaIndice(doc), ahora)), `Ranking ${temporada}`);
+      if (!i) throw new Error('No puedo leer datos/indice.json de la web, así que no publico el ranking. Vuelve a intentarlo en un momento.');   // como mesa.js: sin él se escribiría un índice solo con el ranking
+      await M.poner('web', 'datos/indice.json', C.aTexto(C.indiceCon(i.json, RK.entradaIndice(doc), ahora)), `Ranking ${temporada}`);
     } };
   }
 

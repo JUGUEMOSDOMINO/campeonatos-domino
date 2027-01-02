@@ -479,24 +479,27 @@
     // Un Excel del ranking elegido en «4. Subir archivo». → la frase que se dice allí, o null si hay que seguir como siempre (el ranking no está en el panel)
     async function excelSubido(bytes, nombre) {
       const temporadas = await M.temporadasRanking(), x = leerExcel(bytes);
-      if (x.error) return null;
       if (!temporadas.length) {   // como siempre; y en «8. Ranking» queda a mano para pasarlo al panel
+        if (x.error) return null;
         S.subido = { bytes, nombre };
         if (S.leido && !S.datos) pintarPasar();
         return null;
       }
+      // Con el ranking en el panel, este Excel no se publica nunca por el camino de antes
+      if (x.error) return `El ranking ya se lleva desde el panel y este Excel no se entiende: ${x.error} No he publicado ni guardado nada.`;
       const { temporada } = x.datos, ultima = temporadas[0];
-      const actual = await M.leerDatosRanking(ultima);
-      const mismoSitio = !!actual && actual.datos.ajustes.web_id === x.datos.ajustes.web_id;
-      if (temporada !== ultima && mismoSitio && temporada < ultima) return `Ese Excel es de la temporada ${temporada} y el panel ya lleva la ${ultima}. No lo publico: pisaría el ranking de la web.`;
-      if (!temporadas.includes(temporada) && !mismoSitio) return null;
+      if (temporada < ultima) {
+        const actual = await M.leerDatosRanking(ultima);
+        const pisa = !actual || actual.datos.ajustes.web_id === x.datos.ajustes.web_id;
+        if (pisa || !temporadas.includes(temporada)) return `Ese Excel es de la temporada ${temporada} y el panel ya lleva la ${ultima}. No lo publico${pisa ? ': pisaría el ranking de la web' : ''}.`;
+      }
       S.vista = null; limpiarSalida();
       if (!(await leerTodo())) return 'El ranking ya se lleva desde el panel, pero no he podido leerlo. Mira «8. Ranking».';
       $('#plegar-ranking').open = true;
       if (temporadas.includes(temporada)) await verExcel(bytes, x.datos);
       else { poner($('#rk8-caja'), el('div', { id: 'rk8-pasar', 'aria-live': 'polite' })); await revisarPasar(bytes); }
       $('#paso-ranking').scrollIntoView();
-      return 'El ranking ya se lleva desde el panel: este Excel no se publica solo. Mira abajo, en «8. Ranking», lo que cambiaría.';
+      return `El ranking ya se lleva desde el panel: este Excel no se publica solo. Mira abajo, en «8. Ranking», ${temporadas.includes(temporada) ? 'lo que cambiaría' : `para pasar la temporada ${temporada} al panel`}.`;
     }
     async function verExcel(bytes, delExcel) {
       const { temporada } = delExcel, x = await M.leerDatosRanking(temporada);

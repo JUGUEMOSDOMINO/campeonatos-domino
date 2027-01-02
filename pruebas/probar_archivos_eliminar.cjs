@@ -112,6 +112,25 @@ function md() {
     bien('no borra una versión que no se ha visto, y sin pasar por «eliminar» no sale ningún DELETE');
     await x.ctx.close();
   }
+  // Un 404 pasajero del archivo no es «ya no está», y con la lista cortada no se sabe cuál usa el panel: no se toca nada
+  for (const [que, romper, re] of [
+    ['404 pasajero', (a) => { a.fallar = (m, c, r) => (m === 'GET' && r === DIR + SE_PUEDE[0] ? 404 : null); }, /No he podido comprobar ese archivo/],
+    ['lista cortada', (a) => { a.truncado = true; }, /lista de archivos cortada/],
+  ]) {
+    const x = await escenario();
+    romper(x.api);
+    await boton(x, 'Verano de prueba.pdf').click(); await x.pg.click('#archivos-lista .aviso-accion button:text("Sí, eliminar")');
+    await x.pg.waitForFunction(() => /No se ha eliminado|Eliminado:|se ha eliminado/.test(document.querySelector('#archivos-estado').textContent)); await quieto(x.pg);
+    assert(re.test(await x.pg.textContent('#archivos-estado')), que + ': ' + await x.pg.textContent('#archivos-estado'));
+    assert(x.api.repos.prog.has(DIR + SE_PUEDE[0]) && descargas(x).includes('del_arbitro/' + SE_PUEDE[0]), que);
+    assert.deepStrictEqual(borrados(x), [], que);
+    x.api.fallar = null; x.api.truncado = false;
+    await x.pg.click('#archivos-reintento button');
+    await x.pg.waitForFunction(() => /Eliminado:/.test(document.querySelector('#archivos-estado').textContent)); await quieto(x.pg);
+    assert.deepStrictEqual(borrados(x), [DIR + SE_PUEDE[0]], que);
+    bien(`${que}: no dice «Eliminado» ni quita la línea, y «Reintentar» termina`);
+    await x.ctx.close();
+  }
   {
     const x = await escenario(1000, {});
     x.api.soloLectura.prog = true;

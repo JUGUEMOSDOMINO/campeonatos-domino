@@ -245,7 +245,11 @@
     try {
       const r = await llamar(clave, `/contents/${dir}?ref=${lote && clave === 'web' ? lote.cabeza : RAMA}`);
       return Array.isArray(r) ? r : null;
-    } catch (e) { if (noEncontrado(e)) return null; throw e; }
+    } catch (e) {
+      if (!noEncontrado(e)) throw e;
+      if (lote && clave === 'web') await confirmarQueNoEsta(lote.cabeza, dir);   // como en leerArchivo
+      return null;
+    }
   }
   const soloWeb = (clave, ruta) => (EXTRA.test(ruta.replace(/^datos\//, '')) || ENVIOS_RUTA.test(ruta)) && clave !== 'web';   // datos/extra-*.json y datos/<id>/envios.json: solo en la web, cifrados
   async function escribir(clave, ruta, texto, sha, mensaje) {
@@ -318,11 +322,13 @@
   // Borra la versión que se vio (su sha). Si ya no está, no es un error: se puede repetir.
   async function eliminarSubido(ruta, visto) {
     const arbol = await llamar('prog', ARBOL_OK);
+    if (arbol.truncated) throw new ErrorGH(0, 'GitHub ha dado la lista de archivos cortada y no puedo saber cuál usa el panel. No he eliminado nada.', 'prog');
     const rutas = (arbol.tree || []).filter((t) => t.type === 'blob' && t.path.startsWith('entregables/')).map((t) => t.path.slice('entregables/'.length));
     const mal = motivoNoEliminar(ruta, rutas);
     if (mal) throw new ErrorGH(0, mal, 'prog');
     await conReintentos(async () => {
       const sha = await shaEntregable(ruta);
+      if (!sha && rutas.includes(ruta)) throw new ErrorGH(0, 'No he podido comprobar ese archivo. No he eliminado nada: vuelve a intentarlo en un momento.', 'prog');   // un 404 pasajero no es «ya no está»
       if (!sha) return;
       if (sha !== visto) throw new ErrorGH(0, 'Ese archivo ha cambiado desde que lo viste. No lo elimino: actualiza la lista.', 'prog');
       await llamar('prog', `/contents/entregables/${urlRuta(ruta)}`, { method: 'DELETE', borrado: BORRADO, body: JSON.stringify({ message: 'Eliminar un archivo subido, desde el panel', sha, branch: RAMA, author: AUTOR, committer: AUTOR }) });
@@ -405,7 +411,13 @@
   /* Las temporadas que tienen archivo de datos, la última primero; [] si ninguna. Si el token no llega a programas-domino no se puede saber: lanza. */
   async function temporadasRanking() {
     const l = await listar('prog', RANKING_DIR);
-    if (!l) { const a = await acceso('prog'); if (!a.ok) throw new ErrorGH(a.estado, a.msg, 'prog'); return []; }
+    if (!l) {
+      const a = await acceso('prog'); if (!a.ok) throw new ErrorGH(a.estado, a.msg, 'prog');
+      // Un 404 pasajero no es «no hay ranking en el panel»: se confirma con la lista de archivos
+      const arbol = await llamar('prog', ARBOL_OK), esta = (x) => x.path.startsWith(RANKING_DIR + '/') && DATOS_RANKING.test(x.path.slice(RANKING_DIR.length + 1));
+      if (arbol.truncated || (arbol.tree || []).some(esta)) throw new ErrorGH(0, 'No he podido leer la carpeta del ranking de programas-domino. Vuelve a intentarlo en un momento.', 'prog');
+      return [];
+    }
     return l.map((x) => x.type === 'file' && DATOS_RANKING.exec(x.name)).filter(Boolean).map((m) => m[1]).sort().reverse();
   }
   /* → { sha, datos } o null si no existe. */
@@ -965,7 +977,7 @@
   // Mientras se juntan los cambios, un 404 no basta para dar un archivo por inexistente: se escribiría encima un índice o unas personas vacíos.
   async function confirmarQueNoEsta(cabeza, ruta) {
     let esta = true;
-    try { esta = (await archivosDeLaCabeza(cabeza)).has(ruta); } catch (e) { if (e.estado === 401) throw e; }
+    try { const rutas = await archivosDeLaCabeza(cabeza); esta = rutas.has(ruta) || [...rutas].some((r) => r.startsWith(ruta + '/')); } catch (e) { if (e.estado === 401) throw e; }   // `ruta` puede ser una carpeta
     if (esta) throw Object.assign(new ErrorGH(0, `No he podido leer ${ruta} de la web. No publico nada: pulsa «Reintentar» dentro de un momento.`, 'web'), { sinSaber: true });
   }
   const claves = (o) => (o && typeof o === 'object' ? Object.keys(o).sort().join() : '');

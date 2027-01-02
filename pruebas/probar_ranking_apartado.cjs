@@ -404,6 +404,85 @@ function excel(datos, web) {
     await limpio(x);
   }
 
+  console.log('Con el ranking en el panel, el Excel no se publica por el camino de antes');
+  const subirSolo = async (x, f) => { await x.pg.setInputFiles('#archivo', f); await x.pg.waitForSelector('#ranking-en-panel, #paso-publicar:not([hidden])'); await quieto(x.pg); };
+  const noSePublica = async (x, re, que) => {
+    assert(await x.pg.locator('#ranking-en-panel').count() && re.test(await x.pg.textContent('#ranking-en-panel')), que + ': ' + await x.pg.textContent('#lectura'));
+    assert(await x.pg.isHidden('#paso-publicar'), que + ': no hay botón de publicar');
+    assert.deepStrictEqual(puts(x), [], que);
+  };
+  {
+    const PROG_URL = 'https://api.github.com/repos/JUGUEMOSDOMINO/programas-domino';
+    const responde = (status, body) => (r) => r.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body });
+    for (const [que, romper] of [
+      ['sin acceso a programas-domino', (x) => { x.api.acceso.prog = false; }],
+      ['corte', (x) => x.pg.route(PROG_URL, (r) => r.abort())],
+      ['límite de GitHub', (x) => x.pg.route(PROG_URL, responde(403, '{"message":"API rate limit exceeded"}'))],
+      ['404 pasajero de la carpeta del ranking', (x) => { x.api.fallar = (m, c, ruta) => (m === 'GET' && ruta === 'entregables/del_arbitro/ranking-fvd' ? 404 : null); }],
+    ]) {
+      const x = await escenario({ datos: datosDePrueba(), abrir: false });
+      await romper(x);
+      await subirSolo(x, excel(datosDePrueba()));
+      await noSePublica(x, /No puedo comprobar si el ranking ya está en el panel.*No he subido nada/, que);
+      await x.ctx.close();
+    }
+    bien('si no se puede saber si hay datos en el panel (sin acceso, corte, límite o un 404), se para y se dice');
+    const x = await escenario({ datos: datosDePrueba(), abrir: false });
+    const sinId = datosDePrueba(); sinId.ajustes.web_id = 'sin identificador';
+    await subirSolo(x, excel(sinId, M.calcular(datosDePrueba()).doc));
+    await noSePublica(x, /este Excel no se entiende.*identificador.*No he publicado ni guardado nada/, 'Excel sin identificador');
+    const vieja = datosDePrueba(); vieja.temporada = '2025-26'; vieja.ajustes.web_id = 'ranking-viejo';
+    await subirSolo(x, excel(vieja));
+    await noSePublica(x, /2025-26.*No lo publico/, 'temporada anterior con otro identificador');
+    const nueva = datosDePrueba(); nueva.temporada = '2027-28'; nueva.ajustes.web_id = 'ranking-nuevo';
+    await subirSolo(x, excel(nueva));
+    await x.pg.waitForSelector('#rk8-pasar-boton'); await quieto(x.pg);
+    await noSePublica(x, /8\. Ranking/, 'temporada nueva con otro identificador');
+    bien('un Excel que no se entiende o de otra temporada no se publica: la nueva se ofrece para pasarla al panel');
+    await limpio(x);
+  }
+  {
+    // Otra mesa pasa el ranking al panel mientras aquí se revisa el Excel
+    const x = await escenario({ abrir: false });
+    await subirSolo(x, excel(datosDePrueba()));
+    await x.pg.click('input[name=destino][value=web]'); await quieto(x.pg);
+    x.api.poner('prog', DATOS, Buffer.from(JSON.stringify(datosDePrueba())));
+    await x.pg.click('#publicar'); await x.pg.waitForSelector('#resultado:not([hidden]), #reintento:not([hidden])'); await quieto(x.pg);
+    assert(/se lleva desde el panel.*No he publicado nada/.test(await x.pg.textContent('#registro')), await x.pg.textContent('#registro'));
+    assert.deepStrictEqual(puts(x), []);
+    bien('se vuelve a mirar al publicar: si entretanto se pasó al panel, no se publica');
+    await x.ctx.close();
+  }
+  {
+    // Archivo a archivo, un 404 pasajero del índice no deja un índice solo con el ranking
+    const x = await escenario({ datos: datosDePrueba() });
+    x.api.ponerCifrado('datos/indice.json', JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:00:00Z', torneos: [{ id: 'otro', nombre: 'Otro', tipo: 'sp', estado: 'terminado', fecha: '2026-10-01' }] }));
+    let escrito = false, fallado = false;
+    x.api.fallar = (m, c, ruta) => { if (m === 'PUT' && ruta === WEB) escrito = true; if (m === 'GET' && c === 'web' && ruta === 'datos/indice.json' && escrito && !fallado) { fallado = true; return 404; } return null; };
+    await x.pg.click('#rk8-publicar'); await terminado(x.pg);
+    const ids = () => x.api.json('web', 'datos/indice.json').torneos.map((t) => t.id).sort();
+    assert(fallado, 'no se ha llegado a publicar archivo a archivo');
+    assert.deepStrictEqual(ids(), ['otro']);
+    assert(/No puedo leer datos\/indice\.json/.test(await x.pg.textContent('#rk8-registro')), await x.pg.textContent('#rk8-registro'));
+    await x.pg.click('#rk8-reintento button'); await x.pg.waitForFunction(() => document.querySelector('#rk8-reintento').hidden); await quieto(x.pg);
+    assert.deepStrictEqual(ids(), ['otro', 'ranking-de-prueba']);
+    bien('si el índice no se puede leer al apuntar el ranking, no se escribe un índice a medias');
+    await x.ctx.close();
+  }
+  {
+    // «Versiones anteriores» solo abre el historial del archivo de datos: ni otra ruta, ni otro repositorio, ni otro método
+    const x = await escenario({ datos: datosDePrueba() });
+    const r = await x.pg.evaluate(async (ruta) => {
+      const dice = (p) => p.then(() => 'sí', (e) => (/Ruta no permitida|Operación no permitida/.test(e.message) ? 'no' : e.message));
+      const q = (r) => `/commits?path=${r}&sha=main&per_page=10`, M = window.Mesa;
+      return Promise.all([M.llamar('prog', q(ruta)), M.llamar('prog', q('entregables/DESCARGAS.md')), M.llamar('prog', q(ruta.replace('datos_ranking_2026-27', 'nombres_jugadores'))),
+        M.llamar('prog', q(ruta) + '&page=2'), M.llamar('web', q(ruta)), M.llamar('borr', q(ruta)), M.llamar('prog', q(ruta), { method: 'POST', body: '{}' }), M.llamar('prog', q(ruta), { method: 'DELETE' })].map(dice));
+    }, DATOS);
+    assert.deepStrictEqual(r, ['sí', 'no', 'no', 'no', 'no', 'no', 'no', 'no']);
+    bien('el historial solo se pide del archivo de datos del ranking, de programas-domino y leyendo');
+    await x.ctx.close();
+  }
+
   console.log(`\n${hechos} comprobaciones bien`);
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

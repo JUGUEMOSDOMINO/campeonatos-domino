@@ -120,7 +120,7 @@ async function instalar(ctx, opciones = {}) {
       const f = [...api.repos[clave].values()].find((x) => x.sha === m[3]);
       return f ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sha: f.sha, encoding: 'base64', content: enc(f.texto) }) }) : route.fulfill({ status: 404, body: '{}' });
     }
-    if (m[4]) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ truncated: false, tree: [...api.repos[clave]].map(([r, f]) => ({ path: r, type: 'blob', sha: f.sha, size: buf(f.texto).length })) }) });
+    if (m[4]) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ truncated: !!api.truncado, tree: [...api.repos[clave]].map(([r, f]) => ({ path: r, type: 'blob', sha: f.sha, size: buf(f.texto).length })) }) });
     if (!m[2]) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: m[1], permissions: { push: !api.soloLectura[clave] } }) });
     const ruta = decodeURIComponent(m[2]);
     const pedida = clave === 'prog' && metodo === 'GET' && (api.versiones.get(ruta) || []).find((x) => x.commit === u.searchParams.get('ref'));

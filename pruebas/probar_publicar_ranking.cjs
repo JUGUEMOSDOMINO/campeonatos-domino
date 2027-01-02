@@ -219,6 +219,21 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     await x.ctx.close();
   }
 
+  {
+    // Otra mesa marca «No puntúa» entre la revisión y el guardado: no se vuelve a sumar sin decirlo
+    const x = await escenario(); await elegir(x.pg, T); await publicar(x.pg);
+    await x.pg.reload(); await x.pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await quieto(x.pg);
+    await elegir(x.pg, T);
+    assert.strictEqual(await x.pg.isChecked('#rk-sumar-si'), true);
+    const C = require('../assets/ranking-cambios.js');
+    x.api.poner('prog', DATOS, JSON.stringify(C.apartar(datosDe(x.api), 1, '2027-01-01')));
+    await publicar(x.pg);
+    assert(/No puntúa.*No lo guardo en el ranking/.test(await x.pg.textContent('#registro')), await x.pg.textContent('#registro'));
+    assert.deepStrictEqual([datosDe(x.api).torneos.length, datosDe(x.api).apartados.length], [0, 1]);
+    limpio(x); bien('si otra mesa aparta el torneo a la vez, no se vuelve a sumar sin decirlo');
+    await x.ctx.close();
+  }
+
   console.log('Ahora no, y añadirlo después');
   {
     const x = await escenario({ ancho: 320 }); await elegir(x.pg, T);
