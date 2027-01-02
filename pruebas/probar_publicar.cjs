@@ -253,10 +253,10 @@ const hora = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madri
     assert.deepStrictEqual(clases, [['categoria', 'cat-nombre', 'cat-n'], ['categoria', 'cat-nombre', 'cat-n']]);
     // los apartados a la vista van seguidos, sin archivo elegido y con él (4.1 y 4.2 continúan el 4)
     const numeros = () => pg.$$eval('section.paso:not([hidden]) h2', (l) => l.map((x) => x.textContent.split(' ')[0].replace(/\.$/, '')));
-    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '5', '6', '7', '8']);
+    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
     await pg.setInputFiles('#archivo', xlsx('individual-ejemplo-2026-11-14')); await pg.waitForSelector('.tabla-caja');
-    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '4.1', '4.2', '5', '6', '7', '8']);
-    bien('los apartados van seguidos del 1 al 8; al elegir un archivo salen 4.1 y 4.2 justo debajo del 4');
+    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '4.1', '4.2', '5', '6', '7', '8', '9']);
+    bien('los apartados van seguidos del 1 al 9; al elegir un archivo salen 4.1 y 4.2 justo debajo del 4');
     await pg.waitForSelector('#archivos-lista details.categoria > summary');
     const forma = (sel) => pg.$eval(sel, (e) => { const c = getComputedStyle(e), n = e.querySelector('.cat-n'), cn = getComputedStyle(n); return [c.borderTopWidth, c.borderRadius, c.backgroundColor, c.color, cn.borderLeftWidth, cn.fontSize, cn.borderLeftStyle, getComputedStyle(e.querySelector('.cat-nombre')).fontWeight].join(' '); });
     for (const abierta of [false, true]) {

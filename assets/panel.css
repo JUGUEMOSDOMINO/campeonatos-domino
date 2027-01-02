@@ -78,3 +78,14 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 .lista-archivos .aviso-accion { flex: 1 0 100%; margin: 0; }
 /* Las dos listas de grupo de la plantilla de torneos externos, antes de publicar. */
 .lista-grupo { margin: 4px 0 10px; padding-left: 2.2rem; overflow-wrap: anywhere; }
+
+/* publicar.html · «Federación: vídeos y logos»: una tarjeta por vídeo y por asociación; los logos se ven enteros sobre blanco */
+.fed-lista { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
+.fed-lista li { background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px 12px; min-width: 0; overflow-wrap: anywhere; }
+.fed-lista .acciones { margin: 8px 0 0; }
+.fed-imagenes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.fed-imagenes figure { margin: 0; min-width: 0; }
+.fed-imagenes img { display: block; width: 104px; height: 104px; object-fit: contain; background: #fff; border: 1px solid var(--linea); border-radius: 8px; }
+.fed-imagenes figcaption { font-size: .85rem; color: var(--tinta2); }
+.fed-fuera .fed-video-titulo, .fed-fuera .fed-nombre { text-decoration: line-through; }
+#fed-estado:empty { display: none; }

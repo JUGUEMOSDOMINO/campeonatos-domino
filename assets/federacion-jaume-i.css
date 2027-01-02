@@ -115,3 +115,90 @@
       border-radius: 12px;
     }
   
+    /* videoteca: el banner de entrada, la lista y el foco del teclado */
+    .banner-videoteca {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 56px;
+      margin: 0 0 18px;
+      padding: 14px 16px;
+      background: linear-gradient(135deg, #0d633b 0%, #083d24 100%);
+      border: 2px solid var(--accent);
+      border-radius: 14px;
+      color: #fff;
+      font-size: 1.15rem;
+      font-weight: 800;
+      text-align: center;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+    .videoteca {
+      max-width: 720px;
+      margin: 0 auto;
+      overflow-wrap: anywhere;
+    }
+    .videoteca .back-btn {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    .videoteca h1 {
+      font-size: 1.45rem;
+      margin: 0 0 16px;
+      color: var(--accent);
+    }
+    .videos {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 12px;
+    }
+    .video {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .video-info {
+      flex: 1 1 220px;
+      min-width: 0;
+    }
+    .video-titulo {
+      margin: 0;
+      font-size: 1.08rem;
+      line-height: 1.3;
+    }
+    .video-fecha {
+      margin: 4px 0 0;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .boton-video {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 20px;
+      background: var(--accent);
+      color: #111827;
+      border-radius: 10px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .sin-videos {
+      text-align: center;
+      padding: 24px 16px;
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+    }
+    a:focus-visible, .logo-box:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .logo-box:focus-visible { outline-offset: -6px; }

@@ -1,6 +1,7 @@
 /* Páginas sueltas con contraseña: retos.html, ejemplos-libro.html y federacion-jaume-i.html. Son cáscaras: su contenido va cifrado (assets/cifra.js) en
    datos/extra-<página>.json y la web lo pinta tras pedir la contraseña (assets/web.js). Sin ese archivo dicen que se está preparando.
    Formato (antes de cifrar): { tipo: 'extra', pagina, html } para ejemplos-libro y federacion-jaume-i; { tipo: 'extra', pagina: 'retos', anexos: [...] } para retos;
+   la federación puede llevar además videos y logos (más abajo);
    { tipo: 'extra', pagina: 'jugar', estrategia } para el juego: el formato de la estrategia está en assets/domino-motor.js, que es quien la comprueba.
    El HTML pasa por limpiar(): lista cerrada de etiquetas y atributos, sin scripts, estilos, on* ni enlaces a otras webs, y se pinta con createElement, nunca como HTML.
    Lo usan la web (al pintar) y la mesa (publicar.html: valida, cifra en el navegador y sube; nunca en claro). */
@@ -233,6 +234,72 @@
     return { datos: { tipo: 'extra', pagina: 'calendario', html: `<img src="data:image/${tipo};base64,${btoa(bin)}" alt="Calendario Dominó España 2027">` }, problemas: [] };
   }
 
+  /* ---------- Federación: vídeos y logos. Van en el mismo extra-federacion-jaume-i.json, como datos, junto al html ----------
+     { …, videos: [{ titulo, fecha: 'aaaa-mm-dd', codigo }], logos: [{ asociacion, imagen: 'data:image/jpeg|png;base64,…' }] }. Un archivo sin ellos se ve como siempre.
+     El vídeo es solo el código de YouTube (11 caracteres): el enlace lo construye urlDeVideo. La asociación es el título de su ficha (.card-title). */
+  const FEDERACION = 'federacion-jaume-i';
+  const CODIGO_VIDEO = /^[A-Za-z0-9_-]{11}$/;
+  const FECHA_VIDEO = /^\d{4}-\d{2}-\d{2}$/;
+  const MAX_LOGO = 60000;                                              // bytes de cada logo, ya reducido
+  const LOGO = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/;
+  const urlDeVideo = (codigo) => (typeof codigo === 'string' && CODIGO_VIDEO.test(codigo) ? `https://www.youtube.com/watch?v=${codigo}` : null);
+  // Enlace que da YouTube → { codigo } o { problema: una frase }.
+  function codigoDeEnlace(enlace) {
+    const t = String(enlace || '').trim();
+    if (!t) return { problema: 'Pega el enlace del vídeo.' };
+    const noEs = { problema: 'Ese enlace no es de YouTube: tiene que empezar por youtu.be o youtube.com.' };
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t); } catch (e) { return noEs; }
+    const sitio = u.hostname.replace(/^(www|m)\./, ''), ruta = u.pathname.replace(/\/$/, '');
+    let codigo = null;
+    if (sitio === 'youtu.be') codigo = ruta.slice(1);
+    else if (sitio === 'youtube.com') codigo = ruta === '/watch' ? u.searchParams.get('v') : (/^\/(?:shorts|live)\/([^/]+)$/.exec(ruta) || [])[1];
+    else return noEs;
+    if (!codigo) return { problema: 'Ese enlace de YouTube no lleva a un vídeo: usa el que da el botón «Compartir» del vídeo.' };
+    return CODIGO_VIDEO.test(codigo) ? { codigo } : { problema: 'El enlace está incompleto o tiene algo de más: cópialo entero otra vez.' };
+  }
+  const nombreLimpio = (t) => String(t || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  // Lo que vale de la lista, lo más reciente primero.
+  const videosValidos = (v) => (Array.isArray(v) ? v : [])
+    .filter((x) => x && typeof x.titulo === 'string' && x.titulo.trim() && x.titulo.length <= 200 && FECHA_VIDEO.test(x.fecha) && urlDeVideo(x.codigo))
+    .map(({ titulo, fecha, codigo }) => ({ titulo, fecha, codigo }))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const logosValidos = (l) => (Array.isArray(l) ? l : [])
+    .filter((x) => x && nombreLimpio(x.asociacion) && typeof x.imagen === 'string' && x.imagen.length <= 23 + Math.ceil(MAX_LOGO / 3) * 4 && LOGO.test(x.imagen))
+    .map((x) => ({ asociacion: nombreLimpio(x.asociacion), imagen: x.imagen }));
+  // Las asociaciones de la página (ya limpia): [{ nombre, imagen (la que trae el html, o '') }].
+  function asociaciones(raizPagina) {
+    const vistas = new Map();
+    for (const ficha of raizPagina.querySelectorAll('.card')) {
+      const titulo = ficha.querySelector('.card-title'), nombre = titulo && nombreLimpio(titulo.textContent), img = ficha.querySelector('.logo-box img');
+      if (nombre && !vistas.has(nombre)) vistas.set(nombre, { nombre, imagen: img ? img.getAttribute('src') : '' });
+    }
+    return [...vistas.values()];
+  }
+  function ponerLogos(fragmento, logos, doc) {
+    const de = new Map(logos.map((x) => [x.asociacion, x.imagen]));
+    for (const ficha of fragmento.querySelectorAll('.card')) {
+      const titulo = ficha.querySelector('.card-title'), nombre = titulo && nombreLimpio(titulo.textContent), imagen = de.get(nombre);
+      if (!imagen) continue;
+      let caja = ficha.querySelector('.logo-box');
+      if (!caja) { caja = doc.createElement('div'); caja.setAttribute('class', 'logo-box'); ficha.prepend(caja); }
+      const img = doc.createElement('img');
+      img.setAttribute('src', imagen); img.setAttribute('alt', `Logo de ${nombre}`);
+      caja.replaceChildren(img); caja.setAttribute('data-ampliar', imagen);
+    }
+  }
+  // Al volver a subir el html, los vídeos y los logos publicados pasan al archivo nuevo tal cual.
+  function conservar(nuevo, publicado) {
+    for (const k of ['videos', 'logos']) { if (publicado && publicado[k] !== undefined) nuevo[k] = publicado[k]; else delete nuevo[k]; }
+  }
+  /* Plan para escribir una página mirando antes lo publicado: `preparar(publicado)` (lo que da Mesa.leer, o null) completa `datos` o lanza para no escribir.
+     Va en un solo commit: si otra mesa publica entre medias, GitHub no deja mover main y Mesa lo repite todo desde mirar. */
+  function planSobreLoPublicado(Mesa, pagina, datos, preparar) {
+    const plan = Mesa.planExtra(pagina, datos);
+    const mirar = { txt: 'Mirar lo que hay publicado', fn: async () => preparar(await Mesa.leer('web', plan.ruta)) };
+    return { ruta: plan.ruta, pasos: [Mesa.unCommit([mirar, ...plan.pasos], `Contenido de ${pagina}.html`)] };
+  }
+
   /* ---------- lo que pinta la web ---------- */
   /* Datos descifrados → lo que se pinta: { fragmento } (ejemplos-libro, federacion-jaume-i), { anexos } (retos), { imagen } (calendario) o { estrategia } (jugar: la comprueba el juego al prepararla), o null si no valen (entonces: «se está preparando»). */
   function paraPintar(datos, pagina, doc) {
@@ -241,9 +308,12 @@
     if (pagina === 'retos') { const r = validarAnexos(datos.anexos, doc); return r.anexos ? { anexos: r.anexos } : null; }
     if (pagina === 'calendario') { const m = typeof datos.html === 'string' && CALENDARIO.exec(datos.html); return m ? { imagen: m[1] } : null; } // solo esa imagen, nada más
     if (typeof datos.html !== 'string' || datos.html.length > MAX_TEXTO) return null;
-    return { fragmento: limpiar(datos.html, doc).fragmento };
+    const { fragmento } = limpiar(datos.html, doc);
+    if (pagina !== FEDERACION) return { fragmento };
+    ponerLogos(fragmento, logosValidos(datos.logos), doc);
+    return { fragmento, videos: videosValidos(datos.videos) };
   }
 
-  const Extras = { PAGINAS, tipoImagen, deImagen, ruta, reconocer, limpiar, aTexto, pintar, validarAnexos, literalAJson, leerAnexos, deArchivo, paraPintar };
+  const Extras = { PAGINAS, FEDERACION, MAX_LOGO, codigoDeEnlace, urlDeVideo, nombreLimpio, videosValidos, logosValidos, asociaciones, conservar, planSobreLoPublicado, tipoImagen, deImagen, ruta, reconocer, limpiar, aTexto, pintar, validarAnexos, literalAJson, leerAnexos, deArchivo, paraPintar };
   if (typeof module !== 'undefined' && module.exports) module.exports = Extras; else raiz.Extras = Extras;
 })(typeof window !== 'undefined' ? window : globalThis);
