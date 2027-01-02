@@ -1,7 +1,11 @@
-// El motor de los bots (assets/domino-motor.js), sin navegador y con una estrategia inventada (pruebas/datos/extra-jugar.json): la de verdad va cifrada en datos/extra-jugar.json y no entra aquí.
-// Uso: node pruebas/probar_motor.cjs
+// El motor de los bots (assets/domino-motor.js), primero sin navegador y después en el panel que sube la estrategia. Con una estrategia inventada (pruebas/datos/extra-jugar.json): la de verdad va cifrada en datos/extra-jugar.json y no entra aquí.
+// Uso: node pruebas/probar_motor.cjs [http://localhost:8765]
 const assert = require('assert'), fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const { instalar, recordarWeb, TOKEN } = require('./api_simulada.cjs');
+const K = require('./cripto_prueba.cjs');
 const M = require('../assets/domino-motor.js');
+const base = process.argv[2] || 'http://localhost:8765';
 const INVENTADA = JSON.parse(fs.readFileSync(path.join(__dirname, 'datos/extra-jugar.json'), 'utf8')).estrategia;
 const copia = (cambio) => { const e = JSON.parse(JSON.stringify(INVENTADA)); if (cambio) cambio(e, e.niveles.inventado); return e; };
 let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
@@ -92,6 +96,13 @@ bien('sin eval, sin new Function y sin tocar la página');
   bien('admite varios niveles: se juega el que se pide o, si no, el que marca la estrategia');
 }
 
+// --- lo que se sube ---
+{
+  const conNotas = copia((e, v) => { e.nota = 'X'; e.definiciones[0].push('X'); v.nota = 'X'; for (const k of ['reglas', 'pausa', 'tiempos', 'deduce']) v[k] = v[k].map((r) => ({ id: 'X', nota: 'X', ...r })); });
+  assert.deepStrictEqual(M.sinNotas(conNotas), INVENTADA);
+  bien('al subirla se quitan las notas y los códigos, y nada más');
+}
+
 // --- manos enteras con semilla ---
 function jugarMano(bot, semilla) {
   const azar = () => { semilla = (semilla * 1103515245 + 12345) % 2147483648; return semilla / 2147483648; };
@@ -136,4 +147,34 @@ const aMano = {
   assert.strictEqual(jugarMano(bot, 7).acta, '45c 44l 24l 12l 56r 11l 01l 66r 04l 14l 36r 16l 06l 05l 33r 25l 02l 13r 00l - 15r 55r 03l 34l 35r');
   bien('300 manos con semilla: las mismas jugadas y pausas que la estrategia inventada escrita a mano');
 }
-console.log(`\n${ok} comprobaciones bien`);
+// --- en el navegador ---
+(async () => {
+  const b = await chromium.launch();
+  {   // «Subir archivo» reconoce la estrategia, no deja subir una rota y sube la buena cifrada y sin notas
+    const ctx = await b.newContext({ serviceWorkers: 'block' });
+    const api = await instalar(ctx); await recordarWeb(ctx); await ctx.addInitScript((t) => localStorage.setItem('tumesa.token', t), TOKEN);
+    const pg = await ctx.newPage(), errores = []; pg.on('pageerror', (e) => errores.push(e.message));
+    await pg.goto(`${base}/publicar.html`); await pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await pg.waitForFunction(() => !document.body.dataset.espera);
+    const elegir = async (estrategia) => {
+      await pg.evaluate(() => { const e = document.getElementById('extra-estado'); if (e) e.textContent = ''; });
+      await pg.setInputFiles('#archivo', { name: 'estrategia_bots.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ tipo: 'extra', pagina: 'jugar', nota: 'NOTA-PRIVADA', estrategia })) });
+      await pg.waitForSelector('#extra-estado:not(:empty)');
+      return { aviso: await pg.textContent('#extra-estado'), pagina: await pg.inputValue('#extra-pagina'), apagado: await pg.locator('#extra-subir').isDisabled() };
+    };
+    const rota = copia((e, v) => { e.niveles.otro = { ...v, reglas: [{ si: 'si', puntos: 'puntoss' }] }; });   // el fallo está en un nivel que no es el que se juega
+    for (const [e, que] of [[rota, /Nombre desconocido: puntoss/], [copia((x) => { x.version = 9; }), /otra versión/], [copia((x, v) => { v.reglas[0].puntos = 'historia[40].tile.a'; }), /No existe ese dato/]]) {
+      const r = await elegir(e); assert(que.test(r.aviso), r.aviso); assert.deepStrictEqual([r.pagina, r.apagado], ['jugar', true]);
+    }
+    const r = await elegir(copia((e, v) => { v.reglas[0].nota = 'NOTA-PRIVADA'; v.reglas[0].id = 'X-000'; e.definiciones[0].push('NOTA-PRIVADA'); }));
+    assert(/inventado, 5 reglas/.test(r.aviso) && !r.apagado, r.aviso);
+    await pg.click('#extra-subir'); await pg.waitForSelector('#registro-extra:has-text("Página subida")');
+    assert.deepStrictEqual(api.puts.map((x) => x.ruta), ['datos/extra-jugar.json']);
+    assert(K.esSobre(api.repos.web.get('datos/extra-jugar.json').texto)); assert.strictEqual(api.enClaro.length, 0);
+    assert.deepStrictEqual(api.json('web', 'datos/extra-jugar.json'), { tipo: 'extra', pagina: 'jugar', estrategia: INVENTADA });
+    assert.deepStrictEqual(errores, []);
+    await ctx.close();
+    bien('el panel la reconoce, rechaza la que tiene un fallo en cualquier nivel y sube la buena cifrada, sin notas ni códigos');
+  }
+  await b.close();
+  console.log(`\n${ok} comprobaciones bien`);
+})().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 12).join('\n')); process.exit(1); });

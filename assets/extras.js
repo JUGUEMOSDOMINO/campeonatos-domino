@@ -1,11 +1,12 @@
 /* Páginas sueltas con contraseña: retos.html, ejemplos-libro.html y federacion-jaume-i.html. Son cáscaras: su contenido va cifrado (assets/cifra.js) en
    datos/extra-<página>.json y la web lo pinta tras pedir la contraseña (assets/web.js). Sin ese archivo dicen que se está preparando.
-   Formato (antes de cifrar): { tipo: 'extra', pagina, html } para ejemplos-libro y federacion-jaume-i; { tipo: 'extra', pagina: 'retos', anexos: [...] } para retos.
+   Formato (antes de cifrar): { tipo: 'extra', pagina, html } para ejemplos-libro y federacion-jaume-i; { tipo: 'extra', pagina: 'retos', anexos: [...] } para retos;
+   { tipo: 'extra', pagina: 'jugar', estrategia } para el juego: el formato de la estrategia está en assets/domino-motor.js, que es quien la comprueba.
    El HTML pasa por limpiar(): lista cerrada de etiquetas y atributos, sin scripts, estilos, on* ni enlaces a otras webs, y se pinta con createElement, nunca como HTML.
    Lo usan la web (al pintar) y la mesa (publicar.html: valida, cifra en el navegador y sube; nunca en claro). */
 (function (raiz) {
   'use strict';
-  const PAGINAS = { retos: 'Ejemplos y jugadas del libro (retos.html)', 'ejemplos-libro': 'Casos prácticos de la normativa (ejemplos-libro.html)', 'federacion-jaume-i': 'Federación y clubes (federacion-jaume-i.html)', calendario: 'Calendario Dominó España (calendario-domino-españa-2027.html)' };
+  const PAGINAS = { retos: 'Ejemplos y jugadas del libro (retos.html)', 'ejemplos-libro': 'Casos prácticos de la normativa (ejemplos-libro.html)', 'federacion-jaume-i': 'Federación y clubes (federacion-jaume-i.html)', jugar: 'Bots del juego (jugar.html)', calendario: 'Calendario Dominó España (calendario-domino-españa-2027.html)' };
   const DE_TEXTO = Object.keys(PAGINAS).filter((p) => p !== 'calendario'); // las que se suben como texto; el calendario es una imagen
   const ruta = (p) => `extra-${p}.json`;
   const MAX_TEXTO = 2000000;
@@ -174,13 +175,23 @@
   }
 
   /* ---------- lo que sube la mesa ---------- */
-  /* ¿Es el contenido de una de las páginas? Por lo que lleva dentro: la lista «anexos» (retos) o una página que usa el CSS o el JS de una de ellas. Devuelve la página o null. */
+  /* ¿Es el contenido de una de las páginas? Por lo que lleva dentro: la lista «anexos» (retos), el JSON de los bots (jugar) o una página que usa el CSS o el JS de una de ellas. Devuelve la página o null. */
   function reconocer(texto) {
     if (/\banexos\s*=\s*\[/.test(texto)) return 'retos';
-    try { const j = JSON.parse(texto); if (j && Array.isArray(j.anexos)) return 'retos'; } catch (e) { /* no es JSON */ }
+    try { const j = JSON.parse(texto); if (j && Array.isArray(j.anexos)) return 'retos'; if (j && j.pagina === 'jugar') return 'jugar'; } catch (e) { /* no es JSON */ }
     if (!/<(!doctype|html|body)\b/i.test(texto)) return null;
     for (const p of DE_TEXTO) if (new RegExp(`assets/${p}\\.(css|js)\\b`).test(texto)) return p;
     return null;
+  }
+  // La estrategia de los bots: se comprueba cada nivel jugando manos de ensayo, y se sube sin notas ni códigos. El motor solo lo carga publicar.html.
+  function deEstrategia(texto) {
+    const Motor = raiz.DominoMotor;
+    let E = null;
+    try { const j = JSON.parse(texto); E = j && j.pagina === 'jugar' ? j.estrategia : null; } catch (e) { /* no es JSON: E sigue en null */ }
+    if (!E) return { datos: null, problemas: ['No es el archivo de la estrategia de los bots (estrategia_bots.json).'] };
+    try { Motor.preparar(E, { manos: 0 }); for (const nivel of Motor.niveles(E)) Motor.preparar(E, { nivel, manos: 200 }); } catch (e) { return { datos: null, problemas: [e.message + '.'] }; }
+    const estrategia = Motor.sinNotas(E), cuantas = Motor.niveles(E).map((n) => `${n}, ${E.niveles[n].reglas.length} reglas`);
+    return { datos: { tipo: 'extra', pagina: 'jugar', estrategia }, problemas: [], resumen: `la estrategia de los bots (${cuantas.join('; ')}).` };
   }
   /* Archivo elegido → { datos (listo para cifrar), problemas: [texto], resumen: texto }. Si hay problemas, no se sube nada. */
   function deArchivo(pagina, texto, doc) {
@@ -194,6 +205,7 @@
       if (!r.anexos || r.sucio.length) return { datos: null, problemas: r.problemas.concat(r.sucio) };
       return { datos: { tipo: 'extra', pagina, anexos: r.anexos }, problemas: [], resumen: `${r.anexos.length} ejemplos (${r.anexos.map((a) => '«' + a.titulo + '»').join(', ')}).` };
     }
+    if (pagina === 'jugar') return deEstrategia(texto);
     if (/\banexos\s*=\s*\[/.test(texto)) return { datos: null, problemas: ['Ese archivo parece el de los ejemplos y jugadas del libro (retos.js). Elige esa página o el .html de esta.'] };
     if (/^\s*[[{]/.test(texto) || !/<[a-z!]/i.test(texto)) return { datos: null, problemas: ['No es una página web (HTML). Elige el archivo .html de la página.'] };
     const r = limpiar(texto, doc);
@@ -222,9 +234,10 @@
   }
 
   /* ---------- lo que pinta la web ---------- */
-  /* Datos descifrados → lo que se pinta: { fragmento } (ejemplos-libro, federacion-jaume-i), { anexos } (retos) o { imagen } (calendario), o null si no valen (entonces: «se está preparando»). */
+  /* Datos descifrados → lo que se pinta: { fragmento } (ejemplos-libro, federacion-jaume-i), { anexos } (retos), { imagen } (calendario) o { estrategia } (jugar: la comprueba el juego al prepararla), o null si no valen (entonces: «se está preparando»). */
   function paraPintar(datos, pagina, doc) {
     if (!datos || datos.tipo !== 'extra' || datos.pagina !== pagina || !PAGINAS[pagina]) return null;
+    if (pagina === 'jugar') return { estrategia: datos.estrategia };
     if (pagina === 'retos') { const r = validarAnexos(datos.anexos, doc); return r.anexos ? { anexos: r.anexos } : null; }
     if (pagina === 'calendario') { const m = typeof datos.html === 'string' && CALENDARIO.exec(datos.html); return m ? { imagen: m[1] } : null; } // solo esa imagen, nada más
     if (typeof datos.html !== 'string' || datos.html.length > MAX_TEXTO) return null;

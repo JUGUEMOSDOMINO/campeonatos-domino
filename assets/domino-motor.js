@@ -7,6 +7,7 @@
      bot.tiempoDe(segundos) → el nombre de la pausa de una persona
      bot.anotar(state, { jugador, ficha, lado, corta, abre, tiempo }) apunta en state.memory una jugada y lo que la estrategia deduce de ella
    DominoMotor.memoria(mesa) → la memoria de una mano: vacía, o rehecha con las fichas de la mesa. DominoMotor.anotarPaso(state, jugador). DominoMotor.niveles(estrategia) → nombres.
+   DominoMotor.sinNotas(estrategia) → la misma, sin notas ni códigos: lo que se sube.
 
    Estrategia: { version: 1, nivel, definiciones: [[nombre, fórmula]], niveles: { nombre: { reglas, pausa, tiempos, deduce } } }
      reglas [{ si, puntos }]: se suman los puntos de las que se cumplen y se juega la jugada con más (con empate, la primera).
@@ -213,6 +214,13 @@
     }
   }
 
-  const DominoMotor = { preparar, niveles, memoria, anotarPaso };
+  /* La estrategia con lo que usa el motor y nada más: sin notas, códigos ni campos de sobra. Es lo que se cifra y se sube. */
+  function sinNotas({ version, nivel, definiciones, niveles: N }) {
+    const solo = (l, ...campos) => l.map((r) => Object.fromEntries(campos.filter((c) => tiene(r, c)).map((c) => [c, r[c]])));
+    return { version, nivel, definiciones: definiciones.map(([k, texto]) => [k, texto]), niveles: Object.fromEntries(Object.entries(N).map(([n, x]) => [n,
+      { reglas: solo(x.reglas, 'si', 'puntos'), pausa: solo(x.pausa, 'si', 'tipo', 'ms', 'burbuja'), tiempos: solo(x.tiempos, 'si', 'tipo'), deduce: solo(x.deduce, 'si', 'palo') }])) };
+  }
+
+  const DominoMotor = { preparar, niveles, sinNotas, memoria, anotarPaso };
   if (typeof module !== 'undefined' && module.exports) module.exports = DominoMotor; else raiz.DominoMotor = DominoMotor;
 })(typeof window !== 'undefined' ? window : globalThis);

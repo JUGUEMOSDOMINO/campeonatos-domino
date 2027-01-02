@@ -14,7 +14,7 @@ const PAGINAS = ['index.html', 'torneo.html', 'ranking.html', 'publicar.html'];
 const SUELTAS = ['federacion-jaume-i.html', 'jugar.html', 'retos.html', 'ejemplos-libro.html', 'calendario-domino-españa-2027.html'];
 const PAGINAS_WORKER = ['resultado.html', 'envios.html'];
 // Las rutas de datos/ que escribe el panel: copia exacta de RUTA_OK (assets/mesa.js). No van en la lista aprobada porque las vigila .github/workflows/vigilar-datos.yml.
-const DEL_PANEL = /^datos\/(indice\.json|clave\.json|personas\.json|extra-(retos|ejemplos-libro|federacion-jaume-i|calendario)\.json|[a-z0-9][a-z0-9-]{2,59}\/((jornada_\d{2}|actual)\.json|normativa\.pdf\.cifrado|envios\.json))$/;
+const DEL_PANEL = /^datos\/(indice\.json|clave\.json|personas\.json|extra-(retos|ejemplos-libro|federacion-jaume-i|calendario|jugar)\.json|[a-z0-9][a-z0-9-]{2,59}\/((jornada_\d{2}|actual)\.json|normativa\.pdf\.cifrado|envios\.json))$/;
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'";
 // La portada lleva además el chat de jugadores (un iframe de cbox.ws que solo se carga al abrir la ventana). Es la única página con frame-src.
 const CSP_DE = (f) => (f === 'index.html' ? CSP.replace("object-src", "frame-src https://www5.cbox.ws; object-src") : CSP);
