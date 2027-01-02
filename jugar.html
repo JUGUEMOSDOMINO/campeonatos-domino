@@ -14,12 +14,14 @@
     <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
     <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
     <title>JUGUEMOS DOMINÓ · Plataforma de Juego</title>
+    <link rel="stylesheet" href="assets/cascara.css?v=20261201x">
     <link rel="stylesheet" href="mesa-domino.css?v=12">
 </head>
-<body>
+<body data-pagina="extra" data-extra="jugar">
+<!-- Se entra con la contraseña de la web. La estrategia de los bots va cifrada en datos/extra-jugar.json; lo que lleva «tras-clave hidden» lo enseña mesa-domino.js al empezar. -->
 
     <!-- Modal de Bienvenida / Registro de Alias -->
-    <div id="login-modal" class="modal">
+    <div id="login-modal" class="modal tras-clave hidden">
         <div class="modal-content login-card" role="dialog" aria-modal="true" aria-labelledby="titulo-entrada" tabindex="-1">
             <div class="modal-badge">NORMATIVA FED · POR PAREJAS</div>
             <h2 id="titulo-entrada"><span aria-hidden="true">🁣</span> MESA DE DOMINÓ</h2>
@@ -90,17 +92,17 @@
     <header class="top-bar">
         <div class="scoreboard">
             <a href="./" class="btn-back" title="Volver a resultados"><span aria-hidden="true">⬅&nbsp;</span>Inicio</a>
-            <div class="team us">
+            <div class="team us tras-clave hidden">
                 <span class="team-name">NOSOTROS (<span id="lbl-user-name">Tú</span> & <span id="lbl-partner-name">Eduardo</span>)</span>
                 <span class="score" id="score-us">0</span>
             </div>
-            <div class="target-score" id="lbl-target-score">Meta: 300</div>
-            <div class="team them">
+            <div class="target-score tras-clave hidden" id="lbl-target-score">Meta: 300</div>
+            <div class="team them tras-clave hidden">
                 <span class="team-name">RIVALES (<span id="lbl-rivals-names">Jesús & Gaby</span>)</span>
                 <span class="score" id="score-them">0</span>
             </div>
         </div>
-        <div class="controls">
+        <div class="controls tras-clave hidden">
             <div id="timer-box" class="timer">Tiempo: <span id="timer-val">20</span>s</div>
             <button id="btn-toggle-sound" class="btn-secondary" title="Activar/Silenciar sonido">🔊</button>
             <button id="btn-show-ranking" class="btn-secondary" aria-label="Top 10 jugadores">🏆 Top 10</button>
@@ -112,9 +114,9 @@
     <div id="aviso-mesa" class="solo-lector" role="log" aria-label="Avisos de la mesa"></div>
 
     <!-- Mesa de Dominó -->
-    <main class="table-container">
+    <main class="table-container cascara">
         <!-- Compañero (Jugador 3 - Arriba) -->
-        <div class="player-zone top-zone">
+        <div class="player-zone top-zone tras-clave hidden">
             <div class="player-badge">
                 <span class="p-name" id="name-p2">Eduardo (Compañero)</span>
                 <span class="p-cards" id="count-p2">7</span><span class="solo-lector">fichas</span>
@@ -124,7 +126,7 @@
         </div>
 
         <!-- Zona Central: Rival Izquierda (J4), Tablero (Carro), Rival Derecha (J2) -->
-        <div class="middle-row">
+        <div class="middle-row tras-clave hidden">
             <div class="player-zone left-zone">
                 <div class="player-badge">
                     <span class="p-name" id="name-p3">Gaby (Izq)</span>
@@ -156,7 +158,7 @@
         </div>
 
         <!-- Jugador Humano (Jugador 1 - Abajo) -->
-        <div class="player-zone bottom-zone">
+        <div class="player-zone bottom-zone tras-clave hidden">
             <div class="player-badge user-badge">
                 <span class="p-name" id="badge-user-name">Tú (Jugador)</span>
                 <span class="thought-bubble" id="thought-p0"></span>
@@ -166,7 +168,10 @@
         </div>
     </main>
 
-    <script src="domino-ai.js?v=4"></script>
-    <script src="mesa-domino.js?v=30"></script>
+    <script src="assets/cifra.js?v=20261205h"></script>
+    <script src="assets/extras.js?v=20270102b"></script>
+    <script src="assets/web.js?v=20270102a"></script>
+    <script src="assets/domino-motor.js?v=20270102b"></script>
+    <script src="mesa-domino.js?v=31"></script>
 </body>
 </html>

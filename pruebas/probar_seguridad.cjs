@@ -127,15 +127,15 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     assert(!/style\s*=\s*\\?["']|setAttribute\(\s*['"]style/.test(t), f + ': estilo en línea desde JS (la CSP lo bloquea)');
   }
   bien('JS de las páginas sueltas: sin style="" en el HTML que generan');
-  // retos, casos del libro y federación son cáscaras: su contenido va cifrado en datos/extra-<página>.json (assets/extras.js), nunca en el HTML ni en el JS
-  for (const f of ['retos', 'ejemplos-libro', 'federacion-jaume-i']) {
+  // retos, casos del libro, federación y el juego son cáscaras: su contenido va cifrado en datos/extra-<página>.json (assets/extras.js), nunca en el HTML ni en el JS
+  for (const f of ['retos', 'ejemplos-libro', 'federacion-jaume-i', 'jugar']) {
     const h = fs.readFileSync(path.join(raiz, f + '.html'), 'utf8');
     assert(new RegExp(`data-pagina="extra" data-extra="${f}"`).test(h) && /assets\/extras\.js/.test(h) && /assets\/web\.js/.test(h), f + ': no es una cáscara cifrada');
     assert(!/<(article|section|details|textarea|img)\b/i.test(h.replace(/<img id="lightbox-img"[^>]*>/, '').replace(/<img class="logo-barra"[^>]*>/, '')), f + ': lleva contenido en el HTML');
   }
   assert(!/titulo:\s*"|var anexos = \[\s*\{/.test(fs.readFileSync(path.join(raiz, 'assets/retos.js'), 'utf8')), 'retos.js lleva los ejemplos en claro');
-  bien('retos, casos del libro y federación: cáscaras sin contenido en el HTML ni en el JS');
-  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js', 'assets/panel.js', 'assets/buzon.js', 'assets/reparto.js', 'assets/jornada.js', 'assets/jornadas.js', 'assets/revision.js', 'assets/mano.js']) {
+  bien('retos, casos del libro, federación y juego: cáscaras sin contenido en el HTML ni en el JS');
+  for (const f of ['assets/web.js', 'assets/buscar.js', 'assets/publicar.js', 'assets/contrato.js', 'assets/mesa.js', 'assets/cifra.js', 'assets/palabras.js', 'assets/extras.js', 'assets/ejemplos-libro.js', 'assets/federacion-jaume-i.js', 'assets/envios.js', 'assets/panel.js', 'assets/buzon.js', 'assets/reparto.js', 'assets/jornada.js', 'assets/jornadas.js', 'assets/revision.js', 'assets/mano.js', 'assets/domino-motor.js']) {
     const s = fs.readFileSync(path.join(raiz, f), 'utf8');
     assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(s), f + ': HTML o código dinámico');
     assert(!/setAttribute\(\s*['"]style|style:\s*['"]/.test(s), f + ': estilo en línea desde JS');
@@ -251,7 +251,7 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
     ['federacion-jaume-i.html?d=datos/_prueba', async (p) => { await p.click('.logo-box >> nth=0'); await p.waitForSelector('#lightbox.open'); await p.click('#lightbox'); await p.waitForSelector('#lightbox:not(.open)', { state: 'attached' }); }],
     ['ejemplos-libro.html?d=datos/_prueba', async (p) => { await p.click('.caso-item summary >> nth=0'); await p.waitForSelector('.aviso-escribir >> nth=0'); assert(await p.locator('.aviso-escribir').first().isVisible()); await p.fill('.caso-item textarea >> nth=0', 'mi razonamiento'); await p.click('.caso-item summary >> nth=0'); assert(await p.locator('.caso-item details').first().evaluate((d) => d.open)); }],
     ['retos.html?d=datos/_prueba', async (p) => { await p.waitForSelector('#selector-anexos button'); await p.click('#btn-siguiente'); await p.waitForSelector('.carro-continuo .ficha'); assert((await p.locator('.carro-continuo').first().evaluate((e) => e.style.width)).endsWith('px')); await p.click('#selector-anexos button >> nth=1'); await p.click('#btn-distribucion'); await p.click('#btn-siguiente'); await p.click('#btn-anterior'); }],
-    ['jugar.html', async (p) => { await p.fill('#player-alias', 'Prueba'); await p.click('#btn-start-game'); await p.waitForTimeout(800); await p.click('#btn-show-ranking'); await p.waitForSelector('#ranking-modal:not(.hidden)'); assert(await p.locator('#ranking-body td').first().evaluate((e) => e.colSpan === 4 || e.textContent.length > 0)); }],
+    ['jugar.html?d=datos/_prueba', async (p) => { await p.waitForSelector('#login-modal:not(.hidden)'); await p.fill('#player-alias', 'Prueba'); await p.click('#btn-start-game'); await p.waitForTimeout(800); await p.click('#btn-show-ranking'); await p.waitForSelector('#ranking-modal:not(.hidden)'); assert(await p.locator('#ranking-body td').first().evaluate((e) => e.colSpan === 4 || e.textContent.length > 0)); }],
   ]) {
     const pg = await ctx.newPage();
     const malos = [], externas = [];
@@ -270,14 +270,14 @@ let ok = 0; const bien = (t) => { ok++; console.log('  ok  ' + t); };
   // sin clave, las páginas sueltas cifradas solo enseñan la pantalla de contraseña (con los datos reales y con los de prueba)
   {
     const sin = await b.newContext({ viewport: { width: 1000, height: 900 } });
-    for (const f of ['retos', 'ejemplos-libro', 'federacion-jaume-i']) for (const q of ['', '?d=datos/_prueba']) {
+    for (const f of ['retos', 'ejemplos-libro', 'federacion-jaume-i', 'jugar']) for (const q of ['', '?d=datos/_prueba']) {
       const p = await sin.newPage(); await p.goto(`${base}/${f}.html${q}`); await p.waitForSelector('#candado #clave');
-      assert.strictEqual(await p.locator('#extra, #mesa-juego, .caso-item, .logo-box, #selector-anexos').count(), 0, f + q + ': sin clave enseña contenido');
+      assert.strictEqual(await p.locator('#extra, #mesa-juego, .caso-item, .logo-box, #selector-anexos, #board-area').count(), 0, f + q + ': sin clave enseña contenido');
       await p.close();
     }
     await sin.close();
   }
-  bien('sin clave, retos, casos del libro y federación solo enseñan la pantalla de contraseña');
+  bien('sin clave, retos, casos del libro, federación y juego solo enseñan la pantalla de contraseña');
   // la CSP está activa de verdad: un estilo en línea y un script en línea tienen que bloquearse
   const pg = await ctx.newPage();
   await pg.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective)); });

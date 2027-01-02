@@ -1,4 +1,4 @@
-// El motor de los bots (assets/domino-motor.js), primero sin navegador y después en el panel que sube la estrategia. Con una estrategia inventada (pruebas/datos/extra-jugar.json): la de verdad va cifrada en datos/extra-jugar.json y no entra aquí.
+// El motor de los bots (assets/domino-motor.js), primero sin navegador y después en el panel que sube la estrategia y en el juego. Con una estrategia inventada (pruebas/datos/extra-jugar.json): la de verdad va cifrada en datos/extra-jugar.json y no entra aquí.
 // Uso: node pruebas/probar_motor.cjs [http://localhost:8765]
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -175,6 +175,43 @@ const aMano = {
     await ctx.close();
     bien('el panel la reconoce, rechaza la que tiene un fallo en cualquier nivel y sube la buena cifrada, sin notas ni códigos');
   }
+  // jugar.html con la clave guardada y, en vez de la estrategia de prueba, la que se diga (o un 404)
+  const jugar = async (viewport, estrategia) => {
+    const ctx = await b.newContext({ viewport, serviceWorkers: 'block' }); await K.recordarPrueba(ctx);
+    const pg = await ctx.newPage(), errores = []; pg.on('pageerror', (e) => errores.push(e.message));
+    if (estrategia !== undefined) await ctx.route('**/datos/_prueba/extra-jugar.json*', (r) => (estrategia === 404 ? r.fulfill({ status: 404 })
+      : r.fulfill({ contentType: 'application/json', body: K.sobreTexto(K.clavePrueba(), JSON.stringify({ tipo: 'extra', pagina: 'jugar', estrategia })) })));
+    await pg.goto(`${base}/jugar.html?d=datos/_prueba`);
+    return { ctx, pg, errores };
+  };
+  const seVe = (pg) => pg.evaluate(() => [...document.querySelectorAll('#login-modal, .controls, .middle-row, .bottom-zone, .team')].filter((e) => e.getClientRects().length).map((e) => e.id || e.className));
+  for (const [que, e] of [['otra versión', copia((x) => { x.version = 2; })], ['sin estrategia', null], ['una fórmula rota', copia((x, v) => { v.reglas[0].si = '1 +'; })], ['un dato que no existe', copia((x, v) => { v.reglas[0].puntos = 'mano[9].a'; })]]) {
+    const { ctx, pg, errores } = await jugar({ width: 320, height: 568 }, e);
+    await pg.waitForSelector('#sin-bots'); assert(/dañados o son de otra versión/.test(await pg.textContent('#sin-bots')));
+    assert.deepStrictEqual([await seVe(pg), errores], [[], []], que); assert(await pg.locator('.btn-back').isVisible());
+    assert(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await jugar({ width: 320, height: 568 }, 404);
+    await pg.waitForSelector('#preparando'); assert.deepStrictEqual(await seVe(pg), []); await ctx.close();
+  }
+  bien('con la estrategia dañada o de otra versión el juego lo dice y no empieza; si aún no se ha subido, «se está preparando»');
+  for (const [width, height] of [[320, 568], [568, 320], [667, 375], [1280, 800]]) {   // la contraseña, escrita: con el móvil tumbado también se llega a «Entrar»
+    const ctx = await b.newContext({ viewport: { width, height }, serviceWorkers: 'block' }), pg = await ctx.newPage();
+    await pg.goto(`${base}/jugar.html?d=datos/_prueba`); await pg.waitForSelector('#clave'); assert.deepStrictEqual(await seVe(pg), []);
+    await pg.fill('#clave', K.CONTRASENA_PRUEBA); await pg.mouse.move(width / 2, height / 2); await pg.mouse.wheel(0, 2000); await pg.waitForTimeout(150);   // como con el dedo: desplazando la página
+    const r = await pg.evaluate(() => { const q = document.querySelector('#form-clave button[type=submit]').getBoundingClientRect(); return q.top >= 0 && q.bottom <= innerHeight ? [q.x + q.width / 2, q.y + q.height / 2] : null; });
+    assert(r, `${width}x${height}: no se llega a «Entrar»`); await pg.mouse.click(...r);
+    await pg.waitForSelector('#login-modal:not(.hidden)'); assert.strictEqual((await seVe(pg)).length, 6); await ctx.close();
+  }
+  {   // una mano empezada: los bots juegan
+    const { ctx, pg, errores } = await jugar({ width: 390, height: 844 });
+    await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game');
+    await pg.waitForFunction(() => /\((Der|Izq|Compañero)\) jugó \d\|\d/.test(document.getElementById('game-log').textContent), null, { timeout: 30000 });
+    assert.deepStrictEqual(errores, []); await ctx.close();
+  }
+  bien('con la contraseña se entra (también con el móvil tumbado) y los bots juegan');
   await b.close();
   console.log(`\n${ok} comprobaciones bien`);
 })().catch((e) => { console.error('FALLA:', e.message.split('\n').slice(0, 12).join('\n')); process.exit(1); });
