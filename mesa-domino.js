@@ -1,5 +1,245 @@
+// === COLOCACIÓN DE LAS FICHAS EN LA MESA ===
+// Solo cuentas, sin dibujar nada: se prueba sin navegador (pruebas/probar_dispositivos.cjs).
+// El carro es una serpiente de filas: el brazo derecho avanza y, si no le queda sitio, sube una fila; el izquierdo, al revés, baja.
+// La mesa en vertical es lo mismo girado un cuarto de vuelta. Cada ficha lleva «k», su puesto contando desde la salida (0): negativo a la izquierda.
+const ColocarMesa = (() => {
+    const FICHA_MAX = 42;      // lado corto de la ficha, en px
+    const FICHA_INICIO = 24;   // con qué tamaño se empieza, aunque más adelante no quepan todas y haya que encoger
+    const EXTREMO_MIN = 22;    // los dos extremos donde se juega nunca bajan de aquí
+    const MARGEN = 4;
+    const RESERVA = 9;         // al encoger se deja sitio para estas fichas más: así se encoge pocas veces
+    const HOLGURA = 0.94;      // del tamaño con el que caben las 28 se usa algo menos: así casi nunca hay que volver a doblar
+    const INTENTOS = 40;       // tope al buscar dónde doblar
+    const DESHACER = 2;        // cuántas fichas del final de un brazo se pueden recolocar antes que encogerlo todo
+
+    const union = (S) => Math.max(1, Math.round(S / 10) / 2);   // hueco entre dos fichas seguidas
+    const aire = (S) => S * 0.34;                               // hueco mínimo entre dos que no lo son: mucho mayor, para que no parezcan unidas
+    const separadas = (a, b, d) => a.x - b.x - b.w >= d || b.x - a.x - a.w >= d || a.y - b.y - b.h >= d || b.y - a.y - a.h >= d;
+    const VERTICAL = { U: true, D: true };
+    const vista = (c) => c.extremo || c;   // lo que se ve: la ficha del extremo puede ir más grande
+    const alturas = (cajas) => [Math.min(...cajas.map((c) => vista(c).y)), Math.max(...cajas.map((c) => vista(c).y + vista(c).h))];
+
+    const bajar = (cajas, dy) => cajas.map((c) => ({ ...c, y: c.y + dy, extremo: c.extremo && { ...c.extremo, y: c.extremo.y + dy } }));
+
+    // La caja de una ficha puesta detrás de «ult», que avanzaba hacia «va», siguiendo hacia «dir» (R, L, U o D)
+    function junto(ult, va, dir, doble, S) {
+        const g = union(S), tumbada = !!VERTICAL[dir] === doble;   // los dobles, cruzados
+        const w = tumbada ? 2 * S : S, h = tumbada ? S : 2 * S;
+        let cx = ult.x + ult.w / 2, cy = ult.y + ult.h / 2;
+        if (va !== dir) {   // al doblar se sigue por la mitad por la que salía la ficha
+            if (va === 'R') cx = ult.x + ult.w - S / 2; else if (va === 'L') cx = ult.x + S / 2;
+            else if (va === 'U') cy = ult.y + S / 2; else cy = ult.y + ult.h - S / 2;
+        }
+        const x = dir === 'R' ? ult.x + ult.w + g : dir === 'L' ? ult.x - g - w : cx - w / 2;
+        const y = dir === 'D' ? ult.y + ult.h + g : dir === 'U' ? ult.y - g - h : cy - h / 2;
+        return { x, y, w, h, dir };
+    }
+
+    // La ficha del extremo a tamaño f, creciendo desde el lado por el que está unida: centrada o, si no cabe, corrida a un lado
+    function agrandada(c, dir, f, corre) {
+        const w = c.w * f, h = c.h * f, dx = c.w - w, dy = c.h - h;
+        return {
+            w, h,
+            x: dir === 'R' ? c.x : dir === 'L' ? c.x + dx : c.x + dx * corre,
+            y: dir === 'D' ? c.y : dir === 'U' ? c.y + dy : c.y + dy * corre
+        };
+    }
+
+    // Busca sitio a las fichas de «cola» sin tocar las «fijas». Devuelve todas las cajas, o null si con este tamaño no caben.
+    // «seguir»: para cuántas fichas más tiene que quedarle salida a cada extremo.
+    function buscar(S, A, B, fijas, cola, seguir) {
+        const d = aire(S), g = union(S) - 0.01, f = Math.max(1, EXTREMO_MIN / S);
+        const puestas = fijas.map((c) => ({ ...c, extremo: null }));
+        const ultimo = [Math.min(0, ...puestas.map((c) => c.k), ...cola.map((c) => c.k)), Math.max(0, ...puestas.map((c) => c.k), ...cola.map((c) => c.k))];
+        const sola = ultimo[0] === ultimo[1];
+        let quedan = INTENTOS;
+
+        const de = (k) => puestas.find((c) => c.k === k);
+        const va = (c, brazo) => (c.k === 0 ? (brazo > 0 ? 'R' : 'L') : c.dir);
+        function cabe(c, k, alto = B) {
+            if (c.x < 0 || c.x + c.w > A) return false;
+            for (let i = puestas.length - 1; i >= 0; i--) {
+                const o = puestas[i], v = vista(o);
+                if (v.y + v.h - c.y > alto || c.y + c.h - v.y > alto) return false;
+                if (o.k !== k && !separadas(c, v, o.k - k > 1 || k - o.k > 1 ? d : g)) return false;
+            }
+            return true;
+        }
+        function salidas(ult, brazo, doble) {
+            const dir = va(ult, brazo);
+            if (!VERTICAL[dir]) return doble ? [dir] : [dir, brazo > 0 ? 'U' : 'D'];
+            let k = ult.k;
+            while (VERTICAL[va(de(k), brazo)]) k -= brazo;
+            return [va(de(k), brazo) === 'R' ? 'L' : 'R', dir];
+        }
+        // ¿Podrán ponerse detrás de «c» las «n» fichas siguientes, sean dobles o no?
+        function sigue(c, brazo, n) {
+            return !n || (c.doble ? [false] : [false, true]).every((doble) => salidas(c, brazo, doble).some((dir) => {
+                const otra = { k: c.k + brazo, doble, ...junto(c, va(c, brazo), dir, doble, S) };
+                if (!cabe(otra, otra.k, Infinity)) return false;
+                puestas.push(otra);
+                const bien = sigue(otra, brazo, n - 1);
+                puestas.pop();
+                return bien;
+            }));
+        }
+        // Remata un brazo: su última ficha, a la vista aunque las demás sean pequeñas
+        function rematar(c, brazo) {
+            if (sola) return true;
+            if (!sigue(c, brazo, seguir)) return false;
+            if (f === 1) return true;
+            for (const corre of [0.5, 0, 1]) {
+                const grande = agrandada(c, va(c, brazo), f, corre);
+                if (cabe(grande, c.k)) { c.extremo = grande; return true; }
+            }
+            return false;
+        }
+        function probar(i) {
+            if (i === cola.length) return true;
+            const { k, doble } = cola[i], brazo = Math.sign(k), ult = de(k - brazo);
+            for (const dir of salidas(ult, brazo, doble)) {
+                if (--quedan < 0) return false;
+                const c = { k, doble, ...junto(ult, va(ult, brazo), dir, doble, S) };
+                if (!cabe(c, k)) continue;
+                puestas.push(c);
+                if ((!ultimo.includes(k) || rematar(c, brazo)) && probar(i + 1)) return true;
+                puestas.pop();
+            }
+            return false;
+        }
+        for (const brazo of [-1, 1]) {   // un brazo sin fichas nuevas ya tiene su extremo puesto
+            const c = de(ultimo[brazo > 0 ? 1 : 0]);
+            if (c && !rematar(c, brazo)) return null;
+        }
+        return probar(0) ? puestas : null;
+    }
+
+    const A_LO_ANCHO = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0, 1];   // dónde puede ir la salida
+
+    // Todo desde cero con un tamaño. «fichas»: [{ k, doble }]; «reserva»: cuántas más tienen que caber detrás
+    function desdeCero(S, A, B, fichas, reserva) {
+        const salida = fichas.find((t) => t.k === 0);
+        const w = salida.doble ? S : 2 * S, h = salida.doble ? 2 * S : S;
+        const brazo = (s) => {
+            const l = fichas.filter((t) => t.k * s > 0).sort((a, b) => Math.abs(a.k) - Math.abs(b.k));
+            const n = l.length, mas = s > 0 ? Math.ceil(reserva / 2) : Math.floor(reserva / 2);
+            for (let i = 1; i <= mas; i++) l.push({ k: s * (n + i), doble: i % 4 === 2 });
+            return l;
+        };
+        const der = brazo(1), izq = brazo(-1);
+        for (const p of A_LO_ANCHO) {
+            const centro = { k: 0, doble: salida.doble, x: (A - w) * p, y: (B - h) / 2, w, h, dir: 'R' };
+            for (const cola of [[...der, ...izq], [...izq, ...der]]) {
+                let r = buscar(S, A, B, [centro], cola, 0);
+                if (!r) continue;
+                // centrado contando con las de reserva, para que luego no haya que mover lo puesto
+                const [y0, y1] = alturas(r);
+                r = bajar(r, (B - y0 - y1) / 2);
+                if (reserva) r = buscar(S, A, B, r.filter((c) => fichas.some((t) => t.k === c.k)), [], 0);
+                if (r) return r;
+            }
+        }
+        return null;
+    }
+
+    // Cuenta rápida para no buscar con tamaños imposibles: ¿dan de sí las filas que caben, aunque se llenen enteras?
+    function daDeSi(S, A, B, fichas, reserva) {
+        const g = union(S), filas = Math.floor((B - S) / (2 * S + g)) + 1, dobles = fichas.filter((t) => t.doble).length + reserva / 4;
+        return (fichas.length + reserva) * (2 * S + g) - (dobles + filas - 1) * S <= filas * (A + g);
+    }
+
+    function mayor(desde, A, B, fichas, reserva) {
+        for (let S = desde; S >= 4; S -= 0.5) {
+            if (!daDeSi(S, A, B, fichas, reserva)) continue;
+            const cajas = desdeCero(S, A, B, fichas, reserva);
+            if (cajas) return { S, cajas };
+        }
+        return null;
+    }
+
+    // Con qué tamaño caben 28 fichas corrientes: si es grande, se usa desde el principio y no hay que encoger nunca
+    const medidas = new Map();
+    function inicial(A, B) {
+        const clave = `${A}x${B}`;
+        if (!medidas.has(clave)) {
+            const r = mayor(Math.ceil(FICHA_MAX / HOLGURA), A, B, Array.from({ length: 28 }, (_, i) => ({ k: i - 14, doble: i % 4 === 1 })), 0);
+            medidas.set(clave, Math.min(FICHA_MAX, Math.max(FICHA_INICIO, r ? Math.floor(r.S * HOLGURA) : 0)));
+        }
+        return medidas.get(clave);
+    }
+
+    // tablero: las fichas de izquierda a derecha ({ isDouble, isCenter }); ancho y alto del hueco, en px; «vertical»: la salida se pone de pie y los brazos
+    // van arriba y abajo; «antes»: lo que se devolvió en la jugada anterior (o null), para mover lo menos posible lo que ya está puesto.
+    // Devuelve «fichas», en el orden del tablero: { x, y, w, h } en px dentro del hueco, «dir» (hacia dónde avanza) y si es un extremo; S es el lado corto.
+    function colocar(tablero, ancho, alto, vertical = false, antes = null) {
+        const salida = Math.max(0, tablero.findIndex((t) => t.isCenter));
+        const fichas = tablero.map((t, i) => ({ k: i - salida, doble: !!t.isDouble }));
+        const A = Math.max(60, (vertical ? alto : ancho) - 2 * MARGEN), B = Math.max(60, (vertical ? ancho : alto) - 2 * MARGEN);
+        const { S, cajas } = (antes && seguirDe(antes, fichas, A, B, vertical)) || deNuevo(fichas, A, B, antes && parecido(antes, A, B, vertical) ? antes.S : null);
+
+        const GIRO = { R: 'D', D: 'L', L: 'U', U: 'R' };
+        const puntas = [fichas[0].k, fichas.at(-1).k];
+        const enPantalla = cajas.slice().sort((a, b) => a.k - b.k).map((c) => {
+            const { x, y, w, h } = vista(c);
+            const q = vertical ? { x: B - y - h, y: x, w: h, h: w, dir: GIRO[c.dir] } : { x, y, w, h, dir: c.dir };
+            return { ...q, x: q.x + MARGEN, y: q.y + MARGEN, extremo: puntas.includes(c.k) };
+        });
+        return { S, fichas: enPantalla, cajas, A, B, vertical };
+    }
+
+    const parecido = (antes, A, B, vertical) => antes.vertical === vertical && Math.abs(antes.A - A) < A * 0.15 && Math.abs(antes.B - B) < B * 0.3;
+
+    // La jugada anterior más una ficha, sin tocar lo puesto. Si no hay sitio, recoloca como mucho las últimas del brazo; si tampoco, null
+    function seguirDe(antes, fichas, A, B, vertical) {
+        const puesta = (t) => antes.cajas.find((c) => c.k === t.k && c.doble === t.doble);
+        const nuevas = fichas.filter((t) => !puesta(t));
+        const [y0, y1] = alturas(antes.cajas);
+        if (!parecido(antes, A, B, vertical) || nuevas.length > 1 || fichas.length !== antes.cajas.length + nuevas.length) return null;
+        if (y1 - y0 > B || antes.cajas.some((c) => vista(c).x < 0 || vista(c).x + vista(c).w > A)) return null;
+        if (!nuevas.length) return { S: antes.S, cajas: deslizar(antes.cajas, antes.S, A, B) };
+        const brazo = Math.sign(nuevas[0].k), largo = Math.abs(nuevas[0].k) - 1;
+        for (let m = 0; m <= Math.min(largo, DESHACER); m++) {
+            const fijas = antes.cajas.filter((c) => c.k * brazo <= largo - m);
+            const cola = fichas.filter((t) => t.k * brazo > largo - m).sort((a, b) => Math.abs(a.k) - Math.abs(b.k));
+            for (const seguir of m ? [1, 0] : [3, 2, 1, 0]) {
+                const r = buscar(antes.S, A, B, fijas, cola, seguir);
+                if (r) return { S: antes.S, cajas: deslizar(r, antes.S, A, B) };
+            }
+        }
+        return null;
+    }
+
+    // Si algo se sale por arriba o por abajo, se desliza todo a la vez: al centro o, si lo libre solo da para una fila, hacia el brazo que va a doblar antes
+    function deslizar(cajas, S, A, B) {
+        const [y0, y1] = alturas(cajas), libre = B - (y1 - y0), fila = 2 * S + aire(S);
+        if (y0 >= -0.01 && y1 <= B + 0.01) return cajas;
+        const queda = (brazo) => {   // lo que le falta al brazo para llegar a la pared
+            const c = cajas.reduce((a, b) => (b.k * brazo > a.k * brazo ? b : a)), dir = c.k ? c.dir : brazo > 0 ? 'R' : 'L';
+            return VERTICAL[dir] ? A : dir === 'R' ? A - c.x - c.w : c.x;
+        };
+        return bajar(cajas, (libre >= fila && libre < 2 * fila ? (queda(1) < queda(-1) ? libre : 0) : libre / 2) - y0);
+    }
+
+    // Todo otra vez. «S»: el tamaño que llevaba la mesa, si ya había una; no se agranda a mitad de una mano
+    function deNuevo(fichas, A, B, S) {
+        const desde = S || inicial(A, B), cajas = !S && desdeCero(desde, A, B, fichas, 0);
+        const r = (cajas && { S: desde, cajas }) || mayor(desde, A, B, fichas, Math.min(28 - fichas.length, RESERVA)) || mayor(desde, A, B, fichas, 0) || enFila(fichas, A, B);
+        return { S: r.S, cajas: deslizar(r.cajas, r.S, A, B) };
+    }
+
+    // Último recurso, para un guardado raro: todas en una fila, lo grandes que quepan
+    function enFila(fichas, A, B) {
+        const S = Math.min(B / 2, A / (2.5 * fichas.length));
+        return { S, cajas: fichas.map((t, i) => ({ k: t.k, doble: t.doble, x: i * 2.5 * S, y: (B - S * (t.doble ? 2 : 1)) / 2, w: t.doble ? S : 2 * S, h: t.doble ? 2 * S : S, dir: t.k < 0 ? 'L' : 'R' })) };
+    }
+    return { colocar };
+})();
+// === FIN COLOCACIÓN ===
+
 // === INICIO BLOQUE 1 DE 4 ===
-document.addEventListener('DOMContentLoaded', () => {
+// En Node (las pruebas) solo están las cuentas; en la página, además, el juego
+if (typeof module !== 'undefined') module.exports = ColocarMesa;
+else document.addEventListener('DOMContentLoaded', () => {
     let TARGET_SCORE = 300;
     const TURN_TIME_LIMIT = 20;
     const STORAGE_RANKING_KEY = 'domino_fed_ranking_v2';
@@ -579,253 +819,57 @@ document.addEventListener('DOMContentLoaded', () => {
 
         return tileEl;
     }
-      // === INICIO RENDERBOARD - PARTE A (CONFIGURACIÓN Y BRAZO DERECHO) ===
+    // === DIBUJO DEL TABLERO ===
+    // Cada ficha conserva su elemento de una jugada a otra: lo que se mueve, se desliza (mesa-domino.css), y lo demás no se toca
+    let mesa = { puesta: null, piezas: new Map() };
+
     function renderBoard() {
-        dom.carroContainer.innerHTML = '';
         dom.mesaTexto.textContent = state.board.length
             ? `En la mesa: ${state.board.map((t) => nombreFicha(t.left, t.right)).join(', ')}. Extremos: ${state.leftEnd} y ${state.rightEnd}.`
             : '';
+        // Mano nueva, o el barajado ha vaciado el hueco
+        if (!state.board.some((t) => mesa.piezas.has(t) && mesa.piezas.get(t).isConnected)) {
+            dom.carroContainer.replaceChildren();
+            mesa = { puesta: null, piezas: new Map() };
+        }
         if (state.board.length === 0) return;
-
-        let centerIdx = state.board.findIndex(t => t.isCenter);
-        if (centerIdx === -1) centerIdx = 0;
 
         const isMobile = window.innerWidth <= 900;
         // Solo en móvil: vertical cuando sale el Jugador (0) o su compañero (2); en Laptop siempre horizontal
         const isVerticalStart = isMobile && (state.startingPlayer === 0 || state.startingPlayer === 2);
+        const centerIdx = Math.max(0, state.board.findIndex(t => t.isCenter));
 
-        const S = isMobile ? 24 : 42;
-        const L = S * 2;
-        const GAP = 2;
-
-        // Límites reales disponibles desde el centro (0,0) del tablero
-        const halfW = Math.max(100, (dom.carroContainer.clientWidth - 20) / 2);
-        const halfH = Math.max(100, (dom.carroContainer.clientHeight - 20) / 2);
-
-        const stage = document.createElement('div');
-        stage.className = 'carro-stage';
-
-        const placed = new Array();
-
-        function addPlacedTile(inVal, outVal, isDbl, cx, cy, dir) {
-            const isHoriz = isDbl ? (dir === 'U' || dir === 'D') : (dir === 'R' || dir === 'L');
-            const w = isHoriz ? L : S;
-            const h = isHoriz ? S : L;
-
-            let v1 = inVal;
-            let v2 = outVal;
-
-            if (!isDbl && (dir === 'L' || dir === 'U')) {
-                v1 = outVal;
-                v2 = inVal;
-            }
-
-            const el = createTileElement(v1, v2, isHoriz);
-            el.style.width = w + 'px';
-            el.style.height = h + 'px';
-            el.style.left = (cx - w / 2) + 'px';
-            el.style.top = (cy - h / 2) + 'px';
-            stage.appendChild(el);
-            const box = { cx, cy, w, h };
-            placed.push(box);
-            return box;
+        if (!mesa.puesta) {
+            const stage = document.createElement('div');
+            stage.className = 'carro-stage';
+            dom.carroContainer.appendChild(stage);
         }
+        mesa.puesta = ColocarMesa.colocar(state.board, dom.carroContainer.clientWidth, dom.carroContainer.clientHeight, isVerticalStart, mesa.puesta);
 
-        function computeTurnedCoords(last, nextDir, w, h, prevDir = null) {
-            if (nextDir === 'U') {
-                return {
-                    cx: last.cx + last.w / 2 - w / 2,
-                    cy: last.cy - last.h / 2 - GAP - h / 2
-                };
-            }
-            if (nextDir === 'L') {
-                const alignBottom = (prevDir === 'D');
-                return {
-                    cx: last.cx - last.w / 2 - GAP - w / 2,
-                    cy: alignBottom ? (last.cy + last.h / 2 - h / 2) : (last.cy - last.h / 2 + h / 2)
-                };
-            }
-            if (nextDir === 'D') {
-                return {
-                    cx: last.cx - last.w / 2 + w / 2,
-                    cy: last.cy + last.h / 2 + GAP + h / 2
-                };
-            }
-            const alignTop = (prevDir === 'U');
-            return {
-                cx: last.cx + last.w / 2 + GAP + w / 2,
-                cy: alignTop ? (last.cy - last.h / 2 + h / 2) : (last.cy + last.h / 2 - h / 2)
-            };
-        }
-
-        function computeStraightCoords(last, dir, w, h) {
-            if (dir === 'R') {
-                return { cx: last.cx + last.w / 2 + GAP + w / 2, cy: last.cy };
-            }
-            if (dir === 'U') {
-                return { cx: last.cx, cy: last.cy - last.h / 2 - GAP - h / 2 };
-            }
-            if (dir === 'L') {
-                return { cx: last.cx - last.w / 2 - GAP - w / 2, cy: last.cy };
-            }
-            return { cx: last.cx, cy: last.cy + last.h / 2 + GAP + h / 2 };
-        }
-
-        // Ficha de salida clavada en el centro exacto (0,0)
-        // En vertical: 'left' sube ('U') y dobla a Izquierda ('L'); 'right' baja ('D') y dobla a Derecha ('R')
-        const centerItem = state.board.at(centerIdx);
-        const initialLeftDir = isVerticalStart ? 'U' : 'L';
-        const initialRightDir = isVerticalStart ? 'D' : 'R';
-
-        // En vertical: centerItem.left queda arriba (hacia 'U') y centerItem.right queda abajo (hacia 'D')
-        const cBox = addPlacedTile(centerItem.left, centerItem.right, centerItem.isDouble, 0, 0, initialRightDir);
-
-        // BRAZO DERECHO LÓGICO (rightEnd -> Derecha en horizontal / Abajo-Derecha en vertical)
-        let rLast = cBox;
-        let rDir = initialRightDir;
-        let rLegTiles = 0;
-        let rNormalSinceDouble = centerItem.isDouble ? 0 : 2;
-
-        for (let i = centerIdx + 1; i < state.board.length; i++) {
+        mesa.puesta.fichas.forEach((c, i) => {
             const item = state.board.at(i);
-            if (item.isDouble) {
-                rNormalSinceDouble = 0;
-            } else {
-                rNormalSinceDouble++;
+            // Hacia la izquierda o hacia arriba, la mitad por la que sigue el carro va primero
+            const sale = i < centerIdx ? item.left : item.right, entra = i < centerIdx ? item.right : item.left;
+            const caras = c.dir === 'L' || c.dir === 'U' ? [sale, entra] : [entra, sale];
+            const nueva = createTileElement(caras.at(0), caras.at(1), c.w > c.h);
+            let el = mesa.piezas.get(item);
+            if (!el) {
+                el = nueva;
+                mesa.piezas.set(item, el);
+            } else if (el.className.includes('horizontal') !== (c.w > c.h) || el.dataset.caras !== caras.join()) {
+                el.className = nueva.className;
+                el.replaceChildren(...nueva.childNodes);
             }
-
-            const nextIsHoriz = item.isDouble ? (rDir === 'U' || rDir === 'D') : (rDir === 'R' || rDir === 'L');
-            const nextW = nextIsHoriz ? L : S;
-            const nextH = nextIsHoriz ? S : L;
-            const straightPos = computeStraightCoords(rLast, rDir, nextW, nextH);
-
-            let justTurned = false;
-            const prevrDir = rDir;
-            if (!item.isDouble) {
-                if (isMobile && isVerticalStart) {
-                    if (rDir === 'D' && rNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH - 6)) {
-                        rDir = 'R'; justTurned = true; rLegTiles = 0;
-                    } else if (rDir === 'R' && rLegTiles >= 2) {
-                        rDir = 'U'; justTurned = true; rLegTiles = 0;
-                    } else if (rDir === 'U' && rNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH - 28)) {
-                        rDir = 'R'; justTurned = true; rLegTiles = 0;
-                    }
-                } else if (isMobile && !isVerticalStart) {
-                    if (rDir === 'R' && rLegTiles >= 2) {
-                        rDir = 'U'; justTurned = true; rLegTiles = 0;
-                    } else if (rDir === 'U' && rNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH + 6)) {
-                        rDir = 'L'; justTurned = true; rLegTiles = 0;
-                    } else if (rDir === 'L' && rNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -halfW + 6)) {
-                        rDir = 'D'; justTurned = true; rLegTiles = 0;
-                    }
-                } else {
-                    if (rDir === 'R' && rNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > halfW - 6)) {
-                        rDir = 'U'; justTurned = true; rLegTiles = 0;
-                    } else if (rDir === 'U' && rLegTiles >= 2) {
-                        rDir = 'L'; justTurned = true; rLegTiles = 0;
-                    } else if (rDir === 'L' && rNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -halfW + 6)) {
-                        rDir = 'D'; justTurned = true; rLegTiles = 0;
-                    }
-                }
-            }
-
-            const isHoriz = item.isDouble ? (rDir === 'U' || rDir === 'D') : (rDir === 'R' || rDir === 'L');
-            const w = isHoriz ? L : S;
-            const h = isHoriz ? S : L;
-
-            const pos = justTurned
-                ? computeTurnedCoords(rLast, rDir, w, h, prevrDir)
-                : computeStraightCoords(rLast, rDir, w, h);
-
-            rLast = addPlacedTile(item.left, item.right, item.isDouble, pos.cx, pos.cy, rDir);
-            rLegTiles++;
-        }
-    // === FIN RENDERBOARD - PARTE A ===
-
-    // === INICIO RENDERBOARD - PARTE B (BRAZO IZQUIERDO Y ESCALADO) ===
-        // BRAZO IZQUIERDO LÓGICO (leftEnd -> Izquierda en horizontal / Arriba-Izquierda en vertical)
-        let lLast = cBox;
-        let lDir = initialLeftDir;
-        let lLegTiles = 0;
-        let lNormalSinceDouble = centerItem.isDouble ? 0 : 2;
-
-        for (let i = centerIdx - 1; i >= 0; i--) {
-            const item = state.board.at(i);
-            if (item.isDouble) {
-                lNormalSinceDouble = 0;
-            } else {
-                lNormalSinceDouble++;
-            }
-
-            const nextIsHoriz = item.isDouble ? (lDir === 'U' || lDir === 'D') : (lDir === 'R' || lDir === 'L');
-            const nextW = nextIsHoriz ? L : S;
-            const nextH = nextIsHoriz ? S : L;
-            const straightPos = computeStraightCoords(lLast, lDir, nextW, nextH);
-
-                                 let justTurned = false;
-            const prevlDir = lDir;
-            if (!item.isDouble) {
-
-                              if (isMobile && isVerticalStart) {
-                    if (lDir === 'U' && lNormalSinceDouble >= 2 && (straightPos.cy - nextH / 2 < -halfH + 6)) {
-                        lDir = 'L'; justTurned = true; lLegTiles = 0;
-                    } else if (lDir === 'L' && lLegTiles >= 2) {
-                        lDir = 'D'; justTurned = true; lLegTiles = 0;
-                    } else if (lDir === 'D' && lNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH + 28)) {
-                        lDir = 'L'; justTurned = true; lLegTiles = 0;
-                    }
- 
-                } else if (isMobile && !isVerticalStart) {
-                    if (lDir === 'L' && lLegTiles >= 2) {
-                        lDir = 'D'; justTurned = true; lLegTiles = 0;
-                    } else if (lDir === 'D' && lNormalSinceDouble >= 2 && (straightPos.cy + nextH / 2 > halfH - 6)) {
-                        lDir = 'R'; justTurned = true; lLegTiles = 0;
-                    } else if (lDir === 'R' && lNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > halfW - 6)) {
-                        lDir = 'U'; justTurned = true; lLegTiles = 0;
-                    }
-                } else {
-                    if (lDir === 'L' && lNormalSinceDouble >= 2 && (straightPos.cx - nextW / 2 < -halfW + 6)) {
-                        lDir = 'D'; justTurned = true; lLegTiles = 0;
-                    } else if (lDir === 'D' && lLegTiles >= 2) {
-                        lDir = 'R'; justTurned = true; lLegTiles = 0;
-                    } else if (lDir === 'R' && lNormalSinceDouble >= 2 && (straightPos.cx + nextW / 2 > halfW - 6)) {
-                        lDir = 'U'; justTurned = true; lLegTiles = 0;
-                    }
-                }
-            }
- 
-            const isHoriz = item.isDouble ? (lDir === 'U' || lDir === 'D') : (lDir === 'R' || lDir === 'L');
-            const w = isHoriz ? L : S;
-            const h = isHoriz ? S : L;
-
-                       const pos = justTurned
-                ? computeTurnedCoords(lLast, lDir, w, h, prevlDir)
-                : computeStraightCoords(lLast, lDir, w, h);
-
-            lLast = addPlacedTile(item.right, item.left, item.isDouble, pos.cx, pos.cy, lDir);
-            lLegTiles++;
-        }
-
-        // Escalado centrado en (0,0) sin mover nunca la ficha de salida
-        let maxAbsX = 0, maxAbsY = 0;
-        placed.forEach(p => {
-            maxAbsX = Math.max(maxAbsX, Math.abs(p.cx) + p.w / 2);
-            maxAbsY = Math.max(maxAbsY, Math.abs(p.cy) + p.h / 2);
+            el.dataset.caras = caras.join();
+            el.classList.toggle('extremo', c.extremo);
+            el.style.setProperty('--lado', Math.min(c.w, c.h) + 'px');
+            el.style.width = c.w + 'px';
+            el.style.height = c.h + 'px';
+            el.style.left = c.x + 'px';
+            el.style.top = c.y + 'px';
+            if (!el.isConnected) dom.carroContainer.firstElementChild.appendChild(el);
         });
-
-        const reqW = maxAbsX * 2;
-        const reqH = maxAbsY * 2;
-
-        dom.carroContainer.appendChild(stage);
-
-        const availW = dom.carroContainer.clientWidth - 16;
-        const availH = dom.carroContainer.clientHeight - 16;
-        if (availW > 0 && availH > 0 && (reqW > availW || reqH > availH)) {
-            const scale = Math.min(availW / reqW, availH / reqH, 1);
-            stage.style.transform = `scale(${scale.toFixed(3)})`;
-        }
     }
-    // === FIN RENDERBOARD - PARTE B ===
 
     function renderHands() {
         const userContainer = dom.handContainers.at(0);
@@ -995,8 +1039,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const radio = isMobile ? 24 : 36;   // media diagonal de una ficha del barajado
             const spreadX = Math.min(isMobile ? 82 : 155, Math.max(0, (rect.width / 2 - radio) / 1.2));
             const spreadY = Math.min(isMobile ? 60 : 95, Math.max(0, (rect.height / 2 - radio) / 1.2));
-            const reachX = Math.max(130, (rect.width || 300) * 0.52);
-            const reachY = Math.max(130, (rect.height || 300) * 0.52);
+            // Al repartirse hacia cada asiento se apagan en el borde del hueco, sin salirse
+            const reachX = Math.max(0, rect.width / 2 - radio);
+            const reachY = Math.max(0, rect.height / 2 - radio);
 
             const seatTargets = [
                 { x: 0, y: reachY, rot: 0 },     // 0: Tú (Abajo)
@@ -1967,7 +2012,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const asiento = (v) => Number.isInteger(v) && v >= 0 && v <= 3;
         const lista = (l, vale) => Array.isArray(l) && l.every(vale);
         return !!s && lista(s.hands, (h) => lista(h, (t) => !!t && palo(t.a) && palo(t.b))) && s.hands.length === 4 &&
-            lista(s.board, (t) => !!t && palo(t.left) && palo(t.right)) && (!s.board.length || (palo(s.leftEnd) && palo(s.rightEnd))) &&
+            lista(s.board, (t) => !!t && palo(t.left) && palo(t.right)) && s.board.length <= 28 && (!s.board.length || (palo(s.leftEnd) && palo(s.rightEnd))) &&
             !!s.scores && Number.isFinite(s.scores.us) && Number.isFinite(s.scores.them) &&
             asiento(s.currentTurn) && (s.startingPlayer === null || asiento(s.startingPlayer)) &&
             lista(s.scoreHistory, (e) => !!e && [e.usGained, e.usTotal, e.themGained, e.themTotal].every(Number.isFinite)) &&
