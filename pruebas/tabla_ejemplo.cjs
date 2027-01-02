@@ -58,4 +58,36 @@ function libroVarios(o = {}) {
   return { SheetNames: Object.keys(hojas), Sheets: hojas };
 }
 
-module.exports = { plantilla, libroVarios, LIC, aoa, libro, mover, MESAS, CAB_MESA, CAB_PP, filasPP, SERIE, E };
+// Torneo de 7 rondas con grupo B desde la 5 (INVENTADO): 12 parejas; tras la 4.ª, las 5 últimas pasan al B. En el A (7) y en el B (5) descansa una por ronda.
+// Cada mesa: [pareja, rival (null = descansa), tantos, tantos del rival]
+const RONDAS_B = [
+  [[8, 12, 312, 87], [1, 9, 312, 190], [6, 7, 320, 275], [4, 11, 300, 258], [5, 2, 312, 148], [10, 3, 301, 231]],
+  [[12, 7, 312, 265], [3, 4, 300, 215], [8, 5, 301, 275], [11, 9, 312, 206], [10, 1, 320, 139], [6, 2, 305, 139]],
+  [[6, 7, 300, 270], [3, 2, 305, 264], [10, 9, 320, 188], [12, 1, 320, 251], [5, 8, 301, 157], [4, 11, 305, 230]],
+  [[10, 11, 305, 220], [3, 5, 305, 102], [4, 6, 312, 249], [2, 12, 320, 107], [1, 7, 301, 213], [9, 8, 312, 174]],
+  [[6, 3, 315, 255], [5, 1, 303, 133], [10, 8, 303, 93], [4, null], [12, 2, 308, 207], [9, 7, 308, 258], [11, null]],
+  [[3, 8, 303, 199], [6, 4, 300, 213], [10, 1, 308, 235], [5, null], [12, 9, 315, 181], [2, 11, 315, 178], [7, null]],
+  [[4, 1, 303, 252], [3, 6, 303, 230], [8, 5, 303, 113], [10, null], [11, 9, 300, 94], [12, 2, 315, 93], [7, null]],
+];
+const PAREJAS_B = [2, 7, 9, 11, 12];
+// «Puesto final»: corrido (el B detrás del A) o empezando en 1 en cada grupo
+const FINAL_A = [10, 3, 6, 4, 5, 8, 1], FINAL_B = [12, 11, 7, 2, 9];
+const puestosB = (modo) => Object.fromEntries([...FINAL_A.map((n, i) => [n, i + 1]), ...FINAL_B.map((n, i) => [n, i + 1 + (modo === 'corrido' ? 7 : 0)])]);
+/* o: antigua (sin la columna Grupo ni la fila de la ronda), rondas (cuántas jugadas), ronda (la del B; '' = sin ella), grupo (n → lo que pone en la columna),
+   puestos ({ n: puesto }), mesas (cambia las rondas), columnas (cabeceras de más en PAREJAS y RESULTADOS) */
+function plantillaB(o = {}) {
+  const { antigua = false, rondas = 7, ronda = 5, grupo = (n) => (PAREJAS_B.includes(n) ? 'B' : 'A'), puestos = null, mesas = RONDAS_B, columnas = {}, lic = LIC, torneo = {} } = o;
+  const res = mesas.slice(0, rondas).flatMap((r, k) => r.map(([a, b, x, y], m) => (b === null ? [k + 1, '', a, '', '', ''] : [k + 1, m + 1, a, x, b, y])));
+  const nums = Array.from({ length: 12 }, (_, i) => i + 1);
+  const dato = { 'Nombre del torneo': 'Torneo de Ejemplo', 'Fecha (dd/mm/aaaa)': '12/10/2026', Lugar: 'Club de Ejemplo', Organizador: 'Organizador de Ejemplo', 'Número de rondas': 7,
+    ...(antigua ? {} : { 'Primera ronda del grupo B (opcional)': ronda }), ...torneo };
+  const extraP = columnas.parejas || [], extraR = columnas.resultados || [];
+  return { SheetNames: ['INSTRUCCIONES', 'TORNEO', 'PAREJAS', 'RESULTADOS'], Sheets: {
+    INSTRUCCIONES: aoa([['Cómo rellenar esta plantilla']]),
+    TORNEO: aoa([['Dato', 'Valor'], ...Object.entries(dato)]),
+    PAREJAS: aoa([['Pareja', 'Licencia jugador 1', 'Jugador 1 (nombre y apellidos)', 'Licencia jugador 2', 'Jugador 2 (nombre y apellidos)', ...(antigua ? [] : ['Grupo (A o B)']), ...(puestos ? ['Puesto final (opcional)'] : []), ...extraP],
+      ...nums.map((n) => [n, lic(n, 0), E.nombres(n, 'n12')[0], lic(n, 1), E.nombres(n, 'n12')[1], ...(antigua ? [] : [grupo(n)]), ...(puestos ? [puestos[n]] : []), ...extraP.map(() => 'x')])]),
+    RESULTADOS: aoa([['Ronda', 'Mesa', 'Pareja', 'Tantos', 'Pareja rival', 'Tantos rival', ...extraR], ...res.map((f) => [...f, ...extraR.map(() => 'x')])]) } };
+}
+
+module.exports = { plantillaB, puestosB, RONDAS_B, PAREJAS_B, plantilla, libroVarios, LIC, aoa, libro, mover, MESAS, CAB_MESA, CAB_PP, filasPP, SERIE, E };

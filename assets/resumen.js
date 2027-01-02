@@ -181,7 +181,8 @@
         const sumas = fs.map((x) => entero(x.pg) + entero(x.pp)).filter((n) => !isNaN(n));
         if (!sumas.length) continue;
         const cuenta = new Map(); sumas.forEach((n) => cuenta.set(n, (cuenta.get(n) || 0) + 1));
-        const comun = g === 'A' ? np : [...cuenta].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+        const desdeB = g === 'B' && r.jornadaB ? np - r.jornadaB + 1 : null;      // con la ronda del corte se sabe cuántas jugó el B
+        const comun = g === 'A' ? np : desdeB !== null ? desdeB : [...cuenta].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
         for (const x of fs) {
           const s = entero(x.pg) + entero(x.pp);
           if (isNaN(s) || s === comun || (x.descansos > 0 && s === comun - x.descansos) || (x.ret != null && s === entero(x.ret) - 1)) continue;      // una pareja retirada jugó hasta la partida anterior a su retirada
@@ -189,7 +190,7 @@
             : `${donde(x)}: la pareja ${entero(x.num)} tiene ${s} partidas y las demás del grupo ${g}, ${comun}`);
         }
         if (comun > np) cu.push(`grupo ${g}: sus parejas tienen ${comun} partidas y el campeonato tuvo ${np}`);
-        else if (comun !== np && g !== 'A') add('P03', 'avisa', `En el grupo ${g} cada pareja jugó ${comun} ${comun === 1 ? 'partida' : 'partidas'} y el campeonato tuvo ${np}. Si no es lo que esperabas, mira el archivo.`);
+        else if (desdeB === null && comun !== np && g !== 'A') add('P03', 'avisa', `En el grupo ${g} cada pareja jugó ${comun} ${comun === 1 ? 'partida' : 'partidas'} y el campeonato tuvo ${np}. Si no es lo que esperabas, mira el archivo.`);
       }
     }
     if (r.origen === 'access') {
@@ -264,7 +265,7 @@
   /* ---------- JSON de la web (contrato 1.0, o 1.1 si algún jugador lleva segundo apellido: parejas, solo Clasificación, sin licencias). «terminado», o «en_juego» si la mesa dijo que no es la clasificación final (r.final === false): sin ganador ---------- */
   // Contrato 1.2: la licencia de la pareja va dentro del JSON cifrado, como un número de la FVD; no federado o vacía = null.
   // Un encuentro del Excel de detalles de Access (mesa, pareja de la izquierda y de la derecha, ganadas y tantos); el descanso lleva una sola pareja.
-  const encuentro = (e) => ({ grupo: 'A', mesa: e.mesa, mesa_grupo: e.mesa, izq: [e.izq], dcha: e.dcha == null ? [] : [e.dcha], estado: e.estado, ausentes: [], p_izq: e.p_izq, p_dcha: e.p_dcha, t_izq: e.t_izq, t_dcha: e.t_dcha });
+  const encuentro = (e) => ({ grupo: e.grupo || 'A', mesa: e.mesa, mesa_grupo: e.mesa, izq: [e.izq], dcha: e.dcha == null ? [] : [e.dcha], estado: e.estado, ausentes: [], p_izq: e.p_izq, p_dcha: e.p_dcha, t_izq: e.t_izq, t_dcha: e.t_dcha });
   const licJson = (l) => (typeof l === 'number' && Number.isInteger(l) && l >= 1 ? l : null);
   function construir(r, publicado) {
     const d = r.datos, np = entero(d.partidas);
@@ -286,7 +287,7 @@
     return {
       version: r.conLic ? '1.2' : participantes.some((p) => p.j1_apellido2 || p.j2_apellido2) ? '1.1' : '1.0', publicado,
       torneo: { id: identificador(d), nombre: d.nombre, organizador: d.organizador, tipo: 'parejas', temporada: null, fecha: d.fecha, lugar: d.lugar, n_jornadas: np, tantos_meta: null,
-        puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: null, n_b: B.length || null, estado: r.final === false ? 'en_juego' : 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
+        puntos_ausencia: null, n_participantes: participantes.length, hay_b: B.length > 0, jornada_b: (B.length && r.jornadaB) || null, n_b: B.length || null, estado: r.final === false ? 'en_juego' : 'terminado', contacto: CONTACTO, normativa_url: null, criterios: [] },
       jornada: { numero: np, completa: pendientes === 0, mesas_pendientes: pendientes, sorteo: null, sin_sortear: false, emparejamiento: null, plazo_desde: null, plazo_hasta: null },
       participantes, sustituciones: [], clasificacion, emparejamientos: (r.encuentros || []).map(encuentro),
     };

@@ -744,6 +744,35 @@
   // La plantilla oficial se lee sin preguntar columnas. Solo se pregunta lo que de verdad es dudoso: un nombre de 4 palabras o más sin partículas (¿cuál es el nombre y cuáles los apellidos?)
   // y lo que dos hojas dicen distinto. Nada de esto se guarda.
   const textoPartes = (o) => `Nombre: ${o.nombre} · Apellido 1: ${o.apellido1}${o.apellido2 ? ' · Apellido 2: ' + o.apellido2 : ''}`;
+  // La plantilla antigua no tiene la columna Grupo: se pregunta si hubo grupo B (con «No» marcado) y, si lo hubo, desde qué ronda y quiénes son.
+  function preguntaGrupoB(x) {
+    const ronda = x.an.torneo.rondaB || '', g = x.grupoB = { hubo: !!ronda, ronda, nA: '', nums: '' };
+    const campo = (k, id, rotulo, ayuda) => {
+      const inp = el('input', { type: 'text', id, value: g[k], autocomplete: 'off', inputmode: k === 'nums' ? 'text' : 'numeric', maxlength: k === 'nums' ? 900 : 3 });
+      inp.addEventListener('input', () => { g[k] = inp.value; actualizarLibro(); });
+      return el('div', { class: 'campo' }, el('label', { for: id }, rotulo), inp, ayuda ? el('span', { class: 'nota sin-margen' }, ayuda) : null);
+    };
+    const mas = el('div', { id: 'libro-b-datos', class: 'asignar', hidden: !g.hubo }, campo('ronda', 'libro-b-ronda', 'Primera ronda del grupo B'),
+      x.an.corrido ? campo('nA', 'libro-b-na', 'Cuántas parejas hay en el grupo A', 'El «Puesto final» está entero: las que van detrás de esa cifra son del B.')
+        : campo('nums', 'libro-b-nums', 'Números de pareja del grupo B', 'Separados por comas, como 3, 7, 12.'));
+    const radio = (v, t) => {
+      const r = el('input', { type: 'radio', name: 'libro-b', id: 'libro-b-' + v, value: v, checked: (g.hubo ? 'si' : 'no') === v });
+      r.addEventListener('change', () => { if (!r.checked) return; g.hubo = v === 'si'; mas.hidden = !g.hubo; actualizarLibro(); });
+      return el('div', { class: 'op-f' }, el('label', { for: 'libro-b-' + v }, r, ' ', t));
+    };
+    return el('fieldset', { class: 'punto sep-12', id: 'libro-grupob' }, el('legend', null, '¿Hubo grupo B?'), el('p', { class: 'nota sin-margen' }, 'Esta plantilla no tiene la columna Grupo.'),
+      el('div', { class: 'ops-f' }, radio('no', 'No'), radio('si', 'Sí')), mas);
+  }
+  // Las dos listas, antes de publicar: en el orden en que van si ya se ha jugado desde el corte; si no, por número de pareja.
+  function listasGrupos(d) {
+    const t = d.modelo;
+    if (!t.corte || !t.parejas.some((p) => p.enB)) return null;
+    const ult = t.partidas[t.partidas.length - 1], ya = ult.k >= t.corte;
+    const de = (g) => (ya ? ult.clasificacion.filter((c) => c.grupo === g).map((c) => t.parejas[c.pareja]) : t.parejas.filter((p) => !!p.enB === (g === 'B')));
+    return el('div', { id: 'libro-grupos' }, ['A', 'B'].map((g) => [el('h4', { class: 'subtitulo' }, `Grupo ${g}: ${de(g).length} parejas`),
+      el(ya ? 'ol' : 'ul', { class: 'lista-grupo', id: `libro-grupo-${g}` }, de(g).map((p) => el('li', null, `Nº ${p.num} · ${p.pareja}`)))]),
+      el('p', { class: 'nota sin-margen' }, ya ? 'En el orden en que van ahora.' : `Todavía no se ha jugado la ronda ${t.corte}: las dos listas van por número.`));
+  }
   function pedirLibro(r) {
     E.modo = 'libro';
     const x = E.lib = { an: r.an, datos: { nombre: '', fecha: '', lugar: '', organizador: '' }, partes: {}, decisiones: {}, d: null };
@@ -783,6 +812,7 @@
       el('div', { class: 'asignar sep-12' }, campo('nombre', 'libro-nombre', 'Nombre del torneo'), campo('fecha', 'libro-fecha', 'Fecha del torneo', 'Como 12/03/2027.'), campo('lugar', 'libro-lugar', 'Lugar (opcional)'), campo('organizador', 'libro-organizador', 'Organizador (opcional)')),
       dudosos.length ? el('div', { class: 'asignar sep-12', id: 'libro-dudosos' }, el('p', { class: 'nota sin-margen' }, el('b', null, 'Nombres que se pueden partir de varias maneras: '), 'di cuál es el nombre y cuáles los apellidos. Hasta entonces no se publica.'), dudosos) : null,
       difs.length ? el('div', { class: 'asignar sep-12', id: 'libro-difs' }, el('p', { class: 'nota sin-margen' }, el('b', null, 'Las hojas no dicen lo mismo: ')), difs) : null,
+      x.an.sinGrupo ? preguntaGrupoB(x) : null,
       el('div', { id: 'libro-vista', 'aria-live': 'polite' }),
       el('div', { class: 'acciones' }, el('button', { type: 'button', class: 'boton', id: 'libro-seguir', disabled: true }, 'Seguir con esto'), el('button', { type: 'button', class: 'boton sec', id: 'libro-cancelar' }, 'Cancelar'))));
     $('#libro-seguir').addEventListener('click', () => Espera.tarea('libro', 'Preparando la publicación…', aceptarLibro));
@@ -792,12 +822,13 @@
   function actualizarLibro() {
     const x = E.lib;
     if (!x) return;
-    x.d = LB.leer(x.an, { archivo: E.orig.nombre, partes: x.partes, decisiones: x.decisiones, datos: { nombre: x.datos.nombre, fecha: aIsoEs(x.datos.fecha), lugar: x.datos.lugar, organizador: x.datos.organizador } });
+    x.d = LB.leer(x.an, { archivo: E.orig.nombre, partes: x.partes, decisiones: x.decisiones, grupoB: x.grupoB, datos: { nombre: x.datos.nombre, fecha: aIsoEs(x.datos.fecha), lugar: x.datos.lugar, organizador: x.datos.organizador } });
     const l = x.d.lista, li = (c, t) => el('li', { class: c }, t);
     poner($('#libro-vista'),
       el('p', { class: 'nota sin-margen' }, el('b', null, 'Hay: '), l.hay ? l.hay.replace(/^./, (c) => c.toUpperCase()) + '.' : 'nada que publicar todavía.'),
       el('ul', { class: 'vals', id: 'libro-lista' }, [...l.bloqueos.map((b) => li('bloquea', b.msg)), ...l.avisos.map((a) => li('avisa', a.msg)),
         ...l.faltan.map((f) => li(f.gravedad === 'avisa' ? 'avisa' : 'ok', 'Falta: ' + f.texto.replace(/^./, (c) => c.toLowerCase()) + '.')), ...(l.bloqueos.length || l.avisos.length || l.faltan.length ? [] : [li('ok', 'Todo en orden: no falta nada.')])]),
+      listasGrupos(x.d),
       el('p', { class: 'nota', id: 'libro-publicara' }, l.publica));
     $('#libro-seguir').disabled = !!l.bloqueos.length || !x.d.partidas.length;
   }
@@ -806,7 +837,7 @@
     if (!x || !x.d || !x.d.partidas.length || x.d.lista.bloqueos.length) return;
     E.tipo = 'access';      // desde aquí, igual que el Excel de Access con todas las rondas
     E.lib = null;
-    await seguirDetalle(x.d);
+    await seguirDetalle({ ...x.d, plantilla: x.an.plantilla });
   }
 
   /* ---------- «Comprobar el formato»: cómo ha entendido el panel el PDF o el Excel de Access (assets/formato.js) ---------- */
@@ -1748,6 +1779,9 @@
     }
     if (E.dest === 'borr' && enWeb(id)) v.push({ cod: 'M01', gravedad: 'avisa', msg: 'Este campeonato ya está en la web. El borrador es una copia aparte: la web no cambia hasta que lo publiques.' });
     if (E.dest === 'web' && !enWeb(id)) v.push({ cod: 'M02', gravedad: 'avisa', msg: 'Este campeonato todavía no está en la web: se publica ahora y lo ve todo el mundo.' });
+    const ya = E.pubRs && E.pubRs.actual;
+    if (E.detalle && E.detalle.plantilla && ya && ya.torneo.id === id && ya.torneo.hay_b && ya.jornada.numero <= E.rs.datos.partidas && !E.rs.grupos.B.length)
+      v.push({ cod: 'M03', gravedad: 'avisa', msg: 'Lo que hay publicado de este torneo tiene grupo B y esto no. Si lo hubo, vuelve a elegir el archivo y contesta «Sí» en «¿Hubo grupo B?» (o rellena la columna Grupo).' });
     return v;
   }
   // Las partidas que conoce el panel (las del PDF, las que deduce del Excel de Access o las de la Hoja de resumen), para el aviso de la casilla «Nº de partidas» del Excel del ranking.
@@ -2761,7 +2795,7 @@
     if (E.items.length > 1) for (const it of E.items) if (it.vals.some(esBloqueo)) E.sel.delete(it.key);      // lo que no se puede publicar queda desmarcado
     const d = E.rs.datos;
     E.valsRs = valsResumen();
-    const varios = E.items.length > 1, generales = varios ? E.valsRs.filter((x) => ['M01', 'M02', 'L01'].includes(x.cod)) : E.valsRs;      // con varios, los avisos de cada partida van en su fila
+    const varios = E.items.length > 1, generales = varios ? E.valsRs.filter((x) => ['M01', 'M02', 'M03', 'L01'].includes(x.cod)) : E.valsRs;      // con varios, los avisos de cada partida van en su fila
     const bloquea = generales.some(esBloqueo) || (varios && !itemsSel().length);
     if (E.rkp) E.rkp.plan = null;      // se rehace si el apartado Ranking sale
     const lista = generales.length || !varios ? listaValsRs(E.items.find((i) => i.rs === E.rs) || E.items[0], generales) : [];
@@ -2773,13 +2807,14 @@
       const j = RS.construir(rsConNombres(), null), byId = new Map(j.participantes.map((p) => [p.id, p]));
       const textos = new Map([...E.rs.grupos.A, ...E.rs.grupos.B].map((x) => [Number(x.num), x.pareja]));      // del informe de Access, el nombre completo como viene (con «Apellidos, Nombre» ya puesto en «Nombre Apellidos»)
       E.json = j;
-      const clas = el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'clasi clasi-previa' },
-        el('caption', { class: 'solo-lector' }, pdf ? 'Primeros puestos del grupo A leídos del PDF' : deAccess ? 'Primeros puestos del grupo A leídos del Excel de Access' : 'Primeros puestos del grupo A leídos de la Hoja de resumen'),
+      const tabla = (g) => el('div', { class: 'tabla-caja sep-12' }, el('table', { class: 'clasi clasi-previa' },
+        el('caption', { class: 'solo-lector' }, pdf ? `Primeros puestos del grupo ${g} leídos del PDF` : deAccess ? `Primeros puestos del grupo ${g} leídos del Excel de Access` : `Primeros puestos del grupo ${g} leídos de la Hoja de resumen`),
         el('thead', null, el('tr', null, el('th', null, '#'), el('th', { class: 'izq' }, 'Pareja'), el('th', null, 'P.G.'), el('th', null, 'Dif.'))),
-        el('tbody', null, j.clasificacion.filter((r) => r.grupo === 'A').slice(0, 8).map((r) => el('tr', null, el('td', null, r.puesto),
+        el('tbody', null, j.clasificacion.filter((r) => r.grupo === g).slice(0, 8).map((r) => el('tr', null, el('td', null, r.puesto),
           el('td', { class: 'pareja' }, el('span', { class: 'nom' }, deAccess && textos.has(r.id) ? textos.get(r.id) : nombreVista(byId.get(r.id), r.id, deAccess))), el('td', { class: 'gan' }, r.gan), el('td', null, r.dt))))));
+      const clas = j.torneo.hay_b ? ['A', 'B'].flatMap((g) => [el('h4', { class: 'subtitulo' }, 'Grupo ' + g), tabla(g)]) : [tabla('A')];
       const intro = el('p', { class: 'nota sep-12' }, E.rs.conLic ? 'Así empieza la clasificación que verá la web (las licencias van solo dentro del archivo cifrado):' : 'Así empieza la clasificación que verá la web (sin licencias):');
-      vista = [intro, clas, ...(E.rs.incompleto ? [el('p', { class: 'nota caja', id: 'incompleto' }, 'Torneo incompleto: ' + (E.detalle && E.detalle.sinNombre.length ? `${E.detalle.sinNombre.length === 1 ? 'una pareja sale' : `${E.detalle.sinNombre.length} parejas salen`} como «Pareja N», porque el archivo no trae el nombre de todos sus jugadores. ` : '') + 'La web lo avisará. No se prepara el bloque para el ranking ni se guardan nombres.')] : []), ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : E.rs.incompleto ? [] : [...rankingYBloque(j, bl), ...nombresUI(bl)])];
+      vista = [intro, ...clas, ...(E.rs.incompleto ? [el('p', { class: 'nota caja', id: 'incompleto' }, 'Torneo incompleto: ' + (E.detalle && E.detalle.sinNombre.length ? `${E.detalle.sinNombre.length === 1 ? 'una pareja sale' : `${E.detalle.sinNombre.length} parejas salen`} como «Pareja N», porque el archivo no trae el nombre de todos sus jugadores. ` : '') + 'La web lo avisará. No se prepara el bloque para el ranking ni se guardan nombres.')] : []), ...(E.rs.final === false ? [el('p', { class: 'nota caja', id: 'no-final' }, 'Esta clasificación no es la final. Pásala al ranking cuando tengas la última. Se publica como «en juego», sin ganador.')] : E.rs.incompleto ? [] : [...rankingYBloque(j, bl), ...nombresUI(bl)])];
     } else { E.json = null; if (E.nom) E.nom.vista = null; }
     poner($('#revision'),
       el('div', { class: 'resumen' }, cuadro(d.nombre || '—', 'Campeonato'), cuadro(d.partidas == null ? '—' : d.partidas, 'partidas'),
