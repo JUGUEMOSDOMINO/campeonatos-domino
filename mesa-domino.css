@@ -137,6 +137,10 @@ button {
     justify-content: center;
 }
 
+/* Las zonas de los lados no cambian de ancho con los avisos de turno: si cambiaran, el tablero y la ficha de salida se moverían en la pantalla */
+.left-zone, .right-zone { width: 150px; min-width: 150px; max-width: 150px; }
+.left-zone .player-badge, .right-zone .player-badge { flex-direction: column; text-align: center; width: 100%; }
+
 .player-badge {
     background: rgba(0, 0, 0, 0.65);
     padding: 4px 12px;
@@ -149,12 +153,9 @@ button {
     max-width: 100%;
     overflow-wrap: anywhere;
 }
-.player-badge.active-turn {
-    border: 2px solid var(--accent-gold);
-    background: rgba(251, 192, 45, 0.22);
-    box-shadow: 0 0 14px rgba(251, 192, 45, 0.85);
-    transform: scale(1.05);
-    transition: all 0.25s ease;
+.player-badge.active-turn {   /* con el aro y no con el fondo, para que el texto se siga leyendo; sin agrandar, que en pantallas estrechas se saldría */
+    background: rgba(0, 0, 0, 0.85);
+    box-shadow: 0 0 0 2px var(--accent-gold), 0 0 14px rgba(251, 192, 45, 0.85);
 }
 
 .player-badge.active-turn .p-name {

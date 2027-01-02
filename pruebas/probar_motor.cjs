@@ -44,7 +44,12 @@ bien('datos de la partida: mano, mesa, extremos, asientos, palos y lo que deja c
   const con = (que) => M.preparar(copia((e, v) => { v.reglas = [{ si: que, puntos: '1' }]; }), { manos: 0 });
   assert.strictEqual(con('cierra').decidir({ ...st, board: board.concat([{ left: 4, right: 5 }]) }, 1, [{ idx: 1, tile: T(5, 3), side: 'right' }, { idx: 2, tile: T(3, 4), side: 'right' }]).jugada.idx, 2);
   assert.strictEqual(con('puedeCerrar && a == 3').decidir({ ...st, board: board.concat([{ left: 4, right: 5 }]) }, 1, [{ idx: 1, tile: T(5, 3), side: 'right' }, { idx: 2, tile: T(3, 4), side: 'right' }]).jugada.idx, 2);
-  bien('sabe cuándo una jugada cierra la mano');
+  assert.strictEqual(con('alguna(jugadas, f.idx != idx && f.cierra)').decidir({ ...st, board: board.concat([{ left: 4, right: 5 }]) }, 1, [{ idx: 1, tile: T(5, 3), side: 'right' }, { idx: 2, tile: T(3, 4), side: 'right' }]).jugada.idx, 1);
+  bien('sabe cuándo una jugada cierra la mano, la que mira y las demás');
+  // salida con ficha de dos números: lo que «abre» es el alto, como luego queda apuntado
+  const salida = { hands: [[], [T(2, 5), T(0, 0)], [], []], board: [], leftEnd: null, rightEnd: null, startingPlayer: 1, memory: M.memoria() };
+  assert.strictEqual(M.preparar(copia((e, v) => { v.pausa.unshift({ si: 'abre == 5', tipo: 'rara', ms: 700 }); }), { manos: 0 }).decidir(salida, 1, [{ idx: 0, tile: T(2, 5), side: 'center' }]).ms, 700);
+  bien('al salir, el palo que se abre es el número alto');
 }
 
 // --- lo que se apunta de la mano ---

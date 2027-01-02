@@ -114,10 +114,10 @@
     return { mano, mesa: st.board.length, izq: st.leftEnd, der: st.rightEnd, yo, sig: (yo + 1) % 4, comp: (yo + 2) % 4, ant: (yo + 3) % 4, fichas: st.hands.map((h) => h.length),
       mias: mano.reduce((r, t) => contar(r, t.a, t.b), sietes(0)), salidas: m.playedCount, fallos: m.voids, dobleSalido: m.doublesPlayed, duenoIzq: m.leftOwner, duenoDer: m.rightOwner,
       tiempoIzq: m.leftThought, tiempoDer: m.rightThought, paloSalida: m.startingSuit, salidor: st.startingPlayer, historia: m.moves, sinVer,
-      puntosMesa: st.board.reduce((s, t) => s + t.left + t.right, 0), jugadas: jugadas.map((j) => ({ idx: j.idx, a: j.tile.a, b: j.tile.b, lado: j.side })) };
+      puntosMesa: st.board.reduce((s, t) => s + t.left + t.right, 0), jugadas: jugadas.map((j) => ({ idx: j.idx, a: j.tile.a, b: j.tile.b, lado: j.side, cierra: datosJugada(st, j).cierra })) };
   }
   function datosJugada(st, { idx, tile: { a, b }, side: lado }) {
-    const centro = lado === 'center', corta = centro ? a : lado === 'left' ? st.leftEnd : st.rightEnd, abre = a === corta && !centro ? b : a;
+    const centro = lado === 'center', corta = centro ? a : lado === 'left' ? st.leftEnd : st.rightEnd, abre = centro ? Math.max(a, b) : a === corta ? b : a;
     const nuevaIzq = centro ? Math.min(a, b) : lado === 'left' ? abre : st.leftEnd, nuevaDer = centro ? Math.max(a, b) : lado === 'left' ? st.rightEnd : abre;
     const tras = contar(st.board.reduce((r, t) => contar(r, t.left, t.right), sietes(0)), a, b);   // cuántas fichas de cada palo habrá en la mesa
     return { idx, a, b, lado, doble: a === b, puntos: a + b, corta, abre, nuevaIzq, nuevaDer, tras, cierra: !centro && nuevaIzq === nuevaDer && tras[nuevaIzq] >= 7 };

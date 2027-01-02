@@ -15,7 +15,7 @@
     <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
     <title>JUGUEMOS DOMINÓ · Plataforma de Juego</title>
     <link rel="stylesheet" href="assets/cascara.css?v=20261201x">
-    <link rel="stylesheet" href="mesa-domino.css?v=12">
+    <link rel="stylesheet" href="mesa-domino.css?v=13">
 </head>
 <body data-pagina="extra" data-extra="jugar">
 <!-- Se entra con la contraseña de la web. La estrategia de los bots va cifrada en datos/extra-jugar.json; lo que lleva «tras-clave hidden» lo enseña mesa-domino.js al empezar. -->
@@ -117,7 +117,7 @@
     <main class="table-container cascara">
         <!-- Compañero (Jugador 3 - Arriba) -->
         <div class="player-zone top-zone tras-clave hidden">
-            <div class="player-badge">
+            <div class="player-badge" id="badge-p2">
                 <span class="p-name" id="name-p2">Eduardo (Compañero)</span>
                 <span class="p-cards" id="count-p2">7</span><span class="solo-lector">fichas</span>
                 <span class="thought-bubble" id="thought-p2"></span>
@@ -128,7 +128,7 @@
         <!-- Zona Central: Rival Izquierda (J4), Tablero (Carro), Rival Derecha (J2) -->
         <div class="middle-row tras-clave hidden">
             <div class="player-zone left-zone">
-                <div class="player-badge">
+                <div class="player-badge" id="badge-p3">
                     <span class="p-name" id="name-p3">Gaby (Izq)</span>
                     <span class="p-cards" id="count-p3">7</span><span class="solo-lector">fichas</span>
                     <span class="thought-bubble" id="thought-p3"></span>
@@ -148,7 +148,7 @@
             </div>
 
             <div class="player-zone right-zone">
-                <div class="player-badge">
+                <div class="player-badge" id="badge-p1">
                     <span class="p-name" id="name-p1">Jesús (Der)</span>
                     <span class="p-cards" id="count-p1">7</span><span class="solo-lector">fichas</span>
                     <span class="thought-bubble" id="thought-p1"></span>
@@ -159,7 +159,7 @@
 
         <!-- Jugador Humano (Jugador 1 - Abajo) -->
         <div class="player-zone bottom-zone tras-clave hidden">
-            <div class="player-badge user-badge">
+            <div class="player-badge user-badge" id="badge-p0">
                 <span class="p-name" id="badge-user-name">Tú (Jugador)</span>
                 <span class="thought-bubble" id="thought-p0"></span>
                 <button id="btn-pass" class="btn-pass hidden">PASO</button>
@@ -171,7 +171,7 @@
     <script src="assets/cifra.js?v=20261205h"></script>
     <script src="assets/extras.js?v=20270102b"></script>
     <script src="assets/web.js?v=20270102a"></script>
-    <script src="assets/domino-motor.js?v=20270102b"></script>
-    <script src="mesa-domino.js?v=31"></script>
+    <script src="assets/domino-motor.js?v=20270102c"></script>
+    <script src="mesa-domino.js?v=32"></script>
 </body>
 </html>

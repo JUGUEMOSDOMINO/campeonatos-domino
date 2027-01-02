@@ -392,19 +392,22 @@ function fallosDeMesa(cajas, ancho, alto) {
   return f;
 }
 // Sin navegador: las reglas de colocación (ColocarMesa, en mesa-domino.js), jugada a jugada, en 2.000 partidas repartidas entre los huecos reales del tablero.
-// [pantalla, ancho y alto del hueco, ¿móvil?, ancho mínimo de la ficha en px, recolocaciones por partida que como mucho se admiten de media]
-const HUECOS = [['320x568', 178, 198, true, 12, 7], ['390x844', 248, 485, true, 24, 2.5], ['568x320', 426, 131, true, 15, 5.5], ['844x390', 702, 131, true, 19, 3.5], ['768x1024', 626, 675, true, 42, 1.5], ['1280x800', 1002, 421, false, 42, 1.8]];
+// La salida no se mueve del centro del tablero. Solo en las dos pantallas pequeñas, y como último recurso, puede correrse la mesa para que las fichas no bajen del mínimo.
+// [pantalla, ancho y alto del hueco, ¿móvil?, ancho mínimo de la ficha en px, recolocaciones por partida que como mucho se admiten de media, partidas en las que como mucho se corre la mesa (%)]
+const HUECOS = [['320x568', 178, 198, true, 12, 6.5, 4], ['390x844', 248, 485, true, 24, 2, 0], ['568x320', 426, 131, true, 15, 4.5, 4], ['844x390', 702, 131, true, 16, 3, 0], ['768x1024', 626, 675, true, 42, 1, 0], ['1280x800', 1002, 421, false, 42, 0.5, 0]];
 function reglasDeMesa(fallos) {
   const { colocar } = require('../mesa-domino.js');
-  const cuenta = HUECOS.map(() => ({ partidas: 0, menor: 99, movidas: 0 }));
+  const cuenta = HUECOS.map(() => ({ partidas: 0, menor: 99, movidas: 0, corridas: 0 }));
   partidasDeMesa(2000, 20270101).forEach((p, n) => {
     const q = n % HUECOS.length, [nombre, ancho, alto, movil, minimo] = HUECOS[q], c = cuenta[q], dePie = movil && p.sale % 2 === 0;
-    let antes = null; c.partidas++;
+    let antes = null, corrida = false; c.partidas++;
     for (const mesa of p.mesas) {
       const ahora = colocar(mesa, ancho, alto, dePie, antes), donde = `(H) reglas · ${nombre} · partida ${n}, ficha ${mesa.length} · `;
       const salida = mesa.findIndex((t) => t.isCenter), s = ahora.fichas[salida];
       for (const x of fallosDeMesa(ahora.fichas, ancho, alto)) fallos.push(donde + x);
       if (ahora.fichas.length !== mesa.length || (s.w > s.h) !== (dePie === mesa[salida].isDouble)) fallos.push(donde + 'la salida no está como toca');
+      if (ahora.libre) corrida = true;
+      else if (Math.abs(s.x + s.w / 2 - ancho / 2) > 1 || Math.abs(s.y + s.h / 2 - alto / 2) > 1) fallos.push(`${donde}la salida no está en el centro (${Math.round(s.x + s.w / 2)},${Math.round(s.y + s.h / 2)})`);
       // los dobles, cruzados: de lado a lado respecto a hacia dónde avanza el brazo
       if (ahora.fichas.some((f, i) => (f.w > f.h) !== (/[RL]/.test(f.dir) !== mesa[i].isDouble))) fallos.push(donde + 'un doble no va cruzado');
       if (ahora.S < minimo) fallos.push(`${donde}la ficha mide ${ahora.S} px de ancho (mínimo ${minimo})`);
@@ -413,8 +416,12 @@ function reglasDeMesa(fallos) {
       if (antes && !quietas) c.movidas++;
       c.menor = Math.min(c.menor, ahora.S); antes = ahora;
     }
+    if (corrida) c.corridas++;
   });
-  cuenta.forEach((c, q) => { if (c.movidas / c.partidas > HUECOS[q][5]) fallos.push(`(H) reglas · ${HUECOS[q][0]}: lo puesto se mueve ${(c.movidas / c.partidas).toFixed(2)} veces por partida (máximo ${HUECOS[q][5]})`); });
+  cuenta.forEach((c, q) => {
+    if (c.movidas / c.partidas > HUECOS[q][5]) fallos.push(`(H) reglas · ${HUECOS[q][0]}: lo puesto se mueve ${(c.movidas / c.partidas).toFixed(2)} veces por partida (máximo ${HUECOS[q][5]})`);
+    if (100 * c.corridas / c.partidas > HUECOS[q][6]) fallos.push(`(H) reglas · ${HUECOS[q][0]}: la salida se corre del centro en el ${(100 * c.corridas / c.partidas).toFixed(1)} % de las partidas (máximo ${HUECOS[q][6]})`);
+  });
   // mesas que no salen en una partida (un guardado raro, un hueco diminuto): hay colocación y nada se pisa
   const r = azar(3);
   for (let n = 0; n < 200; n++) {
@@ -423,7 +430,7 @@ function reglasDeMesa(fallos) {
     const m = colocar(mesa, 20 + r() * 400, 20 + r() * 400, r() < 0.5);
     if (m.fichas.length !== largo || m.fichas.some((a, i) => !(a.w > 0) || m.fichas.some((b, j) => j > i && a.x < b.x + b.w - 0.1 && b.x < a.x + a.w - 0.1 && a.y < b.y + b.h - 0.1 && b.y < a.y + a.h - 0.1))) fallos.push('(H) reglas · mesa rara mal colocada: ' + JSON.stringify(mesa.map((t) => +t.isDouble)));
   }
-  return cuenta.map((c, q) => `${HUECOS[q][0]}: ${c.partidas} partidas, ficha mínima ${c.menor} px, lo puesto se mueve ${(c.movidas / c.partidas).toFixed(2)} veces`);
+  return cuenta.map((c, q) => `${HUECOS[q][0]}: ${c.partidas} partidas, ficha mínima ${c.menor} px, lo puesto se mueve ${(c.movidas / c.partidas).toFixed(2)} veces, mesa corrida en el ${(100 * c.corridas / c.partidas).toFixed(1)} %`);
 }
 // En el navegador, lo que se ve de verdad en mesas acabadas de 20 a 28 fichas
 async function juegoMesaLlena(b, w, h, minimo, fallos) {
@@ -445,6 +452,8 @@ async function juegoMesaLlena(b, w, h, minimo, fallos) {
     if (cajas.includes(undefined)) { fallos.push(donde + 'falta alguna ficha'); return ctx.close(); }
     for (const x of fallosDeMesa(cajas, v.ancho, v.alto).slice(0, 3)) fallos.push(donde + x);
     const lado = (c) => Math.min(c.w, c.h), menor = Math.min(...cajas.map(lado)), extremo = Math.min(lado(cajas[0]), lado(cajas[cajas.length - 1]));
+    const salida = cajas[board.findIndex((t) => t.isCenter)];   // en las dos pantallas pequeñas la mesa puede correrse
+    if (minimo > 20 && (Math.abs(salida.x + salida.w / 2 - v.ancho / 2) > 1 || Math.abs(salida.y + salida.h / 2 - v.alto / 2) > 1)) fallos.push(`${donde}la salida no está en el centro`);
     if (menor < minimo - 0.1) fallos.push(`${donde}la ficha más pequeña mide ${menor.toFixed(1)} px de ancho (mínimo ${minimo})`);
     if (extremo < 21.9 || v.marcadas !== 2) fallos.push(`${donde}los extremos no se ven grandes y señalados (${extremo.toFixed(1)} px, ${v.marcadas} marcados)`);
     for (const e of errores) fallos.push(donde + e);
@@ -614,6 +623,139 @@ async function juegoEstropeado(b, fallos) {
   for (const e of errores) fallos.push('(G) memoria estropeada · error: ' + e);
   await ctx.close();
 }
+// J: las reglas de la mesa en la pantalla. El reloj del navegador es de mentira, para no esperar de verdad
+async function juegoReglas(b, fallos) {
+  const M = 'domino_fed_active_match_v1';
+  const ok = (v, t) => { if (!v) fallos.push('(J) ' + t); };
+  const abre = async (p, opciones = {}) => {
+    const ctx = await b.newContext({ viewport: opciones.viewport || { width: 390, height: 844 } }), pg = await ctx.newPage(), errores = [];
+    pg.on('pageerror', (e) => errores.push(e.message));
+    await pg.clock.install();
+    await pg.addInitScript((g) => { if (sessionStorage.getItem('puesto')) return; sessionStorage.setItem('puesto', '1'); localStorage.setItem('domino_fed_muted_v1', 'true'); for (const [k, v] of Object.entries(g)) localStorage.setItem(k, v); }, p ? conPartida(p) : {});
+    await recordarPrueba(ctx); await pg.goto(`${base}/jugar.html?${D}`); await juegoListo(pg); await pg.clock.runFor(100);
+    return { ctx, pg, errores, cerrar: async () => { for (const e of errores) fallos.push('(J) error: ' + e); await ctx.close(); } };
+  };
+  const guardado = (pg) => pg.evaluate((k) => { window.dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage.getItem(k)); }, M);
+  const reloj = (pg) => pg.textContent('#timer-val');
+  const historial = (pg) => pg.textContent('#game-log');
+  const marcada = (pg) => pg.evaluate(() => [...document.querySelectorAll('.player-badge.active-turn')].map((e) => e.id).join());
+  // Dos mesas con seis fichas del 4 puestas. En la primera las puntas son 3 y 4: el 3-4 cierra por la del 3 y no por la otra. En la segunda las dos son 4: el doble 4 cierra
+  const mesaDe = (l) => l.map(([left, right], i) => ({ left, right, isDouble: left === right, isCenter: i === 0 }));
+  const cierre = (mano, turno) => { const h = [[T(1, 1), T(2, 2)], [T(0, 0), T(0, 1)], [T(5, 5), T(0, 3)], [T(6, 6), T(2, 5)]]; h[turno] = mano; return partida(MIA, { hands: h, board: mesaDe([[3, 1], [1, 4], [4, 4], [4, 0], [0, 2], [2, 4], [4, 5], [5, 4]]), leftEnd: 3, rightEnd: 4, currentTurn: turno }); };
+  const alDoble = partida(MIA, { hands: [[T(4, 4), T(6, 6)], [T(0, 1), T(2, 2)], [T(1, 1), T(0, 3)], [T(5, 5), T(2, 5)]], board: mesaDe([[4, 0], [0, 2], [2, 4], [4, 5], [5, 1], [1, 4], [4, 3], [3, 6], [6, 4]]), leftEnd: 4, rightEnd: 4 });
+  {   // el bot con un cierre a la vista: el reloj no salta
+    const r = await abre(cierre([T(3, 4), T(3, 6)], 1));
+    ok(+(await reloj(r.pg)) <= 20, 'con el cierre en un bot, el reloj enseña ' + await reloj(r.pg));
+    ok(await marcada(r.pg) === 'badge-p1', 'no se marca de quién es el turno: ' + await marcada(r.pg));
+    await r.cerrar();
+  }
+  {   // la persona sí tiene su minuto, sin que nadie le diga que puede cerrar
+    const r = await abre(cierre([T(3, 4), T(3, 6)], 0));
+    ok(await reloj(r.pg) === '60', 'la persona con un cierre tiene ' + await reloj(r.pg));
+    ok(!/cierre/i.test(await historial(r.pg) + await r.pg.textContent('#thought-p0')), 'se avisa del posible cierre');
+    ok(await marcada(r.pg) === 'badge-p0', 'no se marca tu turno');
+    // el Top 10 abierto para el reloj
+    await r.pg.click('#btn-show-ranking'); await r.pg.clock.runFor(8000);
+    ok(await reloj(r.pg) === '60', 'con el Top 10 abierto el reloj corre: ' + await reloj(r.pg));
+    await r.pg.click('#btn-close-ranking'); await r.pg.clock.runFor(2000);
+    ok(+(await reloj(r.pg)) < 60, 'al cerrar el Top 10 el reloj no sigue');
+    await r.pg.click('#btn-new-match'); const antes = await reloj(r.pg); await r.pg.clock.runFor(8000);
+    ok(await reloj(r.pg) === antes, 'con «reiniciar» abierto el reloj corre');
+    await r.cerrar();
+  }
+  {   // única ficha que casa y cierra por la única punta por la que cabe: se juega sola
+    const r = await abre(alDoble);
+    await r.pg.clock.runFor(3500);
+    ok(/CIERRE/.test(await historial(r.pg)), 'la única ficha, que cierra, no se juega sola');
+    await r.cerrar();
+    const s = await abre(cierre([T(3, 4), T(6, 6)], 0));   // si por una punta no cierra, la persona elige y tiene su minuto
+    await s.pg.clock.runFor(3500);
+    ok(!/jugó 3\|4/.test(await historial(s.pg)) && +(await reloj(s.pg)) > 50, 'con una punta que no cierra, no se le deja elegir con su minuto: ' + await reloj(s.pg));
+    await s.cerrar();
+  }
+  {   // se acaba el tiempo: juega lo que elegiría el bot (aquí el doble), no la primera que casa
+    const r = await abre(partida([T(0, 3), T(6, 6), T(1, 2)]));
+    await r.pg.clock.runFor(26000);
+    ok(/Prueba jugó 6\|6/.test(await historial(r.pg)), 'al acabarse el tiempo no juega lo que elegiría el bot: ' + (await historial(r.pg)).slice(-120));
+    await r.cerrar();
+  }
+  for (const [mano, turno, que] of [[[T(0, 3), T(6, 6)], undefined, 'primera'], [null, 1, 'siguiente']]) {   // recargar mientras baraja
+    const r = await abre(turno === undefined ? null : FIN);
+    if (turno === undefined) { await r.pg.fill('#player-alias', 'Prueba'); await r.pg.click('#btn-start-game'); } else await r.pg.click('#btn-next-hand');
+    await r.pg.clock.runFor(600);
+    const g = await guardado(r.pg);
+    ok(g && g.startingPlayer === g.currentTurn && (turno === undefined ? g.startingPlayer !== null : g.startingPlayer === 2), `recargar mientras baraja (${que} mano): sale ${g && g.startingPlayer}, juega ${g && g.currentTurn}`);
+    await r.cerrar();
+  }
+  {   // recargar en los segundos en que se ven las fichas, antes del resumen; la hoja de tantos, abajo del todo
+    const muchas = Array.from({ length: 30 }, (_, i) => ({ usGained: 5, usTotal: 5 * (i + 1), themGained: 0, themTotal: 0 }));
+    const r = await abre(partida([T(3, 3)], { scoreHistory: muchas, scores: { us: 150, them: 0 } }));
+    await r.pg.click('#hand-p0 .domino-tile');
+    await r.pg.clock.runFor(1000); await r.pg.reload(); await juegoListo(r.pg); await r.pg.clock.runFor(300);
+    ok(await r.pg.locator('#hand-summary-modal:not(.hidden)').count() === 1, 'al recargar antes del resumen se pierde la partida');
+    const abajo = () => r.pg.evaluate(() => { const c = document.querySelector('#hand-summary-modal .scoresheet-body'); return !!c && c.scrollHeight > c.clientHeight && c.scrollTop + c.clientHeight >= c.scrollHeight - 2; });
+    ok(await abajo(), 'la hoja de anotación recuperada no baja hasta el final');
+    await r.cerrar();
+    const s = await abre(partida([T(3, 3)], { scoreHistory: muchas, scores: { us: 150, them: 0 } }));
+    await s.pg.click('#hand-p0 .domino-tile'); await s.pg.clock.runFor(9000);
+    ok(await s.pg.evaluate(() => { const c = document.querySelector('#hand-summary-modal .scoresheet-body'); return !!c && c.scrollHeight > c.clientHeight && c.scrollTop + c.clientHeight >= c.scrollHeight - 2; }), 'la hoja de anotación no baja sola hasta el final');
+    await s.cerrar();
+  }
+  {   // recargar en el resumen final: sigue «Salir a la Ventana Principal»
+    const r = await abre({ ...FIN, scores: { us: 320, them: 0 } });
+    ok(await r.pg.locator('#btn-exit-to-menu').isVisible(), 'en el resumen final recuperado no está «Salir a la Ventana Principal»');
+    await r.cerrar();
+  }
+  for (const [que, memory] of [['sin memoria', null], ['memoria a medias', { voids: [[], [], [], []], playedCount: [0, 0, 0, 0, 0, 0, 0], doublesPlayed: [], moves: [null] }]]) {   // la memoria de los bots se rehace desde el tablero
+    const r = await abre(partida(MIA, { memory }));
+    const g = await guardado(r.pg);
+    ok(g && g.memory && g.memory.playedCount.join() === '0,0,0,1,0,0,1' && g.memory.voids.every((v) => v.length === 7), `${que}: la memoria recuperada es ${JSON.stringify(g && g.memory && g.memory.playedCount)}`);
+    await r.cerrar();
+  }
+  // con las dos puntas iguales, el lado no depende del ancho de la pantalla; y en el móvil de pie el tablero se sigue viendo entero
+  for (const [asiento, punta] of [[1, 'right'], [3, 'left']]) for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
+    const hands = [[T(0, 0)], [T(0, 1)], [T(0, 2)], [T(0, 3)]]; hands[asiento] = [T(6, 1), T(0, 5)];
+    const r = await abre(partida(MIA, { hands, board: [{ left: 6, right: 6, isDouble: true, isCenter: true }], leftEnd: 6, rightEnd: 6, startingPlayer: 0, currentTurn: asiento }), { viewport: { width: w, height: h } });
+    await r.pg.clock.runFor(12000);
+    const g = await guardado(r.pg), m = g && g.memory.moves[0];
+    ok(m && m.side === punta, `${w}x${h}: el asiento ${asiento} juega por ${m && m.side} y no por ${punta}`);
+    if (!g) { await r.cerrar(); continue; }
+    for (const x of await r.pg.evaluate(pantallaJuego)) if (/mesa se salen/.test(x)) ok(false, `${w}x${h}: ${x}`);
+    await r.cerrar();
+  }
+}
+// K: la salida no se mueve de su sitio en la pantalla en toda la mano: ni el tablero cambia de tamaño o de sitio con los turnos y los avisos, ni ella dentro de él
+async function juegoSalidaFija(b, fallos) {
+  for (const [w, h] of [[320, 568], [390, 844], [844, 390], [768, 1024], [1280, 800], [1920, 1080]]) {
+    const ctx = await b.newContext({ viewport: { width: w, height: h } }), pg = await ctx.newPage(), errores = [];
+    pg.on('pageerror', (e) => errores.push(e.message));
+    await pg.clock.install();
+    await pg.addInitScript(() => localStorage.setItem('domino_fed_muted_v1', 'true'));
+    await recordarPrueba(ctx); await pg.goto(`${base}/jugar.html?${D}`); await juegoListo(pg);
+    await pg.fill('#player-alias', 'Prueba'); await pg.click('#btn-start-game');
+    let tablero = null, salida = null, vistas = 0;
+    for (let i = 0; i < 120 && vistas < 60; i++) {
+      await pg.clock.runFor(900); await pg.waitForTimeout(60);   // un fotograma de verdad, para que el tablero se entere si su hueco cambia
+      const v = await pg.evaluate(() => {
+        const r = (e) => { const c = e.getBoundingClientRect(); return [c.left + c.width / 2, c.top + c.height / 2 + scrollY]; };
+        const caja = document.getElementById('carro-container'), c = caja.getBoundingClientRect(), fichas = [...caja.querySelectorAll('.carro-stage .domino-tile')];
+        fichas.forEach((e) => e.style.transition = 'none');
+        const mia = document.querySelector('#hand-p0 .domino-tile.playable'), lado = document.querySelector('#side-selector:not(.hidden) button');
+        if (lado) lado.click(); else if (mia) mia.click();
+        return { tablero: [c.left, c.top, c.width, c.height].map(Math.round).join(), salida: fichas.length ? r(fichas[0]) : null, fin: !!document.querySelector('.revealed-tile, #hand-summary-modal:not(.hidden)') };
+      });
+      if (v.fin) break;
+      if (!v.salida) continue;
+      vistas++;
+      if (!tablero) { tablero = v.tablero; salida = v.salida; }
+      if (v.tablero !== tablero) { fallos.push(`(K) ${w}x${h}: el tablero cambia durante la mano: ${tablero} → ${v.tablero}`); break; }
+      if (w > 600 && Math.abs(v.salida[0] - salida[0]) + Math.abs(v.salida[1] - salida[1]) > 1) { fallos.push(`(K) ${w}x${h}: la salida se mueve en la pantalla: ${salida.map(Math.round)} → ${v.salida.map(Math.round)}`); break; }
+    }
+    if (vistas < 4) fallos.push(`(K) ${w}x${h}: la mano no ha avanzado (${vistas})`);
+    for (const e of errores) fallos.push(`(K) ${w}x${h} · error: ${e}`);
+    await ctx.close();
+  }
+}
 // === fin del juego ===
 
 (async () => {
@@ -714,7 +856,7 @@ async function juegoEstropeado(b, fallos) {
       n += await juegoEnPantalla(b, 320, 568, fallos) + await juegoEnPantalla(b, 568, 320, fallos);
       console.log(reglasDeMesa(fallos).join('\n')); n++;
       for (const [a, l, minimo] of [[320, 568, 12], [390, 844, 24], [568, 320, 15], [768, 1024, 38], [1280, 800, 38]]) { await juegoMesaLlena(b, a, l, minimo, fallos); n++; }
-      for (const prueba of [juegoQuieto, juegoConTeclado, juegoConLector, juegoSinMovimiento, juegoEstropeado]) { await prueba(b, fallos).catch((e) => fallos.push(`juego · ${prueba.name}: ${e.message.split('\n')[0]}`)); n++; }
+      for (const prueba of [juegoQuieto, juegoConTeclado, juegoConLector, juegoSinMovimiento, juegoReglas, juegoSalidaFija, juegoEstropeado]) { await prueba(b, fallos).catch((e) => fallos.push(`juego · ${prueba.name}: ${e.message.split('\n')[0]}`)); n++; }
     }
 
     for (const [t, q] of [['sp-grande', D + '&'], ['nombres-largos', D + '&'], ['sp-ejemplo', D + '&'], ['parejas-ejemplo-2026-11-14', D + '&'], ['individual-ejemplo-2026-11-14', D + '&'], ['parejas-largos', D + '&'], ['parejas-sin-fecha', D + '&']]) {

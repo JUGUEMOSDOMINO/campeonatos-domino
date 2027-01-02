@@ -1,16 +1,18 @@
 // === COLOCACIÓN DE LAS FICHAS EN LA MESA ===
 // Solo cuentas, sin dibujar nada: se prueba sin navegador (pruebas/probar_dispositivos.cjs).
-// El carro es una serpiente de filas: el brazo derecho avanza y, si no le queda sitio, sube una fila; el izquierdo, al revés, baja.
+// La ficha de salida está en el centro del tablero desde que se pone hasta que acaba la mano; los brazos salen de ella y van doblando por donde quede sitio.
+// El carro es una serpiente de filas: el brazo derecho avanza y, si no le queda sitio, sube una fila; el izquierdo, al revés, baja; si por su lado no hay hueco, al otro.
 // La mesa en vertical es lo mismo girado un cuarto de vuelta. Cada ficha lleva «k», su puesto contando desde la salida (0): negativo a la izquierda.
 const ColocarMesa = (() => {
     const FICHA_MAX = 42;      // lado corto de la ficha, en px
     const FICHA_INICIO = 24;   // con qué tamaño se empieza, aunque más adelante no quepan todas y haya que encoger
     const EXTREMO_MIN = 22;    // los dos extremos donde se juega nunca bajan de aquí
     const MARGEN = 4;
-    const RESERVA = 9;         // al encoger se deja sitio para estas fichas más: así se encoge pocas veces
+    const RESERVA = 2;         // al encoger se deja sitio para estas fichas más: así se encoge pocas veces
     const HOLGURA = 0.94;      // del tamaño con el que caben las 28 se usa algo menos: así casi nunca hay que volver a doblar
-    const INTENTOS = 40;       // tope al buscar dónde doblar
-    const DESHACER = 2;        // cuántas fichas del final de un brazo se pueden recolocar antes que encogerlo todo
+    const INTENTOS = 1500;     // tope al buscar dónde doblar
+    const DESHACER = 28;       // cuántas fichas del final de un brazo se pueden recolocar antes que encogerlo todo
+    const TEMPRANO = [0, 0.3, 0.15, 0.4];   // si no caben, se prueba a doblar antes: cuando la punta ya está a esa parte del ancho desde el centro (0: en la pared)
 
     const union = (S) => Math.max(1, Math.round(S / 10) / 2);   // hueco entre dos fichas seguidas
     const aire = (S) => S * 0.34;                               // hueco mínimo entre dos que no lo son: mucho mayor, para que no parezcan unidas
@@ -46,8 +48,9 @@ const ColocarMesa = (() => {
     }
 
     // Busca sitio a las fichas de «cola» sin tocar las «fijas». Devuelve todas las cajas, o null si con este tamaño no caben.
-    // «seguir»: para cuántas fichas más tiene que quedarle salida a cada extremo.
-    function buscar(S, A, B, fijas, cola, seguir) {
+    // «seguir»: para cuántas fichas más tiene que quedarle salida a cada extremo. «libre»: la mesa puede correrse (pantallas pequeñas);
+    // solo cuenta entonces lo que ocupe de alto, no dónde esté. «temprano»: ver TEMPRANO.
+    function buscar(S, A, B, fijas, cola, seguir, libre = false, temprano = 0) {
         const d = aire(S), g = union(S) - 0.01, f = Math.max(1, EXTREMO_MIN / S);
         const puestas = fijas.map((c) => ({ ...c, extremo: null }));
         const ultimo = [Math.min(0, ...puestas.map((c) => c.k), ...cola.map((c) => c.k)), Math.max(0, ...puestas.map((c) => c.k), ...cola.map((c) => c.k))];
@@ -57,20 +60,25 @@ const ColocarMesa = (() => {
         const de = (k) => puestas.find((c) => c.k === k);
         const va = (c, brazo) => (c.k === 0 ? (brazo > 0 ? 'R' : 'L') : c.dir);
         function cabe(c, k, alto = B) {
-            if (c.x < 0 || c.x + c.w > A) return false;
+            if (c.x < 0 || c.x + c.w > A || (!libre && (c.y < -0.01 || c.y + c.h > B + 0.01))) return false;
             for (let i = puestas.length - 1; i >= 0; i--) {
                 const o = puestas[i], v = vista(o);
-                if (v.y + v.h - c.y > alto || c.y + c.h - v.y > alto) return false;
+                if (libre && (v.y + v.h - c.y > alto || c.y + c.h - v.y > alto)) return false;
                 if (o.k !== k && !separadas(c, v, o.k - k > 1 || k - o.k > 1 ? d : g)) return false;
             }
             return true;
         }
         function salidas(ult, brazo, doble) {
             const dir = va(ult, brazo);
-            if (!VERTICAL[dir]) return doble ? [dir] : [dir, brazo > 0 ? 'U' : 'D'];
+            if (!VERTICAL[dir]) {
+                if (doble) return [dir];
+                const giros = brazo > 0 ? ['U', 'D'] : ['D', 'U'];
+                return temprano && Math.abs(ult.x + ult.w / 2 - A / 2) > A * temprano ? [...giros, dir] : [dir, ...giros];
+            }
             let k = ult.k;
             while (VERTICAL[va(de(k), brazo)]) k -= brazo;
-            return [va(de(k), brazo) === 'R' ? 'L' : 'R', dir];
+            const vuelta = va(de(k), brazo) === 'R' ? 'L' : 'R';
+            return [vuelta, dir, vuelta === 'R' ? 'L' : 'R'];
         }
         // ¿Podrán ponerse detrás de «c» las «n» fichas siguientes, sean dobles o no?
         function sigue(c, brazo, n) {
@@ -87,7 +95,7 @@ const ColocarMesa = (() => {
         function rematar(c, brazo) {
             if (sola) return true;
             if (!sigue(c, brazo, seguir)) return false;
-            if (f === 1) return true;
+            if (Math.min(c.w, c.h) >= EXTREMO_MIN - 0.01) return true;   // ya se ve grande (la salida, siempre)
             for (const corre of [0.5, 0, 1]) {
                 const grande = agrandada(c, va(c, brazo), f, corre);
                 if (cabe(grande, c.k)) { c.extremo = grande; return true; }
@@ -114,12 +122,13 @@ const ColocarMesa = (() => {
         return probar(0) ? puestas : null;
     }
 
-    const A_LO_ANCHO = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0, 1];   // dónde puede ir la salida
+    const A_LO_ANCHO = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0, 1];   // dónde puede ir la salida si la mesa puede correrse
 
     // Todo desde cero con un tamaño. «fichas»: [{ k, doble }]; «reserva»: cuántas más tienen que caber detrás
-    function desdeCero(S, A, B, fichas, reserva) {
+    function desdeCero(S, A, B, fichas, reserva, libre) {
         const salida = fichas.find((t) => t.k === 0);
-        const w = salida.doble ? S : 2 * S, h = salida.doble ? 2 * S : S;
+        const g = libre ? 1 : Math.max(1, EXTREMO_MIN / S);   // en el centro, la salida se ve siempre al menos como un extremo: así no cambia de sitio al encoger
+        const w = g * (salida.doble ? S : 2 * S), h = g * (salida.doble ? 2 * S : S);
         const brazo = (s) => {
             const l = fichas.filter((t) => t.k * s > 0).sort((a, b) => Math.abs(a.k) - Math.abs(b.k));
             const n = l.length, mas = s > 0 ? Math.ceil(reserva / 2) : Math.floor(reserva / 2);
@@ -127,17 +136,22 @@ const ColocarMesa = (() => {
             return l;
         };
         const der = brazo(1), izq = brazo(-1);
-        for (const p of A_LO_ANCHO) {
-            const centro = { k: 0, doble: salida.doble, x: (A - w) * p, y: (B - h) / 2, w, h, dir: 'R' };
-            for (const cola of [[...der, ...izq], [...izq, ...der]]) {
-                let r = buscar(S, A, B, [centro], cola, 0);
-                if (!r) continue;
-                // centrado contando con las de reserva, para que luego no haya que mover lo puesto
-                const [y0, y1] = alturas(r);
-                r = bajar(r, (B - y0 - y1) / 2);
-                if (reserva) r = buscar(S, A, B, r.filter((c) => fichas.some((t) => t.k === c.k)), [], 0);
-                if (r) return r;
+        const colas = [[...der, ...izq], [...izq, ...der], [...der, ...izq].sort((a, b) => Math.abs(a.k) - Math.abs(b.k))];
+        for (const temprano of TEMPRANO) {
+            for (const p of libre ? A_LO_ANCHO : [0.5]) {
+                const centro = { k: 0, doble: salida.doble, x: (A - w) * p, y: (B - h) / 2, w, h, dir: 'R' };
+                for (const cola of colas) {
+                    let r = buscar(S, A, B, [centro], cola, 0, libre, temprano);
+                    if (!r) continue;
+                    if (libre) {   // centrado contando con las de reserva, para que luego no haya que mover lo puesto
+                        const [y0, y1] = alturas(r);
+                        r = bajar(r, (B - y0 - y1) / 2);
+                    }
+                    if (reserva) r = buscar(S, A, B, r.filter((c) => fichas.some((t) => t.k === c.k)), [], 0, libre, temprano);
+                    if (r) return r;
+                }
             }
+            if (libre) break;
         }
         return null;
     }
@@ -148,10 +162,10 @@ const ColocarMesa = (() => {
         return (fichas.length + reserva) * (2 * S + g) - (dobles + filas - 1) * S <= filas * (A + g);
     }
 
-    function mayor(desde, A, B, fichas, reserva) {
+    function mayor(desde, A, B, fichas, reserva, libre) {
         for (let S = desde; S >= 4; S -= 0.5) {
             if (!daDeSi(S, A, B, fichas, reserva)) continue;
-            const cajas = desdeCero(S, A, B, fichas, reserva);
+            const cajas = desdeCero(S, A, B, fichas, reserva, libre);
             if (cajas) return { S, cajas };
         }
         return null;
@@ -168,14 +182,18 @@ const ColocarMesa = (() => {
         return medidas.get(clave);
     }
 
+    // En las dos pantallas pequeñas, ancho mínimo de la ficha: si con la salida en el centro quedara por debajo, se corre la mesa
+    const minimo = (ancho, alto) => (ancho * alto < 70000 ? (ancho < alto ? 12 : 15) : 0);
+
     // tablero: las fichas de izquierda a derecha ({ isDouble, isCenter }); ancho y alto del hueco, en px; «vertical»: la salida se pone de pie y los brazos
     // van arriba y abajo; «antes»: lo que se devolvió en la jugada anterior (o null), para mover lo menos posible lo que ya está puesto.
-    // Devuelve «fichas», en el orden del tablero: { x, y, w, h } en px dentro del hueco, «dir» (hacia dónde avanza) y si es un extremo; S es el lado corto.
+    // Devuelve «fichas», en el orden del tablero: { x, y, w, h } en px dentro del hueco, «dir» (hacia dónde avanza) y si es un extremo; S es el lado corto;
+    // «libre», si la mesa se ha corrido y la salida ya no está en el centro.
     function colocar(tablero, ancho, alto, vertical = false, antes = null) {
         const salida = Math.max(0, tablero.findIndex((t) => t.isCenter));
         const fichas = tablero.map((t, i) => ({ k: i - salida, doble: !!t.isDouble }));
         const A = Math.max(60, (vertical ? alto : ancho) - 2 * MARGEN), B = Math.max(60, (vertical ? ancho : alto) - 2 * MARGEN);
-        const { S, cajas } = (antes && seguirDe(antes, fichas, A, B, vertical)) || deNuevo(fichas, A, B, antes && parecido(antes, A, B, vertical) ? antes.S : null);
+        const { S, cajas, libre } = (antes && seguirDe(antes, fichas, A, B, vertical)) || deNuevo(fichas, A, B, antes && parecido(antes, A, B, vertical) ? antes.S : null, minimo(ancho, alto));
 
         const GIRO = { R: 'D', D: 'L', L: 'U', U: 'R' };
         const puntas = [fichas[0].k, fichas.at(-1).k];
@@ -184,7 +202,7 @@ const ColocarMesa = (() => {
             const q = vertical ? { x: B - y - h, y: x, w: h, h: w, dir: GIRO[c.dir] } : { x, y, w, h, dir: c.dir };
             return { ...q, x: q.x + MARGEN, y: q.y + MARGEN, extremo: puntas.includes(c.k) };
         });
-        return { S, fichas: enPantalla, cajas, A, B, vertical };
+        return { S, fichas: enPantalla, cajas, A, B, vertical, libre };
     }
 
     const parecido = (antes, A, B, vertical) => antes.vertical === vertical && Math.abs(antes.A - A) < A * 0.15 && Math.abs(antes.B - B) < B * 0.3;
@@ -193,23 +211,27 @@ const ColocarMesa = (() => {
     function seguirDe(antes, fichas, A, B, vertical) {
         const puesta = (t) => antes.cajas.find((c) => c.k === t.k && c.doble === t.doble);
         const nuevas = fichas.filter((t) => !puesta(t));
-        const [y0, y1] = alturas(antes.cajas);
         if (!parecido(antes, A, B, vertical) || nuevas.length > 1 || fichas.length !== antes.cajas.length + nuevas.length) return null;
-        if (y1 - y0 > B || antes.cajas.some((c) => vista(c).x < 0 || vista(c).x + vista(c).w > A)) return null;
-        if (!nuevas.length) return { S: antes.S, cajas: deslizar(antes.cajas, antes.S, A, B) };
+        const libre = antes.libre, dx = libre ? 0 : (A - antes.A) / 2, dy = libre ? 0 : (B - antes.B) / 2;   // si el hueco cambia algo, la salida sigue en su centro
+        const correr = (c) => c && { ...c, x: c.x + dx, y: c.y + dy };
+        const cajas = dx || dy ? antes.cajas.map((c) => ({ ...correr(c), extremo: correr(c.extremo) })) : antes.cajas;
+        const [y0, y1] = alturas(cajas);
+        if (y1 - y0 > B || cajas.some((c) => vista(c).x < 0 || vista(c).x + vista(c).w > A) || (!libre && (y0 < -0.01 || y1 > B + 0.01))) return null;
+        const queda = (r) => ({ S: antes.S, cajas: libre ? deslizar(r, antes.S, A, B) : r, libre });
+        if (!nuevas.length) return queda(cajas);
         const brazo = Math.sign(nuevas[0].k), largo = Math.abs(nuevas[0].k) - 1;
         for (let m = 0; m <= Math.min(largo, DESHACER); m++) {
-            const fijas = antes.cajas.filter((c) => c.k * brazo <= largo - m);
+            const fijas = cajas.filter((c) => c.k * brazo <= largo - m);
             const cola = fichas.filter((t) => t.k * brazo > largo - m).sort((a, b) => Math.abs(a.k) - Math.abs(b.k));
             for (const seguir of m ? [1, 0] : [3, 2, 1, 0]) {
-                const r = buscar(antes.S, A, B, fijas, cola, seguir);
-                if (r) return { S: antes.S, cajas: deslizar(r, antes.S, A, B) };
+                const r = buscar(antes.S, A, B, fijas, cola, seguir, libre);
+                if (r) return queda(r);
             }
         }
         return null;
     }
 
-    // Si algo se sale por arriba o por abajo, se desliza todo a la vez: al centro o, si lo libre solo da para una fila, hacia el brazo que va a doblar antes
+    // Solo con la mesa corrida: si algo se sale por arriba o por abajo, se desliza todo a la vez: al centro o, si lo libre solo da para una fila, hacia el brazo que va a doblar antes
     function deslizar(cajas, S, A, B) {
         const [y0, y1] = alturas(cajas), libre = B - (y1 - y0), fila = 2 * S + aire(S);
         if (y0 >= -0.01 && y1 <= B + 0.01) return cajas;
@@ -220,17 +242,26 @@ const ColocarMesa = (() => {
         return bajar(cajas, (libre >= fila && libre < 2 * fila ? (queda(1) < queda(-1) ? libre : 0) : libre / 2) - y0);
     }
 
-    // Todo otra vez. «S»: el tamaño que llevaba la mesa, si ya había una; no se agranda a mitad de una mano
-    function deNuevo(fichas, A, B, S) {
-        const desde = S || inicial(A, B), cajas = !S && desdeCero(desde, A, B, fichas, 0);
-        const r = (cajas && { S: desde, cajas }) || mayor(desde, A, B, fichas, Math.min(28 - fichas.length, RESERVA)) || mayor(desde, A, B, fichas, 0) || enFila(fichas, A, B);
-        return { S: r.S, cajas: deslizar(r.cajas, r.S, A, B) };
+    // Todo otra vez. «S»: el tamaño que llevaba la mesa, si ya había una; no se agranda a mitad de una mano. «piso»: ver minimo()
+    function deNuevo(fichas, A, B, S, piso) {
+        const desde = S || inicial(A, B), mas = Math.min(28 - fichas.length, RESERVA);
+        const probar = (libre) => {
+            const cajas = !S && desdeCero(desde, A, B, fichas, 0, libre);
+            const r = (cajas && { S: desde, cajas }) || mayor(desde, A, B, fichas, mas, libre) || mayor(desde, A, B, fichas, 0, libre);
+            return r && { ...r, libre };
+        };
+        let r = probar(false);
+        if (!r || r.S < piso) {
+            const corrida = probar(true);
+            if (corrida && (!r || corrida.S > r.S)) r = { ...corrida, cajas: deslizar(corrida.cajas, corrida.S, A, B) };
+        }
+        return r || enFila(fichas, A, B);
     }
 
-    // Último recurso, para un guardado raro: todas en una fila, lo grandes que quepan
+    // Último recurso, para un guardado raro: todas en una fila, lo grandes que quepan, con la salida en el centro
     function enFila(fichas, A, B) {
-        const S = Math.min(B / 2, A / (2.5 * fichas.length));
-        return { S, cajas: fichas.map((t, i) => ({ k: t.k, doble: t.doble, x: i * 2.5 * S, y: (B - S * (t.doble ? 2 : 1)) / 2, w: t.doble ? S : 2 * S, h: t.doble ? 2 * S : S, dir: t.k < 0 ? 'L' : 'R' })) };
+        const S = Math.min(B / 2, A / (5 * fichas.length));
+        return { S, libre: false, cajas: fichas.map((t) => { const w = t.doble ? S : 2 * S, h = t.doble ? 2 * S : S; return { k: t.k, doble: t.doble, x: A / 2 - S + t.k * 2.5 * S + (2 * S - w) / 2, y: (B - h) / 2, w, h, dir: t.k < 0 ? 'L' : 'R' }; }) };
     }
     return { colocar };
 })();
@@ -261,7 +292,8 @@ else document.addEventListener('extra-listo', (ev) => {
 
         function saveMatchState() {
         try {
-            const summaryVisible = dom.handSummaryModal && !dom.handSummaryModal.classList.contains('hidden');
+            // En los segundos en que se ven las fichas, antes del resumen, la mano ya está acabada: se guarda como si el resumen estuviera a la vista
+            const summaryVisible = !!state.resumenPendiente || (dom.handSummaryModal && !dom.handSummaryModal.classList.contains('hidden'));
             if (!state.gameActive && !summaryVisible) return;
             const snapshot = {
                 targetScore: TARGET_SCORE,
@@ -731,21 +763,11 @@ else document.addEventListener('extra-listo', (ev) => {
         // Regla FED: Cuando ambos extremos del carro son del mismo palo
         if (state.leftEnd === state.rightEnd) {
             if (tile.a === state.rightEnd || tile.b === state.rightEnd) {
-                const isMobile = window.innerWidth <= 900;
-                const isVerticalStart = isMobile && (state.startingPlayer === 0 || state.startingPlayer === 2);
-
-                // EXCEPCIÓN: Cuando solo está el carro de salida alineado en el centro,
-                // el jugador alineado juega por el extremo más cercano a su asiento
+                // EXCEPCIÓN: con solo la salida puesta, los de los lados juegan por el extremo de su lado (izquierda 3, derecha 1).
+                // El lado no depende del tamaño ni de la forma de la pantalla.
                 if (state.board.length === 1) {
-                    if (!isVerticalStart) {
-                        // Carro horizontal: Jesús (3, Izq) juega hacia 'left'; Eduardo (1, Der) hacia 'right'
-                        if (playerIdx === 3) return Array.of('left');
-                        if (playerIdx === 1) return Array.of('right');
-                    } else {
-                        // Carro vertical (móvil): Gaby (2, Arriba) hacia 'left' (arriba); Tú (0, Abajo) hacia 'right' (abajo)
-                        if (playerIdx === 2) return Array.of('left');
-                        if (playerIdx === 0) return Array.of('right');
-                    }
+                    if (playerIdx === 3) return Array.of('left');
+                    if (playerIdx === 1) return Array.of('right');
                 }
 
                 // REGLA GENERAL: Siempre por la derecha del jugador
@@ -1169,22 +1191,23 @@ else document.addEventListener('extra-listo', (ev) => {
         highlightActivePlayer(-1);
         setLog('Barajando fichas...', true);
 
+        // Quién sale se decide y se guarda antes de barajar: recargar a mitad de la animación no cambia quién sale ni se salta el sorteo
+        const drawResult = state.isFirstHand ? drawStartingPlayerFED() : null;
+        state.startingPlayer = drawResult ? drawResult.winner : (state.startingPlayer + 1) % 4;
+        state.currentTurn = state.startingPlayer;
+        saveMatchState();
+
         const shuffleDurationMs = 2500;
         animateTableShuffle(shuffleDurationMs, () => {
             if (!state.gameActive) return;
 
             let startDelayMs = 0;
-            if (state.isFirstHand) {
-                const drawResult = drawStartingPlayerFED();
-                state.startingPlayer = drawResult.winner;
-                state.currentTurn = drawResult.winner;
+            if (drawResult) {
                 setLog(drawResult.logMsg, true);
                 const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
                 sound.announce(`Bienvenido a la mesa de Juguemos Dominó, ${state.userName}. Tras el sorteo, ${starterLabel}.`, 50);
                 startDelayMs = 350;
             } else {
-                state.startingPlayer = (state.startingPlayer + 1) % 4;
-                state.currentTurn = state.startingPlayer;
                 setLog(`Nueva mano: sale ${getPlayerLabel(state.currentTurn)}.`, true);
                 const starterLabel = state.currentTurn === 0 ? `sales tú, ${state.userName}` : `sale ${getPlayerLabel(state.currentTurn)}`;
                 sound.announce(`Nueva mano, ${starterLabel}.`, 50);
@@ -1265,8 +1288,12 @@ else document.addEventListener('extra-listo', (ev) => {
             if (canPlayTile(t)) playableIndices.push(idx);
         });
 
-        const possibleClose = hasClosingMove(p);
+        // Solo la persona tiene su minuto para contar un cierre, sin avisarle; con el turno en otro asiento, el reloj no cambia
+        const possibleClose = p === 0 && hasClosingMove(p);
         startTurnTimer(possibleClose ? 60 : TURN_TIME_LIMIT);
+        const unica = playableIndices.length === 1 ? state.hands.at(p).at(playableIndices.at(0)) : null;
+        const lados = unica ? getValidSides(unica) : [];
+        const cierraSiempre = possibleClose && !!unica && lados.every((lado) => isClosingPlay(unica, lado));
 
         if (p === 0) {
             if (playableIndices.length === 0) {
@@ -1280,12 +1307,12 @@ else document.addEventListener('extra-listo', (ev) => {
                         passTurn(0, false);
                     }
                 }, 2800);
-            } else if (playableIndices.length === 1 && !possibleClose) {
+            } else if (unica && (!possibleClose || cierraSiempre)) {
                 const onlyIdx = playableIndices.at(0);
-                const onlyTile = state.hands.at(0).at(onlyIdx);
-                const validSides = getValidSides(onlyTile);
+                const onlyTile = unica;
+                const validSides = lados;
 
-                if (validSides.length === 1) {
+                if (validSides.length === 1 || cierraSiempre) {
                     dom.btnPass.classList.add('hidden');
                     showThought(0, '', 0);
                     setLog(`Única jugada posible (${onlyTile.a}|${onlyTile.b})...`);
@@ -1302,13 +1329,8 @@ else document.addEventListener('extra-listo', (ev) => {
                 }
             } else {
                 dom.btnPass.classList.add('hidden');
-                if (possibleClose) {
-                    showThought(0, '⚠️ Posible cierre (60s)', 0);
-                    setLog('⚠️ Jugada de posible cierre: dispones de 60s para contar tantos.');
-                } else {
-                    showThought(0, 'Tu turno', 0);
-                    setLog('Tu turno: selecciona una ficha iluminada.');
-                }
+                showThought(0, 'Tu turno', 0);
+                setLog('Tu turno: selecciona una ficha iluminada.');
                 sound.yourTurn();
             }
         } else {
@@ -1329,6 +1351,7 @@ else document.addEventListener('extra-listo', (ev) => {
                 clearInterval(state.timerInterval);
                 return;
             }
+            if (state.paradaDesde) return;   // con el Top 10 o «reiniciar» abiertos, el reloj no corre
             state.timeLeft--;
 
             if (!inExtraTime && state.timeLeft <= 0) {
@@ -1360,6 +1383,8 @@ else document.addEventListener('extra-listo', (ev) => {
     function clearTimers() {
         clearInterval(state.timerInterval);
         clearTimeout(state.botTimeout);
+        clearTimeout(state.summaryTimeout);
+        state.resumenPendiente = false;
         dom.timerBox.classList.remove('warning');
     }
 // === FIN BLOQUE 3A ===
@@ -1367,19 +1392,17 @@ else document.addEventListener('extra-listo', (ev) => {
     function handleTimeoutAutoPlay() {
         if (!state.gameActive) return;
         const p = state.currentTurn;
-        const playableIndices = new Array();
-        state.hands.at(p).forEach((t, idx) => {
-            if (canPlayTile(t)) playableIndices.push(idx);
-        });
-
-        if (playableIndices.length === 0) {
+        const validMoves = jugadasDe(p);
+        if (validMoves.length === 0) {
             passTurn(p, true);
-        } else {
-            const chosenIdx = playableIndices.at(0);
-            const tile = state.hands.at(p).at(chosenIdx);
-            const sides = getValidSides(tile);
-            playTile(p, chosenIdx, sides.at(0));
+        } else {   // juega la ficha que elegiría un bot, no la primera que casa
+            const { jugada } = bots.decidir(state, p, validMoves);
+            playTile(p, jugada.idx, jugada.side);
         }
+    }
+
+    function jugadasDe(p) {
+        return state.hands.at(p).flatMap((tile, idx) => (canPlayTile(tile) ? getValidSides(tile, p).map((side) => ({ idx, tile, side })) : []));
     }
 
           // === INICIO SELECTOR DE EXTREMO (IZQ / DER EN VERTICAL Y HORIZONTAL) ===
@@ -1419,17 +1442,7 @@ else document.addEventListener('extra-listo', (ev) => {
        function planAndExecuteBotTurn(botIdx) {
         if (!state.gameActive || state.currentTurn !== botIdx) return;
 
-        const hand = state.hands.at(botIdx);
-        const validMoves = new Array();
-
-        hand.forEach((tile, idx) => {
-            if (canPlayTile(tile)) {
-                const sides = getValidSides(tile);
-                sides.forEach(side => {
-                    validMoves.push({ idx, tile, side });
-                });
-            }
-        });
+        const validMoves = jugadasDe(botIdx);
 
         // 1. Sin fichas que casen: pasa a 2,6s (2600 ms)
         if (validMoves.length === 0) {
@@ -1708,9 +1721,19 @@ else document.addEventListener('extra-listo', (ev) => {
         state.revealHands = true;
         renderHands();
 
-        setTimeout(() => {
+        state.resumenPendiente = true;
+        saveMatchState();
+        state.summaryTimeout = setTimeout(() => {
+            state.resumenPendiente = false;
             dom.handSummaryModal.classList.remove('hidden');
+            bajarHoja();
         }, 8500);
+    }
+
+    // La hoja de anotación se abre por el final, donde está la última mano
+    function bajarHoja() {
+        const hoja = dom.summaryDetail.querySelector('.scoresheet-body');
+        if (hoja) hoja.scrollTop = hoja.scrollHeight;
     }
 // === FIN BLOQUE 4A ===
 
@@ -1967,6 +1990,13 @@ else document.addEventListener('extra-listo', (ev) => {
         VENTANAS.forEach((v) => { v.inert = v !== arriba; });
         const anterior = ventanaArriba;
         ventanaArriba = arriba;
+        // Con el Top 10 o «reiniciar» abiertos el reloj de la persona se para, y ese rato no cuenta como pausa suya
+        const parada = arriba === dom.rankingModal || arriba === dom.confirmRestartModal;
+        if (parada && !state.paradaDesde) state.paradaDesde = Date.now();
+        else if (!parada && state.paradaDesde) {
+            if (state.currentTurn === 0) state.turnStartTime += Date.now() - Math.max(state.paradaDesde, state.turnStartTime);
+            state.paradaDesde = 0;
+        }
         const vuelta = anterior && anterior !== arriba && anterior.classList.contains('hidden') ? quienAbrio.get(anterior) : undefined;
         VENTANAS.forEach((v) => { if (v.classList.contains('hidden')) quienAbrio.delete(v); });
         if (arriba === anterior) return;
@@ -2009,9 +2039,13 @@ else document.addEventListener('extra-listo', (ev) => {
             lista(s.playerNames, (n) => typeof n === 'string') && s.playerNames.length === 4;
     }
 
-    function memoriaValida(m) {
-        const de = (l, n) => Array.isArray(l) && l.length === n;
-        return !!m && de(m.voids, 4) && m.voids.every((v) => de(v, 7)) && de(m.playedCount, 7) && de(m.doublesPlayed, 7) && Array.isArray(m.moves);
+    // La memoria de los bots guardada vale si tiene su forma entera y cuadra con las fichas de la mesa; si no, se rehace desde la mesa
+    function memoriaValida(m, mesa) {
+        const de = (l, n, vale) => Array.isArray(l) && l.length === n && l.every(vale);
+        const si = (v) => typeof v === 'boolean', asiento = (v) => v === null || (Number.isInteger(v) && v >= 0 && v <= 3);
+        return !!m && de(m.voids, 4, (v) => de(v, 7, si)) && de(m.playedCount, 7, Number.isInteger) && de(m.doublesPlayed, 7, si) && asiento(m.leftOwner) && asiento(m.rightOwner) &&
+            Array.isArray(m.moves) && m.moves.every((j) => !!j && asiento(j.player) && !!j.tile) &&
+            m.playedCount.join() === window.DominoMotor.memoria(mesa).playedCount.join();
     }
 
     (function restoreSavedMatch() {
@@ -2046,9 +2080,9 @@ else document.addEventListener('extra-listo', (ev) => {
 
             state.scores = s.scores || { us: 0, them: 0 };
             state.scoreHistory = Array.isArray(s.scoreHistory) ? s.scoreHistory : new Array();
-            state.memory = memoriaValida(s.memory) ? s.memory : window.DominoMotor.memoria(state.board);
             state.hands = s.hands;
             state.board = s.board || [];
+            state.memory = memoriaValida(s.memory, state.board) ? s.memory : window.DominoMotor.memoria(state.board);
             state.leftEnd = s.leftEnd;
             state.rightEnd = s.rightEnd;
             state.currentTurn = s.currentTurn || 0;
@@ -2075,6 +2109,8 @@ else document.addEventListener('extra-listo', (ev) => {
                 if (dom.summaryScores) dom.summaryScores.textContent = s.summaryScoresText || '';
                 if (dom.btnNextHand) rotular(dom.btnNextHand, String(s.nextBtnText || '▶ Jugar Siguiente Mano'));
                 if (dom.handSummaryModal) dom.handSummaryModal.classList.remove('hidden');
+                if (state.scores.us >= TARGET_SCORE || state.scores.them >= TARGET_SCORE) dom.btnExitToMenu.classList.remove('hidden');
+                bajarHoja();
             } else {
                 setLog('Partida recuperada.');
                 beginTurn();
