@@ -83,11 +83,14 @@
   
   /* ---------- clasificación a partir de los encuentros ---------- */
   // Rellena la clasificación de cada partida (acumulada). Gana quien hace más tantos; un descanso cuenta como ganada y no inventa tantos; una mesa sin resultado no cuenta.
+  // Con grupo B (t.corte = primera ronda del B; parejas[].enB): antes del corte hay una sola clasificación; desde él, el A sigue con todo lo acumulado y el B empieza de cero.
   function clasificar(t) {
-    const idx = new Map(t.parejas.map((p, i) => [p.num, i])), S = new Map();
-    let previa = new Map();
+    const idx = new Map(t.parejas.map((p, i) => [p.num, i])), S = new Map(), SB = new Map();
+    let previa = new Map(), previaB = new Map();
     for (const p of t.partidas.slice().sort((a, b) => a.k - b.k)) {
-      const ya = (n) => { if (!S.has(n)) S.set(n, { num: n, g: 0, p: 0, pf: 0, pc: 0, dif: 0, ale: Number(t.parejas[idx.get(n)].sorteo) || 0 }); return S.get(n); };
+      const conB = t.corte != null && p.k >= t.corte, esB = (n) => conB && !!t.parejas[idx.get(n)].enB;
+      const fila = (m, n) => { if (!m.has(n)) m.set(n, { num: n, g: 0, p: 0, pf: 0, pc: 0, dif: 0, ale: Number(t.parejas[idx.get(n)].sorteo) || 0 }); return m.get(n); };
+      const ya = (n) => fila(esB(n) ? SB : S, n);
       for (const e of p.encuentros) {
         const a = ya(e.izq), b = e.dcha == null ? null : ya(e.dcha);
         if (e.estado === 'descanso') { a.g += 1; a.pf += e.t_izq || 0; a.dif += e.t_izq || 0; continue; }
@@ -95,12 +98,34 @@
         a.pf += e.t_izq; a.pc += e.t_dcha; a.dif += e.t_izq - e.t_dcha; b.pf += e.t_dcha; b.pc += e.t_izq; b.dif += e.t_dcha - e.t_izq;
         if (e.t_izq > e.t_dcha) { a.g++; b.p++; } else if (e.t_dcha > e.t_izq) { b.g++; a.p++; }
       }
-      for (const s of S.values()) s.prev = previa.get(s.num);
-      const orden = [...S.values()].sort(ordenar);
-      p.clasificacion = orden.map((s, i) => ({ pareja: idx.get(s.num), grupo: 'A', puesto: i + 1, pg: s.g, pp: s.p, dif: s.dif, pf: s.pf, pc: s.pc, descansos: Math.max(0, p.k - s.g - s.p) }));
-      previa = new Map(orden.map((s, i) => [s.num, i + 1]));
+      for (const n of S.keys()) if (esB(n)) fila(SB, n);      // una del B que no sale desde el corte no desaparece
+      const tabla = (filas, antes, grupo, jugadas) => {
+        for (const s of filas) s.prev = antes.get(s.num);
+        return filas.sort(ordenar).map((s, i) => ({ pareja: idx.get(s.num), grupo, puesto: i + 1, pg: s.g, pp: s.p, dif: s.dif, pf: s.pf, pc: s.pc, descansos: Math.max(0, jugadas - s.g - s.p) }));
+      };
+      const a = tabla([...S.values()].filter((s) => !esB(s.num)), previa, 'A', p.k), b = conB ? tabla([...SB.values()], previaB, 'B', p.k - t.corte + 1) : [];
+      p.clasificacion = [...a, ...b];
+      const puestos = (f) => new Map(f.map((c) => [t.parejas[c.pareja].num, c.puesto]));
+      previa = puestos(a); previaB = puestos(b);
     }
     return t;
+  }
+
+  /* ¿Parece que hubo un grupo B y no se ha dicho? Desde una ronda (con otra al menos detrás) las parejas quedan en dos mitades de 4 o más que no vuelven a cruzarse, y las de una
+     llegaban con las mismas ganadas que las de la otra o más. Devuelve esa ronda, o null. Pide la clasificación ya calculada. */
+  function pareceB(t) {
+    const ps = t.partidas.slice().sort((a, b) => a.k - b.k);
+    for (let i = 1; i < ps.length - 1; i++) {
+      const de = new Map(), raiz = (n) => { if (!de.has(n)) de.set(n, n); return de.get(n) === n ? n : raiz(de.get(n)); };
+      for (const p of ps.slice(i)) for (const e of p.encuentros) { const a = raiz(e.izq); if (e.dcha != null) de.set(raiz(e.dcha), a); }
+      const mitades = new Map();
+      for (const n of de.keys()) { const r = raiz(n); mitades.set(r, [...(mitades.get(r) || []), n]); }
+      if (mitades.size !== 2 || [...mitades.values()].some((m) => m.length < 4)) continue;
+      const ganadas = new Map(ps[i - 1].clasificacion.map((c) => [t.parejas[c.pareja].num, c.pg]));
+      const [a, b] = [...mitades.values()].map((m) => m.map((n) => ganadas.get(n) || 0));
+      if (Math.min(...a) >= Math.max(...b) || Math.min(...b) >= Math.max(...a)) return ps[i].k;
+    }
+    return null;
   }
 
   const lista = (a) => (a.length <= 6 ? a.join(', ') : a.slice(0, 6).join(', ') + '…');
@@ -112,13 +137,21 @@
     if (!con.length || !ult) return av;
     if (con.length < t.parejas.length) { av.push({ cod: 'T25', msg: `El «Puesto final» está en ${con.length} de ${t.parejas.length} parejas: se ignora y se usa la clasificación calculada.` }); return av; }
     const filas = ult.clasificacion, num = (c) => t.parejas[c.pareja].num, pf = (c) => t.parejas[c.pareja].puestoFinal;
-    const calculado = filas.map((c) => num(c)), ps = filas.map(pf).slice().sort((a, b) => a - b);
-    const perm = ps.every((v, i) => v === i + 1);
-    const orden = filas.map((c, i) => ({ c, i })).sort((a, b) => pf(a.c) - pf(b.c) || a.i - b.i).map((x) => x.c);
-    if (!perm) av.push({ cod: 'T24', msg: `El «Puesto final» tiene puestos repetidos o con huecos (${lista([...new Set(ps)].map(String))}): se ordena por ese puesto y, a igualdad, por la clasificación calculada.` });
-    const distintas = orden.map((c, i) => [num(c), calculado[i]]).filter(([a, b]) => a !== b).map(([a]) => a);
-    if (distintas.length) { const afectadas = [...new Set(orden.map((c, i) => (num(c) !== calculado[i] ? [num(c), calculado[i]] : []).flat()).flat())].sort((a, b) => a - b); av.push({ cod: 'T23', msg: `El «Puesto final» del archivo no coincide con la clasificación calculada en ${afectadas.length > 1 ? 'las parejas' : 'la pareja'} ${y(afectadas)}. Se publica el puesto del archivo.` }); }
-    ult.clasificacion = orden.map((c, i) => ({ ...c, puesto: i + 1 }));
+    const grupos = GRUPOS.filter((g) => filas.some((c) => c.grupo === g)), de = (g) => filas.filter((c) => c.grupo === g);
+    // con grupo B vale corrido (el B detrás del A) o empezando en 1 en cada grupo
+    const corrido = grupos.length > 1 && Math.min(...de('B').map(pf)) > Math.max(...de('A').map(pf));
+    const nuevas = [];
+    for (const g of grupos) {
+      const fs = de(g), resta = corrido && g === 'B' ? de('A').length : 0, en = grupos.length > 1 ? ` del grupo ${g}` : '';
+      const calculado = fs.map((c) => num(c)), ps = fs.map(pf).sort((a, b) => a - b);
+      const perm = ps.every((v, i) => v - resta === i + 1);
+      const orden = fs.map((c, i) => ({ c, i })).sort((a, b) => pf(a.c) - pf(b.c) || a.i - b.i).map((x) => x.c);
+      if (!perm) av.push({ cod: 'T24', msg: `El «Puesto final»${en} tiene puestos repetidos o con huecos (${lista([...new Set(ps)].map(String))}): se ordena por ese puesto y, a igualdad, por la clasificación calculada.` });
+      const distintas = orden.map((c, i) => [num(c), calculado[i]]).filter(([a, b]) => a !== b).map(([a]) => a);
+      if (distintas.length) { const afectadas = [...new Set(orden.map((c, i) => (num(c) !== calculado[i] ? [num(c), calculado[i]] : []).flat()).flat())].sort((a, b) => a - b); av.push({ cod: 'T23', msg: `El «Puesto final»${en} del archivo no coincide con la clasificación calculada en ${afectadas.length > 1 ? 'las parejas' : 'la pareja'} ${y(afectadas)}. Se publica el puesto del archivo.` }); }
+      nuevas.push(...orden.map((c, i) => ({ ...c, puesto: i + 1 })));
+    }
+    ult.clasificacion = nuevas;
     return av;
   }
 
@@ -131,9 +164,11 @@
     const falta = []; for (let k = 1; k < ks[ks.length - 1]; k++) if (!ks.includes(k)) falta.push(k);
     if (falta.length) bloquea('T03', `Falta la ronda ${falta[0]}${falta.length > 1 ? ` (y ${lista(falta.slice(1))})` : ''}: sin ella la clasificación de las siguientes no es la de verdad.`);
     let sinResultado = 0, empates = [];
+    const enB = new Set(t.parejas.filter((p) => p.enB).map((p) => p.num));
     for (const p of ps) {
       const veces = new Map();
       for (const e of p.encuentros) {
+        if (t.corte != null && p.k >= t.corte && e.dcha != null && enB.has(e.izq) !== enB.has(e.dcha)) bloqueos.push({ cod: 'T35', desde: p.k, msg: `En la ronda ${p.k}, mesa ${e.mesa}, juegan una pareja del grupo A y otra del B (la ${e.izq} y la ${e.dcha}). Desde la ronda ${t.corte} cada pareja juega solo con las de su grupo: mira la columna Grupo y la primera ronda del B.` });
         for (const q of [e.izq, e.dcha]) if (q != null) { const m = veces.get(q) || []; m.push(e.mesa); veces.set(q, m); }
         if (e.estado === 'pendiente') sinResultado++;
         if (e.estado === 'jugada' && e.t_izq === e.t_dcha) empates.push(`ronda ${p.k}, mesa ${e.mesa}`);
@@ -141,6 +176,8 @@
       for (const [q, m] of veces) if (m.length > 1) bloqueos.push({ cod: 'T02', desde: p.k, msg: `La pareja ${q} sale ${m.length === 2 ? 'dos veces' : m.length + ' veces'} en la ronda ${p.k}${m.every((x) => x != null) ? ` (mesas ${y(m)})` : ''}. Cada pareja juega una vez por ronda.` });
     }
     if (empates.length) aviso('T22', `Los tantos son iguales en ${lista(empates)}: no hay ganadora, y ninguna pareja suma la ganada.`);
+    const r = t.buscarB ? pareceB(t) : null;
+    if (r) aviso('T39', `Parece que hubo grupo B: desde la ronda ${r} las parejas quedan en dos grupos que no se cruzan. Si lo hubo, dilo (en «¿Hubo grupo B?» o en la columna Grupo de la plantilla); si no, sigue.`);
     // nombres y licencias
     const sinNombre = t.parejas.filter((p) => p.sinNombre).map((p) => p.num).sort((a, b) => a - b);
     if (sinNombre.length) faltan.push({ gravedad: 'info', texto: `los nombres de ${sinNombre.length === n ? `las ${n} parejas` : sinNombre.length === 1 ? 'la pareja ' + sinNombre[0] : `${sinNombre.length} parejas`} (saldr${sinNombre.length === 1 ? 'á' : 'án'} como «Pareja N»)` });
@@ -151,7 +188,7 @@
     if (unaVacia.length) faltan.push({ gravedad: 'avisa', cod: 'T20', texto: `${unaVacia.length === 1 ? 'La pareja ' + unaVacia[0] + ' no tiene' : 'Las parejas ' + y(unaVacia) + ' no tienen'} la licencia de un jugador: ${unaVacia.length === 1 ? 'sale' : 'salen'} como no federado` });
     if (sinResultado) faltan.push({ gravedad: 'info', texto: `${sinResultado === 1 ? 'una mesa' : sinResultado + ' mesas'} sin resultado en la última ronda (la clasificación se publica «en juego»)` });
     const nombres = n - sinNombre.length, ult = ks[ks.length - 1], mesas = ps.some((p) => p.encuentros.length);
-    const hay = [`${n} parejas`, ks.length ? `${ks.length} ${ks.length === 1 ? 'ronda' : 'rondas'}${mesas ? ' con mesas y tantos' : ''}` : 'ninguna ronda', ks.length ? 'la clasificación tras cada ronda' : null, nombres ? `nombres de ${nombres === n ? 'todas las parejas' : nombres + ' parejas'}` : null, hayLic ? 'licencias' : null].filter(Boolean);
+    const hay = [`${n} parejas`, ks.length ? `${ks.length} ${ks.length === 1 ? 'ronda' : 'rondas'}${mesas ? ' con mesas y tantos' : ''}` : 'ninguna ronda', ks.length ? 'la clasificación tras cada ronda' : null, nombres ? `nombres de ${nombres === n ? 'todas las parejas' : nombres + ' parejas'}` : null, hayLic ? 'licencias' : null, t.corte != null && enB.size ? `grupo B desde la ronda ${t.corte}` : null].filter(Boolean);
     const final = t.final === false || sinResultado > 0 ? 'en juego' : 'final';
     const publica = bloqueos.length ? 'No se puede publicar mientras haya algo que bloquea.' : !ks.length ? 'No hay resultados que publicar.'
       : `Se publicará ${sinNombre.length ? `INCOMPLETO: ${sinNombre.length === 1 ? 'una pareja saldrá' : `${sinNombre.length} parejas saldrán`} como «Pareja N», sin códigos de persona ni bloque para el ranking` : 'completo'}, con la ronda ${ult} como clasificación ${final === 'final' ? 'final (si el torneo sigue, márcalo «en juego»)' : 'en juego, sin ganador y sin bloque del ranking'}.`;

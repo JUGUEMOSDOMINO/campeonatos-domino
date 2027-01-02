@@ -119,6 +119,87 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-01-01T00:0
     assert.deepStrictEqual(errores, []); await ctx.close();
   }
 
+  /* ============ 5 y 6. Grupo B: la plantilla nueva y la antigua contestando a la pregunta publican lo mismo ============ */
+  const sinFecha = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'publicado' ? undefined : v)));
+  const archivos = (api) => sinFecha(['actual', ...[1, 2, 3, 4, 5, 6, 7].map((k) => `jornada_0${k}`)].map((n) => api.json('borr', `datos/${ID}/${n}.json`)));
+  const cortes = async (pg, donde) => { for (const w of [320, 1000]) { await pg.setViewportSize({ width: w, height: 900 }); assert.strictEqual(await sinDesborde(pg), true, `${donde}: a ${w} px no se corta nada`); } };
+  const publicarBorrador = async (pg) => { await pg.click('#libro-seguir'); await pg.waitForSelector('#detalle-access'); await pg.check('input[name=destino][value=borr]'); };
+  let deLaNueva;
+  {
+    const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
+    await subir(pg, excel(T.plantillaB(), 'grupo-b'));
+    assert.strictEqual(await pg.locator('#libro-grupob').count(), 0, 'la plantilla nueva no pregunta');
+    assert((await pg.textContent('#libro-lista')).includes('Todo en orden'));
+    assert.deepStrictEqual([await pg.locator('#libro-grupo-A li').count(), await pg.locator('#libro-grupo-B li').count()], [7, 5]);
+    assert((await pg.textContent('#libro-grupo-B li >> nth=0')).startsWith('Nº 12 · '));
+    await cortes(pg, 'tarjeta del libro');
+    await publicarBorrador(pg);
+    assert.strictEqual(await pg.locator('#revision .clasi-previa').count(), 2, 'se enseñan A y B antes de publicar');
+    await cortes(pg, 'revisión');
+    await pg.click('#publicar'); await pg.waitForSelector('#registro:has-text("borrador")');
+    deLaNueva = archivos(api);
+    const j = deLaNueva[0];
+    assert.deepStrictEqual([j.torneo.hay_b, j.torneo.jornada_b, j.torneo.n_b, j.clasificacion.filter((c) => c.grupo === 'B').map((c) => [c.puesto, c.id])], [true, 5, 5, [[1, 12], [2, 11], [3, 7], [4, 2], [5, 9]]]);
+    assert.deepStrictEqual(api.enClaro, []);
+    bien('grupo B: la plantilla nueva enseña las dos listas y publica A y B');
+    // la web, con el borrador: dos grupos como los campeonatos propios
+    for (const w of [320, 1200]) {
+      await pg.setViewportSize({ width: w, height: 800 });
+      await pg.goto(`${base}/torneo.html?t=${ID}&borrador=1&ver=clasificacion`); await pg.waitForSelector('table.clasi');
+      assert.strictEqual(await pg.locator('.grupos button').count(), 2);
+      assert.strictEqual(await pg.locator('table.clasi tbody tr').count(), 7);
+      await pg.click('.grupos button:has-text("Grupo B")');
+      await pg.waitForFunction(() => document.querySelectorAll('table.clasi tbody tr').length === 5);
+      assert.deepStrictEqual(await pg.$$eval('table.clasi tbody tr td:first-child', (l) => l.map((x) => x.textContent)), ['1', '2', '3', '4', '5']);
+      assert.strictEqual(await sinDesborde(pg), true, `clasificación a ${w} px`);
+      if (process.env.CAPTURAS) await pg.screenshot({ path: path.join(process.env.CAPTURAS, `web-grupo-b-${w}.png`), fullPage: true });
+      await pg.goto(`${base}/torneo.html?t=${ID}&borrador=1&ver=mesas`); await pg.waitForSelector('ul.mesas');
+      assert.deepStrictEqual(await pg.$$eval('h2.grupo-tit', (l) => l.map((x) => x.textContent)), ['Grupo A', 'Grupo B']);
+      assert.strictEqual(await sinDesborde(pg), true, `mesas a ${w} px`);
+    }
+    bien('grupo B: la web enseña la clasificación y las mesas de cada grupo, a 320 px y en ordenador');
+    assert.deepStrictEqual(errores, []); await ctx.close();
+  }
+  {
+    const { ctx, pg, api, errores } = await escenario({ semilla: sembrarWeb });
+    await subir(pg, excel(T.plantillaB({ antigua: true }), 'grupo-b-antigua'));
+    assert.strictEqual(await pg.isChecked('#libro-b-no'), true, '«No» viene marcado');
+    assert.strictEqual(await pg.isVisible('#libro-b-ronda'), false);
+    assert((await pg.textContent('#libro-lista')).includes('Parece que hubo grupo B'));
+    await pg.check('#libro-b-si');
+    assert.strictEqual(await pg.locator('#libro-b-na').count(), 0, 'sin «Puesto final» se piden los números');
+    assert.strictEqual(await pg.locator('#libro-seguir').isDisabled(), true);
+    await pg.fill('#libro-b-ronda', '5'); await pg.fill('#libro-b-nums', '2, 7, 9, 11, 12');
+    await pg.waitForFunction(() => !document.querySelector('#libro-seguir').disabled);
+    assert.deepStrictEqual([await pg.locator('#libro-grupo-A li').count(), await pg.locator('#libro-grupo-B li').count()], [7, 5]);
+    if (process.env.CAPTURAS) { await pg.setViewportSize({ width: 320, height: 900 }); await pg.screenshot({ path: path.join(process.env.CAPTURAS, 'panel-antigua-320.png'), fullPage: true }); }
+    await cortes(pg, 'pregunta del grupo B');
+    await publicarBorrador(pg); await pg.click('#publicar'); await pg.waitForSelector('#registro:has-text("borrador")');
+    assert.deepStrictEqual(archivos(api), deLaNueva);
+    bien('grupo B: con la plantilla antigua y contestando a la pregunta se publica exactamente lo mismo');
+    // volver a subirlo contestando «No», con el grupo B ya guardado: se avisa antes de sustituirlo
+    await subir(pg, excel(T.plantillaB({ antigua: true }), 'grupo-b-otra-vez'));
+    assert.strictEqual(await pg.isChecked('#libro-b-no'), true);
+    await publicarBorrador(pg);
+    await pg.waitForSelector('#revision li:has-text("tiene grupo B y esto no")');
+    bien('grupo B: al volver a subirlo sin grupo B, avisa de que lo publicado lo tiene');
+    assert.deepStrictEqual(errores, []); await ctx.close();
+  }
+
+  /* ============ 7. «Puesto final» entero y corrido: se pide cuántas parejas hay en el A ============ */
+  {
+    const { ctx, pg, errores } = await escenario({ semilla: sembrarWeb });
+    await subir(pg, excel(T.plantillaB({ antigua: true, puestos: T.puestosB('corrido') }), 'grupo-b-final'));
+    await pg.check('#libro-b-si');
+    assert.strictEqual(await pg.locator('#libro-b-nums').count(), 0);
+    await pg.fill('#libro-b-ronda', '5'); await pg.fill('#libro-b-na', '7');
+    await pg.waitForSelector('#libro-grupo-B');
+    assert.deepStrictEqual(await pg.$$eval('#libro-grupo-B li', (l) => l.map((x) => Number(/Nº (\d+)/.exec(x.textContent)[1]))), [12, 11, 7, 2, 9]);
+    assert.strictEqual(await pg.locator('#libro-seguir').isDisabled(), false);
+    bien('grupo B: con el «Puesto final» corrido basta decir cuántas parejas hay en el A');
+    assert.deepStrictEqual(errores, []); await ctx.close();
+  }
+
   for (const c of abiertos) await c.close().catch(() => {});
   await b.close();
   fs.rmSync(tmp, { recursive: true, force: true });

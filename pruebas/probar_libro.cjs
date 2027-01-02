@@ -209,5 +209,144 @@ ok('un libro de una sola tabla se sigue leyendo igual que antes (DT.reconocer)',
   assert.ok(DT.reconocer(T.libro(T.CAB_PP, T.filasPP()), XLSX));
 });
 
+console.log('Plantilla con grupo B (7 rondas, corte en la 5)');
+// Cuentas hechas aparte (otro programa, no el de la web): [puesto, pareja, ganadas, tantos a favor, tantos en contra, diferencia]
+const ESPERADO_A = [[1, 10, 7, 1857, 1106, 751], [2, 3, 5, 2002, 1626, 376], [3, 6, 5, 2019, 1767, 252], [4, 4, 5, 1648, 1589, 59], [5, 5, 4, 1406, 1347, 59], [6, 8, 3, 1539, 1694, -155], [7, 1, 2, 1623, 1957, -334]];
+const ESPERADO_B = [[1, 12, 3, 938, 481, 457], [2, 11, 2, 478, 409, 69], [3, 7, 2, 258, 308, -50], [4, 2, 1, 615, 801, -186], [5, 9, 1, 583, 873, -290]];
+const jsonDe = (d, k) => R.construir((k ? d.partidas.find((p) => p.k === k) : ultima(d)).rs, PUBLICADO);
+const filas = (j, g) => j.clasificacion.filter((c) => c.grupo === g).map((c) => [c.puesto, c.id, c.gan, c.tf, c.tc, c.dt]);
+const numsDe = (j, g) => j.participantes.filter((p) => p.grupo === g).map((p) => p.id);
+const todos = (d) => d.partidas.map((p) => R.construir(p.rs, PUBLICADO));
+const leerB = (o, opc) => leer(T.plantillaB(o), opc);
+const validar = (d) => d.partidas.flatMap((p) => R.validar(p.rs, {}).map((x) => x.cod + ':' + x.gravedad));
+
+ok('plantilla nueva: el B empieza de cero en la ronda 5 y el A sigue con todo', () => {
+  const d = leerB(), j = jsonDe(d);
+  assert.deepStrictEqual(cods(d), []);
+  assert.deepStrictEqual(filas(j, 'A'), ESPERADO_A);
+  assert.deepStrictEqual(filas(j, 'B'), ESPERADO_B);
+  assert.deepStrictEqual([j.torneo.hay_b, j.torneo.jornada_b, j.torneo.n_b, numsDe(j, 'B')], [true, 5, 5, [2, 7, 9, 11, 12]]);
+  assert.deepStrictEqual(validar(d), []);
+  assert.strictEqual(puede(d), true);
+});
+ok('antes del corte hay una sola clasificación; desde él, cada ronda tiene la de cada grupo', () => {
+  const js = todos(leerB());
+  assert.deepStrictEqual(js.map((j) => [j.jornada.numero, filas(j, 'A').length, filas(j, 'B').length, j.torneo.hay_b]), [[1, 12, 0, false], [2, 12, 0, false], [3, 12, 0, false], [4, 12, 0, false], [5, 7, 5, true], [6, 7, 5, true], [7, 7, 5, true]]);
+  assert.deepStrictEqual(filas(js[4], 'B').map((f) => f[2]).reduce((a, b) => a + b, 0), 3, 'en la ronda 5 el B solo cuenta esa ronda: dos mesas y un descanso');
+  assert.deepStrictEqual(js[6].emparejamientos.map((e) => e.grupo), ['A', 'A', 'A', 'A', 'B', 'B', 'B']);
+  assert.deepStrictEqual(js[3].emparejamientos.map((e) => e.grupo), ['A', 'A', 'A', 'A', 'A', 'A']);
+});
+ok('el bloque del ranking lleva el B con sus puestos desde 1 (el ranking le suma los del A, como con los propios)', () => {
+  const b = R.bloque(ultima(leerB()).rs).filas.filter((f) => f[0] === 'B');
+  assert.deepStrictEqual(b.map((f) => f[1]), [1, 2, 3, 4, 5]);
+});
+for (const modo of ['corrido', 'porgrupo']) {
+  ok(`«Puesto final» ${modo === 'corrido' ? 'corrido (el B detrás del A)' : 'empezando en 1 en cada grupo'}: coincide y no avisa`, () => {
+    const d = leerB({ puestos: T.puestosB(modo) });
+    assert.deepStrictEqual(cods(d), []);
+    assert.deepStrictEqual([filas(jsonDe(d), 'A'), filas(jsonDe(d), 'B')], [ESPERADO_A, ESPERADO_B]);
+  });
+}
+ok('«Puesto final» distinto en el B: avisa y manda el del organizador', () => {
+  const p = T.puestosB('corrido'); [p[12], p[11]] = [p[11], p[12]];
+  const d = leerB({ puestos: p });
+  assert.deepStrictEqual(cods(d), ['T23:avisa']);
+  assert.match(d.lista.avisos[0].msg, /grupo B.*11 y 12/);
+  assert.deepStrictEqual(filas(jsonDe(d), 'B').map((f) => f[1]), [11, 12, 7, 2, 9]);
+  assert.deepStrictEqual(filas(jsonDe(d), 'A'), ESPERADO_A);
+});
+ok('a medias antes del corte: una sola clasificación; después del corte, dos', () => {
+  const d = leerB({ rondas: 4 });
+  assert.deepStrictEqual([filas(jsonDe(d), 'B').length, filas(jsonDe(d), 'A').length, puede(d)], [0, 12, true]);
+  const e = leerB({ rondas: 6 });
+  assert.deepStrictEqual([filas(jsonDe(e), 'B').length, filas(jsonDe(e), 'A').length, puede(e), ultima(e).rs.final], [5, 7, true, false]);
+});
+
+console.log('Plantilla antigua (sin columna Grupo): responde la mesa');
+const si = (r) => ({ grupoB: { hubo: true, ronda: '5', ...r } });
+ok('se distingue de la nueva y dice si el «Puesto final» está entero y corrido', () => {
+  const a = analizar(T.plantillaB({ antigua: true }));
+  assert.deepStrictEqual([a.plantilla, a.sinGrupo, a.corrido], [true, true, false]);
+  assert.strictEqual(analizar(T.plantillaB({ antigua: true, puestos: T.puestosB('corrido') })).corrido, true);
+  assert.strictEqual(analizar(T.plantillaB({ antigua: true, puestos: T.puestosB('porgrupo') })).corrido, false);
+  assert.strictEqual(analizar(T.plantillaB()).sinGrupo, false);
+});
+ok('con «No», como hasta ahora: todo grupo A, y avisa de que parece haber grupo B', () => {
+  const d = leerB({ antigua: true });
+  assert.deepStrictEqual(filas(jsonDe(d), 'B'), []);
+  assert.strictEqual(filas(jsonDe(d), 'A').length, 12);
+  assert.deepStrictEqual(cods(d), ['T39:avisa']);
+  assert.match(d.lista.avisos[0].msg, /grupo B.*ronda 5/);
+  assert.strictEqual(puede(d), true);
+});
+ok('un torneo sin grupo B no avisa de nada', () => assert.deepStrictEqual(cods(leer(T.plantilla())), []));
+ok('con «Sí» y los números del B, publica exactamente lo mismo que la plantilla nueva', () => {
+  assert.deepStrictEqual(todos(leerB({ antigua: true }, si({ nums: '2, 7 9;11, 12' }))), todos(leerB()));
+});
+ok('con «Sí», «Puesto final» corrido y cuántas hay en el A, también', () => {
+  const puestos = T.puestosB('corrido');
+  assert.deepStrictEqual(todos(leerB({ antigua: true, puestos }, si({ nA: '7' }))), todos(leerB({ puestos })));
+});
+ok('sin terminar de contestar, o con números que no existen, no se publica', () => {
+  for (const r of [{}, { ronda: '' }, { nums: '2, 77' }, { nums: '' }]) {
+    const d = leerB({ antigua: true }, si(r));
+    assert.ok(cods(d).includes('T38:bloquea'), JSON.stringify(r));
+    assert.strictEqual(puede(d), false);
+  }
+  assert.ok(cods(leerB({ antigua: true, puestos: T.puestosB('corrido') }, si({ nA: '12' }))).includes('T38:bloquea'));
+});
+
+console.log('Avisos del grupo B');
+const msg = (d, cod) => [...d.lista.bloqueos, ...d.lista.avisos].filter((x) => x.cod === cod).map((x) => x.msg).join(' ');
+const conGrupo = (f) => (n) => f(n) ?? (T.PAREJAS_B.includes(n) ? 'B' : 'A');
+ok('pareja sin grupo cuando otras son del B: bloquea; si no hay ningún B, solo avisa', () => {
+  const d = leerB({ grupo: conGrupo((n) => (n === 3 ? '' : undefined)) });
+  assert.ok(cods(d).includes('T32:bloquea') && !puede(d));
+  assert.match(msg(d, 'T32'), /pareja 3/);
+  const e = leerB({ grupo: (n) => (n === 3 ? '' : 'A'), ronda: '' });
+  assert.ok(cods(e).includes('T32:avisa') && puede(e));
+});
+ok('un grupo que no es A ni B bloquea; «b» y «Grupo B» valen', () => {
+  const d = leerB({ grupo: conGrupo((n) => (n === 3 ? 'C' : undefined)) });
+  assert.ok(cods(d).includes('T31:bloquea'));
+  assert.match(msg(d, 'T31'), /pareja 3.*«C»/);
+  assert.deepStrictEqual(filas(jsonDe(leerB({ grupo: (n) => (T.PAREJAS_B.includes(n) ? (n % 2 ? 'b' : 'Grupo B') : 'a') })), 'B'), ESPERADO_B);
+});
+ok('hay grupo B y falta la ronda, o al revés: bloquea', () => {
+  const d = leerB({ ronda: '' });
+  assert.ok(cods(d).includes('T33:bloquea') && !puede(d));
+  const e = leerB({ grupo: () => '' });
+  assert.ok(cods(e).includes('T34:bloquea') && !puede(e));
+  const f = leerB({ grupo: () => '', rondas: 4 });
+  assert.ok(puede(f), 'a medias antes del corte, sin grupos todavía: se puede');
+});
+ok('una ronda del B imposible bloquea', () => {
+  for (const ronda of [1, 'cinco', 9]) assert.ok(cods(leerB({ ronda })).includes('T37:bloquea'), String(ronda));
+});
+ok('una mesa con una pareja del A y otra del B desde el corte bloquea y dice dónde', () => {
+  const mesas = T.RONDAS_B.map((r) => r.map((m) => m.slice()));
+  mesas[5][0] = [3, 2, 303, 199]; mesas[5][5] = [8, 11, 315, 178];
+  const d = leerB({ mesas });
+  assert.ok(cods(d).includes('T35:bloquea') && !puede(d));
+  assert.match(msg(d, 'T35'), /ronda 6, mesa 1/);
+});
+ok('las cabeceras de la licencia pueden decir «(4 últimas cifras)» entre paréntesis', () => {
+  const libro = T.plantillaB();
+  libro.Sheets.PAREJAS.B1.v = 'Licencia jugador 1 (4 últimas cifras)'; libro.Sheets.PAREJAS.D1.v = 'Licencia jugador 2 (4 últimas cifras)';
+  assert.strictEqual(analizar(libro).plantilla, true);
+  assert.deepStrictEqual(filas(jsonDe(leer(libro)), 'B'), ESPERADO_B);
+});
+ok('una columna que la plantilla no conoce se dice', () => {
+  const d = leerB({ columnas: { parejas: ['Teléfono de contacto'], resultados: ['Árbitro'] } });
+  assert.deepStrictEqual(cods(d), ['T36:avisa', 'T36:avisa']);
+  assert.match(msg(d, 'T36'), /PAREJAS.*«Teléfono de contacto».*RESULTADOS.*«Árbitro»/);
+  assert.ok(puede(d));
+});
+ok('la licencia con el cero delante o sin él es la misma; con «46/» también; otra provincia, no federado', () => {
+  const lic = (n, j) => (n === 1 ? ['0921', 921][j] : n === 2 ? ['46/0922', '02/1234'][j] : n === 3 ? ['NO', ''][j] : T.LIC(n, j));
+  const p = leerB({ lic }).modelo.parejas;
+  assert.deepStrictEqual([1, 2, 3].map((n) => { const x = p.find((q) => q.num === n); return [x.lic1, x.lic2]; }), [[921, 921], [922, 'NO'], ['NO', 'NO']]);
+});
+
 console.log(`\n${hechos} bien, ${fallos} mal`);
 process.exit(fallos ? 1 : 0);

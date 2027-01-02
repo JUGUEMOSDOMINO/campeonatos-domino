@@ -137,7 +137,7 @@
     asig = asig || {};
     const col = (r) => (typeof asig[r] === 'number' && asig[r] >= 0 ? asig[r] : -1), v = (f, r) => (col(r) < 0 ? '' : f.celdas[col(r)]);
     const forma = opc.forma || (asig.rival >= 0 || asig.tantosRival >= 0 ? 'mesa' : 'pareja-partida');
-    const problemas = [], mal = [], t = { datos: {}, parejas: [], partidas: [], sust: [], lectura: {}, resto: {}, problemas };
+    const problemas = [...(opc.problemas || []).map((p) => ({ desde: 1, ...p }))], mal = [], t = { datos: {}, parejas: [], partidas: [], sust: [], lectura: {}, resto: {}, problemas };
     const bloquea = (cod, msg, desde) => problemas.push({ cod, gravedad: 'bloquea', msg, desde: desde || 1 }), avisa = (cod, msg, desde) => problemas.push({ cod, gravedad: 'avisa', msg, desde: desde || 1 });
     const num = (f, r) => { const x = v(f, r); if (vacia(x)) return null; const n = entero(x); if (isNaN(n)) mal.push(`fila ${f.n}: ${ROTULO[r]} no es un número`); return isNaN(n) ? undefined : n; };
     const faltan = (OBLIGATORIOS[forma] || []).filter((r) => col(r) < 0);
@@ -224,6 +224,14 @@
     }
     t.partidas.sort((a, b) => a.k - b.k);
 
+    // grupo B (opc.grupos = { corte, enB: números de pareja }): desde el corte, sus mesas son del grupo B y van detrás de las del A
+    const enB = new Set(opc.grupos ? opc.grupos.enB : []);
+    if (opc.grupos) {
+      t.corte = opc.grupos.corte;
+      for (const p of t.partidas) if (p.k >= t.corte) { for (const e of p.encuentros) if (enB.has(e.izq)) e.grupo = 'B'; p.encuentros.sort((a, b) => (a.grupo === 'B') - (b.grupo === 'B')); }
+    }
+    t.buscarB = !!opc.buscarB;
+
     // parejas: nombres y licencias (de la fila de la pareja)
     const nums = [...porPareja.keys()].sort((a, b) => a - b);
     const conNombre = nums.map((q) => porPareja.get(q)).filter((p) => p.n1 && p.n2), textos = conNombre.flatMap((p) => [p.n1, p.n2]);
@@ -246,7 +254,7 @@
       const lic = (i) => (nombres && typeof ls[i] === 'number' ? ls[i] : 'NO');
       if (nombres && (typeof ls[0] === 'number' || typeof ls[1] === 'number')) hayLic = true;
       t.parejas.push({ _donde: `fila ${p.fila}`, _ref: p.fila, _hoja: p.hoja || tabla.hoja, num: q, pareja: nombres ? nombres.join(' - ') : `Pareja ${q}`, nombres, ...(nombres && r.jug ? { jug: r.jug } : {}), ...(nombres ? {} : { sinNombre: true }), zona: null,
-        lic1: lic(0), lic2: lic(1), licOrig: nombres ? [vacia(p.l1) ? '' : typeof ls[0] === 'number' ? '' : limpia(p.l1), vacia(p.l2) ? '' : typeof ls[1] === 'number' ? '' : limpia(p.l2)] : ['', ''], ret: null, caso: null,
+        ...(enB.has(q) ? { enB: true } : {}), lic1: lic(0), lic2: lic(1), licOrig: nombres ? [vacia(p.l1) ? '' : typeof ls[0] === 'number' ? '' : limpia(p.l1), vacia(p.l2) ? '' : typeof ls[1] === 'number' ? '' : limpia(p.l2)] : ['', ''], ret: null, caso: null,
         ...(vacia(p.sorteo) ? {} : { sorteo: Number(String(p.sorteo).replace(',', '.')) }), ...(vacia(p.pf) || isNaN(entero(p.pf)) ? {} : { puestoFinal: entero(p.pf) }) });
     }
     if (malLic.length) bloquea('T09', `Hay licencias que no se pueden leer (tiene que ser un número de 1 a 999999 o la forma 46/9999): ${lista(malLic)}.`);
@@ -266,7 +274,7 @@
     t.datos = { nombre, fecha, lugar: limpia(ed.lugar) || null, organizador: limpia(ed.organizador) || null };
     if (opc.rondas) t.nRondas = opc.rondas;
     t.lectura = { origen: 'access', estructura: [], celdasError: [], largas: [], lineasMalas: malNombre.map((m) => ({ pag: null, n: Number((/^fila (\d+)/.exec(m) || [])[1]), t: '', motivo: m.replace(/^fila \d+: /, '') })), rellenos: 0, partidasDeducidas: false };
-    t.resto = { deDetalle: true, licAncha: true };
+    t.resto = { deDetalle: true, licAncha: true, ...(enB.size ? { jornadaB: t.corte } : {}) };
     t.conLic = hayLic;
     t.incompleto = t.parejas.some((p) => p.sinNombre);
 
