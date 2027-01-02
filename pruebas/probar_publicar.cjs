@@ -253,10 +253,10 @@ const hora = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madri
     assert.deepStrictEqual(clases, [['categoria', 'cat-nombre', 'cat-n'], ['categoria', 'cat-nombre', 'cat-n']]);
     // los apartados a la vista van seguidos, sin archivo elegido y con él (4.1 y 4.2 continúan el 4)
     const numeros = () => pg.$$eval('section.paso:not([hidden]) h2', (l) => l.map((x) => x.textContent.split(' ')[0].replace(/\.$/, '')));
-    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '5', '6', '7']);
+    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '5', '6', '7', '8']);
     await pg.setInputFiles('#archivo', xlsx('individual-ejemplo-2026-11-14')); await pg.waitForSelector('.tabla-caja');
-    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '4.1', '4.2', '5', '6', '7']);
-    bien('los apartados van seguidos del 1 al 7; al elegir un archivo salen 4.1 y 4.2 justo debajo del 4');
+    assert.deepStrictEqual(await numeros(), ['1', '2', '3', '4', '4.1', '4.2', '5', '6', '7', '8']);
+    bien('los apartados van seguidos del 1 al 8; al elegir un archivo salen 4.1 y 4.2 justo debajo del 4');
     await pg.waitForSelector('#archivos-lista details.categoria > summary');
     const forma = (sel) => pg.$eval(sel, (e) => { const c = getComputedStyle(e), n = e.querySelector('.cat-n'), cn = getComputedStyle(n); return [c.borderTopWidth, c.borderRadius, c.backgroundColor, c.color, cn.borderLeftWidth, cn.fontSize, cn.borderLeftStyle, getComputedStyle(e.querySelector('.cat-nombre')).fontWeight].join(' '); });
     for (const abierta of [false, true]) {
@@ -2137,6 +2137,9 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
       assert.deepStrictEqual(Object.values(e2.api.graphql[0].variables).sort(), ['entregables/del_arbitro/ranking-fvd/Ranking_FVD_2026-27.xlsx', 'entregables/del_arbitro/torneos/Verano.xlsx', 'entregables/ranking/Ranking_FVD_2026-27.xlsx', 'entregables/ranking/leer_torneo.html']);
       assert(!/entregables\//.test(e2.api.graphql[0].query), 'las rutas van como variables, no pegadas en la consulta');
       const peticiones = e2.api.reqs.filter((r) => /programas-domino|graphql/.test(r.ruta)).map((r) => r.metodo + ' ' + r.ruta.replace(/[0-9a-f]{40}/, '<sha>'));
+      // el apartado 8 «Ranking», que la prueba también abre, mira aparte si hay datos del ranking
+      const DE_RANKING = ['GET /repos/JUGUEMOSDOMINO/programas-domino', 'GET /repos/JUGUEMOSDOMINO/programas-domino/contents/entregables/del_arbitro/ranking-fvd'];
+      for (const q of DE_RANKING) { const i = peticiones.lastIndexOf(q); assert(i >= 0, q); peticiones.splice(i, 1); }
       assert.deepStrictEqual(peticiones, ['GET /repos/JUGUEMOSDOMINO/programas-domino', 'GET /repos/JUGUEMOSDOMINO/programas-domino/git/trees/main', 'GET /repos/JUGUEMOSDOMINO/programas-domino/contents/entregables/DESCARGAS.md', 'POST /graphql']);
       bien('archivos: una sola consulta GraphQL para todas las fechas (4 peticiones al abrir la lista, sin una por archivo), con el token del panel');
       assert.deepStrictEqual(await e2.pg.evaluate(() => window.__csp), []); assert.deepStrictEqual(e2.errores, []);
@@ -2149,7 +2152,7 @@ exec(open(r'${path.join(__dirname, 'hacer_xlsx.py')}',encoding='utf-8').read())`
         const f3 = await e3.pg.$$eval('#archivos-lista li.archivo', (l) => l.map((x) => [x.querySelector('.archivo-nombre').textContent, x.querySelector('.archivo-fecha').textContent]));
         assert.strictEqual(f3.length, 4);
         assert(f3.every((x) => x[1] === 'Fecha no disponible'), JSON.stringify(f3));
-        assert.deepStrictEqual(await e3.pg.$$eval('#archivos-lista li.archivo button', (l) => l.length), 4);
+        assert.deepStrictEqual(await e3.pg.$$eval('#archivos-lista li.archivo button:not(.eliminar)', (l) => l.length), 4);   // un «Descargar» por archivo
         assert.strictEqual(await e3.pg.textContent('#archivos-estado'), '');
         assert.deepStrictEqual(e3.errores, []);
         await e3.ctx.close();

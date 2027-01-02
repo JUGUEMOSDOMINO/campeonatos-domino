@@ -84,6 +84,8 @@ async function simular() {
       }
       return res(404, {});
     }
+    const ma = /^\/repos\/JUGUEMOSDOMINO\/programas-domino\/git\/trees\/main$/.exec(u.pathname);
+    if (ma && metodo === 'GET') return res(200, { truncated: !!s.truncado, tree: [...s.repos[PROG].keys()].map((path) => ({ path, type: 'blob' })) });
     if (!m || !s.repos[m[1]]) return res(404, {});
     const ref = u.searchParams.get('ref');
     const repo = m[1] === WEB && metodo === 'GET' && historia.has(ref) ? historia.get(ref).archivos : s.repos[m[1]], r = decodeURIComponent(m[2]);

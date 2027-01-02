@@ -111,13 +111,22 @@ ok('un sustituto que no está en la lista queda pendiente', () => {
   assert.deepStrictEqual([b.filas.length, b.pendientes.map((p) => [p.clave, p.quien])], [0, [['s:0', 'sustituto']]]);
   assert.strictEqual(R.filasDeJson(json, R.jugadoresDe(base()), { 's:0': 'NO' }).filas[1][7], 'NO');
 });
+ok('un torneo apartado que se vuelve a sumar deja de estar apartado: no puede contar dos veces', () => {
+  const C = require('../assets/ranking-cambios.js');
+  const dentro = pasar(base(), publicado(20), {}, {}).datos;
+  dentro.torneos[0].fecha_licencias = '2026-11-01';
+  const aparte = C.apartar(dentro, 1, '2027-01-01');
+  const otra = pasar(aparte, publicado(20), {}, {}).datos;
+  assert.deepStrictEqual([otra.torneos.length, otra.apartados, otra.torneos[0].fecha_licencias], [1, undefined, '2026-11-01']);
+  assert.strictEqual(aparte.apartados.length, 1, 'no cambia lo que recibe');
+});
 ok('un campeonato individual: una licencia por fila', () => {
   const b = R.filasDeJson(publicado(20, { tipo: 'individual' }), R.jugadoresDe(base()));
   assert.deepStrictEqual(b.filas[1], ['A', 2, 90002, completo(1), null, null, null, null, null, null, null, null]);
   assert(!b.avisos.some((a) => /sin licencia/.test(a)));
 });
-ok('qué se propone: parejas y Súper Prestigio puntúan, individual se pregunta, «Open» es de Federación', () => {
-  assert.deepStrictEqual([R.porDefecto(publicado(2)).puntua, R.porDefecto(publicado(2, { tipo: 'sp' })).puntua, R.porDefecto(publicado(2, { tipo: 'individual' })).puntua], [true, true, null]);
+ok('qué se propone: parejas y Súper Prestigio puntúan, individual no, «Open» es de Federación', () => {
+  assert.deepStrictEqual([R.porDefecto(publicado(2)).puntua, R.porDefecto(publicado(2, { tipo: 'sp' })).puntua, R.porDefecto(publicado(2, { tipo: 'individual' })).puntua], [true, true, false]);
   assert.deepStrictEqual([R.porDefecto(publicado(2)).tipo, R.porDefecto(publicado(2, { tipo: 'sp' })).tipo, R.porDefecto(publicado(2, { nombre: 'Open de ejemplo' })).tipo], ['asociacion', 'sp', 'federacion']);
 });
 ok('el mismo torneo otra vez lo sustituye (por identificador y, si no lo tenía, por nombre y fecha) y no lo duplica', () => {

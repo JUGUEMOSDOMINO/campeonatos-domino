@@ -130,12 +130,12 @@
     });
   }
 
-  // Lo que se propone antes de preguntar. `puntua`: null = hay que preguntarlo (individual).
+  // Lo que se propone antes de preguntar. Los individuales no puntúan para el ranking.
   function porDefecto(json) {
     const t = json.torneo || {};
     return {
       tipo: t.tipo === 'sp' ? 'sp' : /\bopen\b/i.test(t.nombre || '') ? 'federacion' : 'asociacion',
-      puntua: t.tipo === 'individual' ? null : t.tipo === 'sp' || t.tipo === 'parejas',
+      puntua: t.tipo === 'sp' || t.tipo === 'parejas',
       nombre: String(t.nombre || '').trim().slice(0, 60), fecha: /^\d{4}-\d{2}-\d{2}$/.test(t.fecha || '') ? t.fecha : '', partidas: Number.isInteger(t.n_jornadas) ? t.n_jornadas : null,
     };
   }
@@ -154,14 +154,18 @@
     let col = 1;
     while (usadas.has(col)) col++;
     if (antes) col = antes.col;
+    // Si estaba apartado («No puntúa»), vuelve: fuera de los apartados, para que no pueda contar dos veces
+    const aparte = buscarTorneo({ torneos: datos.apartados || [] }, t), de = antes || aparte;
     const resultados = t.filas.map((f, i) => {
       const o = { fila: i + 1 };
       M.CAMPOS_FILA.forEach((k, n) => { o[k] = vacio(f[n]) ? null : f[n]; });
       if (typeof o.caso === 'number') o.caso = String(o.caso);
       return o;
     });
-    const nuevo = { col, nombre: t.nombre, fecha: t.fecha, tipo: t.tipo, fecha_licencias: antes ? antes.fecha_licencias : null, partidas: t.partidas, categoria_forzada: t.categoria_forzada || null, web_id: t.web_id || null, resultados };
-    return { datos: { ...datos, torneos: [...(datos.torneos || []).filter((x) => x.col !== col), nuevo].sort((a, b) => a.col - b.col) }, col, antes };
+    const nuevo = { col, nombre: t.nombre, fecha: t.fecha, tipo: t.tipo, fecha_licencias: de ? de.fecha_licencias : null, partidas: t.partidas, categoria_forzada: t.categoria_forzada || null, web_id: t.web_id || null, resultados };
+    const d = { ...datos, torneos: [...(datos.torneos || []).filter((x) => x.col !== col), nuevo].sort((a, b) => a.col - b.col) };
+    if (aparte) { d.apartados = datos.apartados.filter((x) => x !== aparte); if (!d.apartados.length) delete d.apartados; }
+    return { datos: d, col, antes };
   }
 
   // Lo que impide sumar este torneo, en frases para la Mesa: los ✖ del Excel del ranking que no estaban antes. Y los ⚠ nuevos.
@@ -184,9 +188,19 @@
     return { errores, dudas };
   }
 
+  // Con el ranking en el panel, la licencia y el «nombre en el ranking» mandan desde los datos: lo que se corrigió en su día en «Nombres y jugadores» ya no los pisa.
+  function sinCorreccionesDelRanking(nombres) {
+    if (!nombres || !nombres.personas) return nombres || null;
+    const personas = {};
+    for (const [cod, p] of Object.entries(nombres.personas)) {
+      const { lic, nom, ...resto } = p, { rk, ...otros } = nom || {};
+      personas[cod] = Object.keys(otros).length ? { ...resto, nom: otros } : resto;
+    }
+    return { ...nombres, personas };
+  }
   // El ranking que se publica: el mismo documento que hoy sale del Excel, con los nombres, las otras formas y los códigos del archivo de nombres (NM = assets/nombres.js).
   function documento(datos, NM, nombres) {
-    const doc = NM.aplicarARanking(M.calcular(datos).doc, jugadoresDe(datos), nombres || null, null).doc;
+    const doc = NM.aplicarARanking(M.calcular(datos).doc, jugadoresDe(datos), sinCorreccionesDelRanking(nombres), null).doc;
     return { ...doc, version: doc.ranking.some((f) => f.codigo || f.apellido2) ? '1.6' : doc.ranking.some((f) => f.otros_nombres) ? '1.5' : doc.version };
   }
 

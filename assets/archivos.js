@@ -3,7 +3,8 @@
    - Se agrupan por categoría (la sección de DESCARGAS.md donde está cada fila), lo más reciente primero.
    - La fecha que se enseña, al segundo y en hora de Madrid, es la del último commit que tocó el archivo en programas-domino (una sola consulta GraphQL, Mesa.fechasEntregables). La columna Fecha de DESCARGAS.md no se enseña: solo ordena si la consulta falla, y entonces se lee «Fecha no disponible».
    - Subir va por «Subir archivo» (paso 4, assets/publicar.js): lo que el árbitro sube se guarda siempre en programas-domino (privado), en entregables/del_arbitro/<categoría>/, con su línea en DESCARGAS.md. Nunca en campeonatos-domino.
-   - Todo pasa por Mesa.llamar (assets/mesa.js), que es lo único que manda el token y solo deja leer entregables/ y escribir del_arbitro/<categoría>/ y DESCARGAS.md.
+   - Lo que se subió se puede eliminar (con confirmación), menos lo que el panel necesita: lo decide Mesa.motivoNoEliminar.
+   - Todo pasa por Mesa.llamar (assets/mesa.js), que es lo único que manda el token y solo deja leer entregables/, escribir del_arbitro/<categoría>/ y DESCARGAS.md, y eliminar lo subido.
    La parte sin navegador (leer y escribir DESCARGAS.md, validar nombre y descripción) se prueba en Node con pruebas/probar_archivos.cjs. */
 (function (raiz) {
   'use strict';
@@ -75,7 +76,10 @@
     return ls.join('\n') + '\n';
   }
 
-  const API = { CATEGORIAS, CATEGORIAS_SUBIR, carpetaDe, agrupar, fechaHora, leerDescargas, conLinea, nombreValido, descripcionValida, limpiarDescripcion, fechaHoy, MAX_SUBIDA };
+  // El texto sin la línea de `ruta`, esté en la categoría que esté
+  const sinLinea = (md, ruta) => String(md == null ? '' : md).split('\n').filter((l) => { const m = FILA.exec(l); return !(m && m[1] === ruta); }).join('\n');
+
+  const API = { sinLinea, CATEGORIAS, CATEGORIAS_SUBIR, carpetaDe, agrupar, fechaHora, leerDescargas, conLinea, nombreValido, descripcionValida, limpiarDescripcion, fechaHoy, MAX_SUBIDA };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   raiz.Archivos = API;
 
@@ -109,6 +113,7 @@
         const arbol = await M.llamar('prog', '/git/trees/main?recursive=1');
         E.archivos = new Map((arbol.tree || []).filter((t) => t.type === 'blob' && t.path.startsWith('entregables/')).map((t) => [t.path.slice('entregables/'.length), { size: t.size || 0, sha: t.sha }]));
         const d = await leerDescargasRepo();
+        E.escribe = !!ac.push;
         const filas = leerDescargas(d && d.texto).filter((f) => E.archivos.has(f.ruta));
         const fechas = await M.fechasEntregables(filas.map((f) => f.ruta)); // una consulta para todos; si falla, queda vacía
         for (const f of filas) f.commit = fechas.get(f.ruta) || null;
@@ -149,6 +154,13 @@
           bt.setAttribute('aria-label', `Descargar ${nombre}`);
           bt.addEventListener('click', () => descargar(f.ruta, nombre, bt));
           li.append(cuerpo, bt);
+          if (E.escribe && !M.motivoNoEliminar(f.ruta, E.archivos.keys())) {
+            const quitar = nodo('button', 'Eliminar', 'boton sec eliminar');
+            quitar.type = 'button';
+            quitar.setAttribute('aria-label', `Eliminar ${nombre}`);
+            quitar.addEventListener('click', () => preguntar(li, quitar, f.ruta, nombre));
+            li.append(quitar);
+          }
           ul.append(li);
         }
         d.append(titulo, ul);
@@ -176,6 +188,39 @@
         decir(`Descargado ${nombre}. Mira en la carpeta de descargas del navegador.`);
       } catch (e) { decir(e instanceof M.ErrorGH ? e.message : `No se ha podido descargar ${nombre}. Prueba otra vez.`); } finally { bt.disabled = false; }
     }
+
+    function preguntar(li, boton, ruta, nombre) {
+      if (li.querySelector('.aviso-accion')) return;
+      boton.disabled = true;
+      const caja = nodo('div', null, 'aviso-accion'), acciones = nodo('div', null, 'acciones');
+      const si = nodo('button', 'Sí, eliminar', 'boton'), no = nodo('button', 'No', 'boton sec');
+      si.type = no.type = 'button';
+      const sha = E.archivos.get(ruta).sha;
+      si.addEventListener('click', () => { caja.remove(); eliminar(ruta, nombre, sha, false); });
+      no.addEventListener('click', () => { caja.remove(); boton.disabled = false; boton.focus(); });
+      acciones.append(si, no);
+      caja.append(nodo('p', `¿Eliminar «${nombre}»?`), nodo('p', 'Deja de estar en esta lista. Se puede recuperar del historial de GitHub, pero no desde el panel.'), acciones);
+      li.append(caja);
+    }
+    // Primero el archivo y después su línea. Las dos cosas se pueden repetir: «Reintentar» hace solo lo que falte.
+    const eliminar = (ruta, nombre, sha, borrado) => Espera.tarea('eliminar', `Eliminando ${nombre}…`, async () => {
+      $('archivos-reintento').replaceChildren();
+      let hecho = borrado;
+      try {
+        if (!hecho) { await M.eliminarSubido(ruta, sha); hecho = true; }
+        await M.quitarDeDescargas(ruta);
+        await leer();
+        decir(`Eliminado: ${nombre}.`);
+      } catch (e) {
+        const porque = e instanceof M.ErrorGH ? e.message : 'Algo ha fallado.';
+        decir(hecho ? `«${nombre}» se ha eliminado, pero su línea sigue en DESCARGAS.md. ${porque}` : `No se ha eliminado «${nombre}». ${porque}`);
+        const otra = nodo('button', 'Reintentar', 'boton');
+        otra.type = 'button';
+        otra.addEventListener('click', () => eliminar(ruta, nombre, sha, hecho));
+        $('archivos-reintento').append(otra);
+        raiz.Plegables.apartado('plegar-archivos', null, true);
+      }
+    }, { escribe: true });
 
     $('archivos-actualizar').addEventListener('click', cargar);
     API.cargar = cargar;
