@@ -210,6 +210,8 @@ button {
     z-index: 10;
 }
 
+.user-badge { line-height: 16px; }   /* fijo, para que la cuenta de «PASO» no dependa de la letra de cada aparato */
+
 /* «PASO» necesita más alto: lo pone el historial, que mientras tanto enseña su último aviso (y se desplaza), para que el tablero no cambie de tamaño ni se muevan sus fichas */
 .table-container:has(#btn-pass:not(.hidden)) .game-log {
     height: 30px;
@@ -650,6 +652,7 @@ th { color: #ffd966; }
     }
 
     .player-badge { padding: 2px 7px; font-size: 0.75rem; gap: 4px; margin-bottom: 3px; }
+    .user-badge { line-height: 15px; }
     .left-zone, .right-zone { width: 66px; min-width: 66px; max-width: 66px; }
     .left-zone .player-badge, .right-zone .player-badge {
         flex-direction: column;
