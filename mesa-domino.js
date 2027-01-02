@@ -273,15 +273,31 @@ const ColocarMesa = (() => {
 // Si la estrategia está dañada o es de otra versión, lo dice y no empieza.
 if (typeof module !== 'undefined') module.exports = ColocarMesa;
 else document.addEventListener('extra-listo', (ev) => {
-    let bots;
-    try { bots = window.DominoMotor.preparar(ev.detail.estrategia); } catch (e) {
-        console.error(e);
+    // Con los datos de los bots dañados no se juega. El error que salga trae trozos de la estrategia: a la consola va solo un texto fijo
+    const avisarDañados = (que) => {
+        console.error('Los datos de los bots no se pueden usar.');
         const aviso = document.createElement('p');
         aviso.id = 'sin-bots'; aviso.className = 'aviso alerta'; aviso.setAttribute('role', 'alert');
-        aviso.textContent = 'El juego no se puede abrir: los datos de los bots están dañados o son de otra versión. Avisa a la mesa de control.';
+        aviso.textContent = `${que}: los datos de los bots están dañados o son de otra versión. Avisa a la mesa de control.`;
         document.querySelector('main').replaceChildren(aviso);
-        return;
-    }
+    };
+    let motor;
+    try { motor = window.DominoMotor.preparar(ev.detail.estrategia); } catch (e) { avisarDañados('El juego no se puede abrir'); return; }
+    // Si fallan a mitad de una mano, se para el juego y se dice lo mismo
+    let roto = false;
+    const protegido = (nombre) => (...args) => {
+        if (!roto) {
+            try { return motor[nombre](...args); } catch (e) {
+                roto = true;
+                clearTimers();
+                state.gameActive = false;
+                document.querySelectorAll('.modal').forEach((m) => m.classList.add('hidden'));
+                avisarDañados('El juego se ha parado');
+            }
+        }
+        return null;
+    };
+    const bots = { decidir: protegido('decidir'), tiempoDe: protegido('tiempoDe'), anotar: protegido('anotar') };
     document.querySelectorAll('.tras-clave').forEach((e) => e.classList.remove('tras-clave', 'hidden'));
 
     let TARGET_SCORE = 300;
@@ -1396,8 +1412,8 @@ else document.addEventListener('extra-listo', (ev) => {
         if (validMoves.length === 0) {
             passTurn(p, true);
         } else {   // juega la ficha que elegiría un bot, no la primera que casa
-            const { jugada } = bots.decidir(state, p, validMoves);
-            playTile(p, jugada.idx, jugada.side);
+            const d = bots.decidir(state, p, validMoves);
+            if (d) playTile(p, d.jugada.idx, d.jugada.side);
         }
     }
 
@@ -1453,11 +1469,13 @@ else document.addEventListener('extra-listo', (ev) => {
             return;
         }
 
-        const { jugada, tiempo, ms, burbuja } = bots.decidir(state, botIdx, validMoves);
+        const d = bots.decidir(state, botIdx, validMoves);
+        if (!d) return;
+        const { jugada, ms, burbuja } = d;
 
         showThought(botIdx, burbuja ? 'Pensando...' : '', 0);
         state.botTimeout = setTimeout(() => {
-            playTile(botIdx, jugada.idx, jugada.side, tiempo);
+            playTile(botIdx, jugada.idx, jugada.side);   // la pausa se apunta por lo que ha tardado de verdad, como la de una persona
         }, ms);
     }
 
@@ -1514,6 +1532,7 @@ else document.addEventListener('extra-listo', (ev) => {
         }
 
         bots.anotar(state, { jugador: playerIdx, ficha: tile, lado: side, corta: cutSuit, abre: openedSuit, tiempo: thoughtType });
+        if (roto) return;
 
         sound.clack();
         state.consecutivePasses = 0;

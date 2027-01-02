@@ -756,6 +756,33 @@ async function juegoSalidaFija(b, fallos) {
     await ctx.close();
   }
 }
+// L: si los datos de los bots fallan a mitad de una mano, se dice y se para, sin enseñar nada de lo que traen; y la pausa de un bot se apunta por lo que ha tardado
+async function juegoDatosDañados(b, fallos) {
+  const juegaBot = partida(MIA, { currentTurn: 1, hands: [MIA, [T(3, 1), T(3, 2), T(0, 1)], [T(1, 3), T(1, 4), T(1, 5)], [T(2, 4), T(2, 5), T(4, 6)]] });
+  for (const metodo of ['decidir', 'anotar']) {
+    const ctx = await b.newContext({ viewport: { width: 320, height: 568 } }), pg = await ctx.newPage(), errores = [], consola = [];
+    pg.on('pageerror', (e) => errores.push(e.message)); pg.on('console', (m) => consola.push(m.text()));
+    await pg.addInitScript(([m, p]) => {
+      localStorage.setItem('domino_fed_muted_v1', 'true'); localStorage.setItem('domino_fed_active_match_v1', p);
+      let motor; Object.defineProperty(window, 'DominoMotor', { configurable: true, get: () => motor, set: (v) => {
+        const preparar = v.preparar; v.preparar = (...a) => { const bot = preparar(...a); bot[m] = () => { throw new Error('SECRETO-DE-LA-FORMULA'); }; return bot; }; motor = v;
+      } });
+    }, [metodo, JSON.stringify(juegaBot)]);
+    await recordarPrueba(ctx); await pg.goto(`${base}/jugar.html?${D}`);
+    await pg.waitForSelector('#sin-bots', { timeout: 20000 }).catch(() => fallos.push(`(L) si falla «${metodo}» no sale el aviso de datos dañados`));
+    await pg.waitForTimeout(3000);
+    if (errores.length) fallos.push(`(L) ${metodo}: ${errores[0]}`);
+    if (consola.some((t) => t.includes('SECRETO'))) fallos.push(`(L) ${metodo}: la consola enseña trozos de la estrategia`);
+    await ctx.close();
+  }
+  {   // con la estrategia de prueba, la regla llama «larga» a 2,1 s, que para los tiempos es corta: se apunta lo que ha tardado
+    const { ctx, pg } = await abrirJuego(b, { width: 390, height: 844 }, conPartida(juegaBot));
+    await pg.waitForFunction(() => /Jesús \(Der\) (jugó|pasa)/.test(document.getElementById('game-log').textContent), null, { timeout: 20000 });
+    const m = await pg.evaluate(() => { window.dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage.getItem('domino_fed_active_match_v1')).memory.moves[0]; });
+    if (!m || m.thought !== 'corta') fallos.push(`(L) la pausa de un bot se apunta como «${m && m.thought}» y no por lo que ha tardado`);
+    await ctx.close();
+  }
+}
 // === fin del juego ===
 
 (async () => {
@@ -856,7 +883,7 @@ async function juegoSalidaFija(b, fallos) {
       n += await juegoEnPantalla(b, 320, 568, fallos) + await juegoEnPantalla(b, 568, 320, fallos);
       console.log(reglasDeMesa(fallos).join('\n')); n++;
       for (const [a, l, minimo] of [[320, 568, 12], [390, 844, 24], [568, 320, 15], [768, 1024, 38], [1280, 800, 38]]) { await juegoMesaLlena(b, a, l, minimo, fallos); n++; }
-      for (const prueba of [juegoQuieto, juegoConTeclado, juegoConLector, juegoSinMovimiento, juegoReglas, juegoSalidaFija, juegoEstropeado]) { await prueba(b, fallos).catch((e) => fallos.push(`juego · ${prueba.name}: ${e.message.split('\n')[0]}`)); n++; }
+      for (const prueba of [juegoQuieto, juegoConTeclado, juegoConLector, juegoSinMovimiento, juegoReglas, juegoSalidaFija, juegoDatosDañados, juegoEstropeado]) { await prueba(b, fallos).catch((e) => fallos.push(`juego · ${prueba.name}: ${e.message.split('\n')[0]}`)); n++; }
     }
 
     for (const [t, q] of [['sp-grande', D + '&'], ['nombres-largos', D + '&'], ['sp-ejemplo', D + '&'], ['parejas-ejemplo-2026-11-14', D + '&'], ['individual-ejemplo-2026-11-14', D + '&'], ['parejas-largos', D + '&'], ['parejas-sin-fecha', D + '&']]) {

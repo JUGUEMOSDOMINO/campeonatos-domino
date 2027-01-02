@@ -2,8 +2,9 @@
    La estrategia es un JSON que va cifrado en datos/extra-jugar.json (se sube desde publicar.html). No escribas reglas ni pesos en este archivo: el repositorio es público.
    No usa nada más de la web: se puede llevar solo a otra página, o a Node.
 
-   DominoMotor.preparar(estrategia, { nivel, manos }) → bot, o lanza un Error que dice qué le pasa a la estrategia. Antes de devolverlo juega `manos` manos de ensayo.
-     bot.decidir(state, asiento, jugadas) → { jugada (una de las que recibe), tiempo, ms, burbuja }; jugadas: [{ idx, tile: { a, b }, side }]
+   DominoMotor.preparar(estrategia, { nivel, manos, azar }) → bot, o lanza un Error que dice qué le pasa a la estrategia. Antes de devolverlo juega `manos` manos de ensayo.
+     `azar` (como Math.random) elige la duración de las pausas que son un intervalo: las pruebas y los simuladores le ponen una semilla.
+     bot.decidir(state, asiento, jugadas) → { jugada (una de las que recibe), tiempo, ms, burbuja }; jugadas: [{ idx, tile: { a, b }, side }]. «tiempo» es bot.tiempoDe(ms / 1000).
      bot.tiempoDe(segundos) → el nombre de la pausa de una persona
      bot.anotar(state, { jugador, ficha, lado, corta, abre, tiempo }) apunta en state.memory una jugada y lo que la estrategia deduce de ella
    DominoMotor.memoria(mesa) → la memoria de una mano: vacía, o rehecha con las fichas de la mesa. DominoMotor.anotarPaso(state, jugador). DominoMotor.niveles(estrategia) → nombres.
@@ -12,11 +13,13 @@
    Estrategia: { version: 1, nivel, definiciones: [[nombre, fórmula]], niveles: { nombre: { reglas, pausa, tiempos, deduce } } }
      reglas [{ si, puntos }]: se suman los puntos de las que se cumplen y se juega la jugada con más (con empate, la primera).
      pausa [{ si, tipo, ms, burbuja }] y tiempos [{ si, tipo }]: vale la primera que se cumple; la última lleva «si» de condición, para que siempre haya una.
+       «ms» es un número o un intervalo [mínimo, máximo], del que se elige uno en cada jugada.
      deduce [{ si, palo }]: si se cumple, el jugador se queda sin ese palo en la memoria.
    Fórmulas: números, 'textos', si, no, nada, + - * / %, == != < <= > >=, && || !, c ? x : y, lista[i], ficha.a y las funciones de SIMPLES y DE_LISTA; en las de lista, f es cada elemento. */
 (function (raiz) {
   'use strict';
   const VERSION = 1, MAX_TEXTO = 2000, MAX_LISTA = 300, MAX_MS = 19000;   // con 20 s en un turno, el juego juega solo
+  const MAX_ANIDADAS = 3, MAX_NIVELES = 10;   // funciones de lista unas dentro de otras y niveles de juego
   const tiene = (o, k) => o !== null && o !== undefined && Object.prototype.hasOwnProperty.call(o, k);
 
   /* ---------- fórmulas: texto → función ---------- */
@@ -49,7 +52,7 @@
     try { return leer(trocear(texto), conoce); } catch (e) { throw new Error(`${e.message} (en la fórmula «${texto.slice(0, 80)}»)`); }
   }
   function leer(trozos, conoce) {
-    let p = 0, enLista = 0;
+    let p = 0, enLista = 0, hondo = 0;
     const es = (s) => p < trozos.length && trozos[p].signo === s;
     const toma = (s) => { if (!es(s)) throw new Error(`Falta «${s}»`); p++; };
     function entera() {
@@ -90,7 +93,8 @@
     function funcion(n) {
       p++;
       if (tiene(DE_LISTA, n)) {
-        const lista = entera(); toma(','); enLista++; const g = entera(); enLista--; toma(')');
+        if (++hondo > MAX_ANIDADAS) throw new Error('Hay funciones de lista demasiado anidadas');
+        const lista = entera(); toma(','); enLista++; const g = entera(); enLista--; toma(')'); hondo--;
         return (e) => DE_LISTA[n](lista(e), (f) => g((k) => (k === 'f' ? f : e(k))));
       }
       if (!tiene(SIMPLES, n)) throw new Error('Función desconocida: ' + n);
@@ -143,10 +147,11 @@
   };
   const niveles = (E) => Object.keys((E && E.niveles) || {});
 
-  function preparar(E, { nivel = E && E.nivel, manos = 3 } = {}) {
+  function preparar(E, { nivel = E && E.nivel, manos = 3, azar = Math.random } = {}) {
     if (!E || typeof E !== 'object' || Array.isArray(E) || (!tiene(E, 'version') && !tiene(E, 'niveles'))) throw dañada('no se puede leer');
     if (E.version !== VERSION) throw new Error(`La estrategia es de otra versión: espero la ${VERSION}`);
     if (typeof nivel !== 'string' || !tiene(E.niveles, nivel) || !E.niveles[nivel]) throw dañada('falta el nivel que se pide');
+    if (niveles(E).length > MAX_NIVELES) throw dañada(`hay más de ${MAX_NIVELES} niveles`);
     const N = E.niveles[nivel], conoce = new Set([...DEL_TURNO, ...DE_LA_JUGADA]), defs = new Map();
     for (const d of lista(E.definiciones, 'definiciones', 0)) {   // cada definición solo usa las anteriores: no puede haber vueltas sin fin
       const [k, texto] = Array.isArray(d) ? d : [];
@@ -154,13 +159,16 @@
       defs.set(k, compilar(texto, conoce)); conoce.add(k);
     }
     const condicion = (r, nombres) => compilar(r && r.si, nombres);
-    const tipo = (r) => { if (!/^[a-z]{1,12}$/.test(r.tipo)) throw dañada('una pausa no tiene tipo'); return r.tipo; };
+    const tipo = (r) => { if (typeof r.tipo !== 'string' || !/^[a-z]{1,12}$/.test(r.tipo)) throw dañada('una pausa no tiene tipo'); return r.tipo; };
+    const dura = (v) => Number.isInteger(v) && v >= 0 && v <= MAX_MS;
     const conFinal = (l, que) => { const u = lista(l, que).at(-1); if (!u || u.si !== 'si') throw dañada(`la última de «${que}» tiene que llevar «si» de condición`); return l; };
     const segundos = new Set(['segundos']), jugado = new Set(DE_LO_JUGADO);
     const reglas = lista(N.reglas, 'reglas').map((r) => ({ si: condicion(r, conoce), puntos: compilar(r.puntos, conoce) }));
     const pausa = conFinal(N.pausa, 'pausa').map((r) => {
-      if (!Number.isInteger(r.ms) || r.ms < 0 || r.ms > MAX_MS) throw dañada('una pausa no dura un número de milisegundos válido');
-      return { si: condicion(r, conoce), tiempo: tipo(r), ms: r.ms, burbuja: r.burbuja === true };
+      const [min, max] = Array.isArray(r.ms) ? r.ms : [r.ms, r.ms];
+      if (!dura(min) || !dura(max) || (Array.isArray(r.ms) && (r.ms.length !== 2 || min >= max))) throw dañada('una pausa no dura un número o un intervalo de milisegundos válido');
+      tipo(r);
+      return { si: condicion(r, conoce), min, max, burbuja: r.burbuja === true };
     });
     const tiempos = conFinal(N.tiempos, 'tiempos').map((r) => ({ si: condicion(r, segundos), tiempo: tipo(r) }));
     const deduce = lista(N.deduce, 'deduce', 0).map((r) => ({ si: condicion(r, jugado), palo: compilar(r.palo, jugado) }));
@@ -177,8 +185,9 @@
           if (!Number.isFinite(puntos)) throw dañada('una regla no da un número');
           if (!mejor || puntos > mejor.puntos) mejor = { jugada: jugadas[i], puntos, e };
         });
-        const { tiempo, ms, burbuja } = pausa.find((r) => r.si(mejor.e));
-        return { jugada: mejor.jugada, tiempo, ms, burbuja };
+        const { min, max, burbuja } = pausa.find((r) => r.si(mejor.e));
+        const ms = min < max ? min + Math.floor(azar() * (max - min + 1)) : min;
+        return { jugada: mejor.jugada, tiempo: bot.tiempoDe(ms / 1000), ms, burbuja };
       },
       tiempoDe: (seg) => tiempos.find((r) => r.si(() => seg)).tiempo,
       anotar({ memory: m }, { jugador, ficha: { a, b }, lado, corta, abre, tiempo }) {
@@ -187,7 +196,12 @@
         if (lado === 'center') m.startingSuit = abre;
         salio(m, a, b);
         const datos = { jugador, a, b, lado, doble: a === b, corta, abre, tiempo };
-        for (const r of deduce) if (r.si((k) => datos[k])) { const palo = r.palo((k) => datos[k]); dato(m.voids[jugador], palo); m.voids[jugador][palo] = true; }
+        for (const r of deduce) {
+          if (!r.si((k) => datos[k])) continue;
+          const palo = r.palo((k) => datos[k]);
+          if (!Number.isInteger(palo) || palo < 0 || palo > 6) throw dañada('se deduce un palo que no existe');
+          m.voids[jugador][palo] = true;
+        }
         m.moves.push({ player: jugador, tile: { a, b }, side: lado, cutSuit: corta, openedSuit: abre, thought: tiempo });
       },
     };
@@ -214,9 +228,9 @@
     }
   }
 
-  /* La estrategia con lo que usa el motor y nada más: sin notas, códigos ni campos de sobra. Es lo que se cifra y se sube. */
+  /* La estrategia con lo que usa el motor y nada más: sin notas, códigos ni campos de sobra («burbuja», solo si es true). Es lo que se cifra y se sube. */
   function sinNotas({ version, nivel, definiciones, niveles: N }) {
-    const solo = (l, ...campos) => l.map((r) => Object.fromEntries(campos.filter((c) => tiene(r, c)).map((c) => [c, r[c]])));
+    const solo = (l, ...campos) => l.map((r) => Object.fromEntries(campos.filter((c) => tiene(r, c) && (c !== 'burbuja' || r[c] === true)).map((c) => [c, r[c]])));
     return { version, nivel, definiciones: definiciones.map(([k, texto]) => [k, texto]), niveles: Object.fromEntries(Object.entries(N).map(([n, x]) => [n,
       { reglas: solo(x.reglas, 'si', 'puntos'), pausa: solo(x.pausa, 'si', 'tipo', 'ms', 'burbuja'), tiempos: solo(x.tiempos, 'si', 'tipo'), deduce: solo(x.deduce, 'si', 'palo') }])) };
   }
