@@ -177,6 +177,12 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-01-01T00:0
     await publicarBorrador(pg); await pg.click('#publicar'); await pg.waitForSelector('#registro:has-text("borrador")');
     assert.deepStrictEqual(archivos(api), deLaNueva);
     bien('grupo B: con la plantilla antigua y contestando a la pregunta se publica exactamente lo mismo');
+    // volver a subirlo contestando «No», con el grupo B ya guardado: se avisa antes de sustituirlo
+    await subir(pg, excel(T.plantillaB({ antigua: true }), 'grupo-b-otra-vez'));
+    assert.strictEqual(await pg.isChecked('#libro-b-no'), true);
+    await publicarBorrador(pg);
+    await pg.waitForSelector('#revision li:has-text("tiene grupo B y esto no")');
+    bien('grupo B: al volver a subirlo sin grupo B, avisa de que lo publicado lo tiene');
     assert.deepStrictEqual(errores, []); await ctx.close();
   }
 
