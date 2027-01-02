@@ -295,6 +295,19 @@ const rechaza = (p, re) => assert.rejects(p, (e) => re.test(e.message));
       await todo(s); assert.strictEqual(marcas.privado, 1);
     }
   });
+  await ok('una carpeta que da 404 dentro del commit no se toma por vacía; una que de verdad no existe, sí', async () => {
+    const s = await web();
+    await publicar(pasos({}));
+    const mirar = (dir, vistas) => ({ txt: 'mirar', fn: async () => { vistas.push(await M.listar('web', dir)); } });
+    no404(s, `datos/${ID}`, 99);
+    const mal = [], r = await publicar([mirar(`datos/${ID}`, mal), ...pasos({}, 2)]);
+    assert(r.error && /No publico nada/.test(r.error.message), String(r.error && r.error.message));
+    assert.deepStrictEqual(mal, []); assert.strictEqual(s.commits.length, 1);
+    s.fallar = null;
+    const bien = [];
+    assert.strictEqual((await publicar([mirar('datos/no-existe', bien), ...pasos({}, 3)])).error, null);
+    assert.deepStrictEqual(bien, [null]);
+  });
 
   console.log(`\n${hechos} bien, ${fallos} mal`);
   process.exit(fallos ? 1 : 0);

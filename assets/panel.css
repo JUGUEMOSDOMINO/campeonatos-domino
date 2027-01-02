@@ -67,3 +67,12 @@ main > .confirmar { max-width: 760px; box-sizing: border-box; overflow-wrap: any
 .opcion-chica label { min-width: 0; overflow-wrap: anywhere; }
 /* Nombres de los jugadores: cada botón de opción, a la altura de su nombre (sin el margen de .paso label). */
 .nom-op .nom-op-texto label { margin: 0; }
+/* Apartado «8. Ranking»: los campos a lo ancho y la vista elegida, marcada. */
+#paso-ranking input[type=text], #paso-ranking input[type=search], #paso-ranking input[type=date], #paso-ranking textarea, #paso-ranking select { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 2px solid var(--tinta); background: var(--fondo); color: var(--tinta); font: inherit; }
+#paso-ranking input[type=file] { max-width: 100%; }
+#paso-ranking h4 { margin: 12px 0 4px; }
+#rk8-menu { margin: 10px 0; }
+#rk8-menu button[aria-pressed="true"] { background: var(--tinta); color: var(--fondo); }
+#rk8-hallados button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.rk8-ancho { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.lista-archivos .aviso-accion { flex: 1 0 100%; margin: 0; }

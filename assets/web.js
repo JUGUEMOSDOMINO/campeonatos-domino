@@ -1292,8 +1292,8 @@ lista.after(bannerCal, btnLibro, libro);
         el('tbody', null, filas.map((r) => el('tr', null, r.map((c) => el('td', null, String(c)))))))));
   }
 
-  // Un campeonato terminado que ninguna columna del ranking enseña: los de equipos no puntúan; parejas y Súper Prestigio se suman después; de individual no se ha dicho si puntúa.
-  const sinColumnaTerminado = (tipo) => (tipo === 'equipos' ? 'No puntúa para el ranking' : tipo === 'individual' ? 'No está en el ranking' : 'Aún no está en el ranking');
+  // Un campeonato terminado que ninguna columna del ranking enseña: los de equipos y los individuales no puntúan; parejas y Súper Prestigio se suman después.
+  const sinColumnaTerminado = (tipo) => (tipo === 'equipos' || tipo === 'individual' ? 'No puntúa para el ranking' : 'Aún no está en el ranking');
 
   async function fichaJugador(f) {
     const a = RKE.a, t = a.torneo, caja = $('#ficha');

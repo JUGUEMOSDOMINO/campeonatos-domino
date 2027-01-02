@@ -191,6 +191,49 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     await x.ctx.close();
   }
 
+  {
+    // Otra mesa cambia los datos después de la revisión y el torneo pasa a tener algo en rojo: no se guarda
+    const x = await escenario(); await elegir(x.pg, T);
+    const otros = datosRanking(); otros.licencias[0].hasta = 2025;
+    x.api.poner('prog', DATOS, JSON.stringify(otros));
+    await publicar(x.pg);
+    assert(/No lo guardo en el ranking/.test(await x.pg.textContent('#registro')), await x.pg.textContent('#registro'));
+    assert.deepStrictEqual(datosDe(x.api).torneos, []);
+    assert.strictEqual(rankingWeb(x.api), null);
+    limpio(x); bien('si al guardar el torneo tiene algo en rojo por lo que cambió otra mesa, no se guarda');
+    await x.ctx.close();
+  }
+
+  {
+    // El torneo está apartado («No puntúa»): publicar otra vez el campeonato no lo vuelve a sumar si no se pide
+    const x = await escenario(); await elegir(x.pg, T); await publicar(x.pg);
+    const C = require('../assets/ranking-cambios.js');
+    x.api.poner('prog', DATOS, JSON.stringify(C.apartar(datosDe(x.api), 1, '2027-01-01')));
+    await x.pg.reload(); await x.pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await quieto(x.pg);
+    await elegir(x.pg, T);
+    assert.strictEqual(await x.pg.isChecked('#rk-sumar-no'), true);
+    assert(/está apartado/.test(await x.pg.textContent('#apartado-ranking')), await x.pg.textContent('#apartado-ranking'));
+    await publicar(x.pg);
+    assert.deepStrictEqual([datosDe(x.api).torneos.length, datosDe(x.api).apartados.length], [0, 1]);
+    limpio(x); bien('un torneo apartado no se vuelve a sumar solo al publicar otra vez, y se dice');
+    await x.ctx.close();
+  }
+
+  {
+    // Otra mesa marca «No puntúa» entre la revisión y el guardado: no se vuelve a sumar sin decirlo
+    const x = await escenario(); await elegir(x.pg, T); await publicar(x.pg);
+    await x.pg.reload(); await x.pg.waitForSelector('#lista-web[data-listo]', { state: 'attached' }); await quieto(x.pg);
+    await elegir(x.pg, T);
+    assert.strictEqual(await x.pg.isChecked('#rk-sumar-si'), true);
+    const C = require('../assets/ranking-cambios.js');
+    x.api.poner('prog', DATOS, JSON.stringify(C.apartar(datosDe(x.api), 1, '2027-01-01')));
+    await publicar(x.pg);
+    assert(/No puntúa.*No lo guardo en el ranking/.test(await x.pg.textContent('#registro')), await x.pg.textContent('#registro'));
+    assert.deepStrictEqual([datosDe(x.api).torneos.length, datosDe(x.api).apartados.length], [0, 1]);
+    limpio(x); bien('si otra mesa aparta el torneo a la vez, no se vuelve a sumar sin decirlo');
+    await x.ctx.close();
+  }
+
   console.log('Ahora no, y añadirlo después');
   {
     const x = await escenario({ ancho: 320 }); await elegir(x.pg, T);
@@ -235,7 +278,7 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     assert((await x.pg.textContent('#pub-nota')).includes('quién es cada jugador'));
     await x.pg.click('#apartado-ranking button:text("Confirmar las 40 propuestas")');
     await x.pg.waitForSelector('#rk-como-queda');
-    assert.strictEqual(await x.pg.locator('#bloque-excel').count(), 1, 'el bloque para el Excel sigue a mano, plegado');
+    assert.strictEqual(await x.pg.locator('#bloque-excel, #copiar-bloque, #bloque-ranking').count(), 0, 'con el ranking en el panel no hay nada que copiar al Excel');
     await sinCortes(x.pg, '#apartado-ranking');
     assert.strictEqual(await x.pg.isDisabled('#publicar'), false, await x.pg.textContent('#pub-nota'));
     await publicar(x.pg);
@@ -245,18 +288,19 @@ const vacio = () => JSON.stringify({ version: '1.0', publicado: '2026-11-01T00:0
     assert.deepStrictEqual([t.resultados[0].lic1, t.resultados[0].lic2], [9001, 9002]);
     assert.deepStrictEqual(t.resultados.filter((r) => r.caso != null).map((r) => [r.puesto, String(r.caso)]), [[2, '10'], [20, '10']]);
     assert.deepStrictEqual(rankingWeb(x.api).torneos.map((y) => y.col), [1]);
-    limpio(x); bien('Hoja de resumen: se suma con las mismas preguntas, y el bloque para el Excel sigue disponible');
+    limpio(x); bien('Hoja de resumen: se suma con las mismas preguntas, sin bloque para copiar');
     await x.ctx.close();
   }
 
   console.log('Lo que hay que contestar');
   {
     const x = await escenario(); await elegir(x.pg, excel('Individual de prueba', { tipo: 'individual' }));
-    assert.strictEqual(await x.pg.isDisabled('#publicar'), true);
-    assert((await x.pg.textContent('#pub-nota')).includes('si este torneo puntúa'));
-    await x.pg.check('#rk-sumar-no'); await quieto(x.pg);
+    assert.strictEqual(await x.pg.locator('#apartado-ranking').count(), 0);
     assert.strictEqual(await x.pg.isDisabled('#publicar'), false);
-    limpio(x); bien('individual: hay que decir si puntúa antes de publicar');
+    await publicar(x.pg);
+    assert.deepStrictEqual(datosDe(x.api).torneos, []);
+    assert.strictEqual(await x.pg.locator('#lista-web button:text("Añadir al ranking")').count(), 0);
+    limpio(x); bien('individual: no puntúa y el panel ya no lo pregunta ni ofrece sumarlo');
     await x.ctx.close();
   }
   {

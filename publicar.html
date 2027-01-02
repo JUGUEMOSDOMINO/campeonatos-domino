@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./img/favicon-32.png?v=20261206b">
 <link rel="icon" type="image/png" sizes="192x192" href="./img/favicon-192.png?v=20261206b">
 <link rel="stylesheet" href="assets/estilo.css?v=20261223d">
-<link rel="stylesheet" href="assets/panel.css?v=20261223d">
+<link rel="stylesheet" href="assets/panel.css?v=20270102a">
 <script src="assets/plegables.js?v=20261223d" defer></script>
 <script src="assets/xlsx.mini.min.js?v=20261128c" defer></script>
 <script src="assets/contrato.js?v=20261224a" defer></script>
@@ -33,16 +33,20 @@
 <script src="assets/nombres.js?v=20270101a" defer></script>
 <script src="assets/motor_ranking.js?v=20261231a" defer></script>
 <script src="assets/datos_ranking.js?v=20261231a" defer></script>
-<script src="assets/ranking-panel.js?v=20270101b" defer></script>
+<script src="assets/ranking-panel.js?v=20270102a" defer></script>
+<script src="assets/ranking-sombra.js?v=20270102a" defer></script>
+<script src="assets/ranking-cambios.js?v=20270102a" defer></script>
+<script src="assets/excel_ranking.js?v=20270102a" defer></script>
 <script src="assets/partidas.js?v=20261231a" defer></script>
 <script src="assets/palabras.js?v=20261128c" defer></script>
 <script src="assets/cifra.js?v=20261205h" defer></script>
-<script src="assets/mesa.js?v=20270101c" defer></script>
+<script src="assets/mesa.js?v=20270102a" defer></script>
 <script src="assets/extras.js?v=20261223c" defer></script>
-<script src="assets/web.js?v=20270101a" defer></script>
+<script src="assets/web.js?v=20270102a" defer></script>
 <script src="assets/espera.js?v=20261128c" defer></script>
-<script src="assets/archivos.js?v=20270101a" defer></script>
-<script src="assets/publicar.js?v=20270101c" defer></script>
+<script src="assets/archivos.js?v=20270102a" defer></script>
+<script src="assets/publicar.js?v=20270102a" defer></script>
+<script src="assets/ranking-apartado.js?v=20270102a" defer></script>
 </head>
 <body data-pagina="publicar">
 <header class="barra"><div class="barra-in">
@@ -125,6 +129,7 @@
       <p class="nota">Los programas y guías que tienes en programas-domino (privado), para descargarlos sin entrar en GitHub. Lo que subes con «Subir archivo» (paso 4) se guarda aquí, en entregables/del_arbitro/ (una subcarpeta por categoría), y nunca en la web pública.</p>
       <div class="acciones sin-margen"><button class="boton sec" id="archivos-actualizar" type="button">Actualizar la lista</button></div>
       <div id="archivos-estado" class="nota sep-10" aria-live="polite"></div>
+      <div id="archivos-reintento" class="acciones sin-margen"></div>
       <div id="archivos-lista" class="categorias-archivos"></div>
     </details>
   </section>
@@ -152,6 +157,17 @@
       <div id="envios-caja"></div>
     </details>
     <p class="sep-10"><a class="boton sec" id="envios-enlace" href="envios.html">Ir al panel de envíos</a></p>
+  </section>
+
+  <section class="paso" id="paso-ranking" aria-labelledby="t-ranking">
+    <details class="categoria plegable" id="plegar-ranking">
+      <summary><h2 class="cat-nombre" id="t-ranking">8. Ranking</h2><span class="cat-n"></span></summary>
+      <div id="rk8-cab" aria-live="polite"></div>
+      <div class="acciones sin-margen" id="rk8-menu"></div>
+      <div id="rk8-caja"></div>
+      <pre class="registro" id="rk8-registro" hidden></pre>
+      <div class="acciones" id="rk8-reintento" hidden></div>
+    </details>
   </section>
 </main>
 <footer class="pie"><div class="pie-in">
